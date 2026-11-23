@@ -1,0 +1,20 @@
+<a class="dc-skip-link" href="#main-content">تخطَّ إلى المحتوى</a>
+
+<header class="dc-public-header">
+  <div class="dc-container dc-public-header__inner">
+    <a class="dc-brand" routerLink="/">عيادة الأسنان</a>
+
+    <nav class="dc-public-nav" aria-label="القائمة الرئيسية">
+      <a routerLink="/" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }">الرئيسية</a>
+      <a class="dc-public-nav__cta" routerLink="/book" routerLinkActive="is-active">احجز موعدًا</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main-content" class="dc-container dc-public-main" tabindex="-1">
+  <router-outlet />
+</main>
+
+<footer class="dc-public-footer">
+  <div class="dc-container">© {{ currentYear }} عيادة الأسنان</div>
+</footer>

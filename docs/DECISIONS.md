@@ -6,16 +6,26 @@ DEC-002 — Doctor cardinality: one currently, schema and API must support more 
 
 DEC-003 — Backend/UI: ASP.NET Core + Angular. Approved by owner.
 
-DEC-004 — Persistence: PostgreSQL + EF Core for overlapping interval exclusion constraint. Proposed technical choice in planning; confirm before implementation.
+DEC-004 — Persistence: PostgreSQL + EF Core (Npgsql provider), chosen for the overlapping-interval exclusion constraint. **Approved** by architect review of PR #5 (2026-11-23).
 
-DEC-005 — Deployment style: modular monolith with vertical slices. Proposed technical choice in planning; confirm before implementation.
+DEC-005 — Deployment style: modular monolith with vertical slices. **Approved** by architect review of PR #5 (2026-11-23).
 
 DEC-006 — PR policy: Claude implements; automated review plus architect oversight; owner must authorize merge. Approved process.
 
-DEC-007 — Authentication: OTP for patient booking, separate authenticated admin access. Proposed; provider and policy pending.
+DEC-007 — Authentication: OTP for patient booking, separate authenticated admin access. Proposed; provider and policy pending. Until it is implemented, the admin portal must not expose any admin data or endpoints. Backend authorization and a frontend route guard are both required first.
 
-DEC-008 — Timezone: clinic-local hours with UTC booking instants; Africa/Cairo provisional, needs confirmation.
+DEC-008 — Timezone: clinic-local hours with UTC booking instants. Africa/Cairo is provisional. **The clinic timezone remains unconfirmed until the clinic's location is established** (architect review of PR #5, 2026-11-23). Do not hard-code it as permanent policy.
 
 DEC-009 — No production payment, medical records or multi-clinic SaaS in MVP. Proposed MVP scope, confirm client requirements.
+
+DEC-010 — Public page rendering: use build-time static **prerendering** for real public (SEO) pages, introduced by the first feature that adds real public content. Do not use Node SSR for the placeholder bootstrap. Booking and admin areas stay client-side rendered. Static hosting must provide an SPA route fallback. Approved by architect review of PR #5 (2026-11-23).
+
+DEC-011 — Database naming: PostgreSQL `snake_case` for tables, columns, indexes and constraints, starting with the first migration. Approved by architect review of PR #5 (2026-11-23).
+
+DEC-012 — Locale and number formatting: Arabic-first with `ar-EG` provisionally, pending the same location confirmation as DEC-008. Phone numbers, appointment times and booking references use **Latin digits**. Telephone numbers are stored normalized as E.164 and displayed left-to-right. Approved by architect review of PR #5 (2026-11-23).
+
+DEC-013 — API error contract: RFC 9457 ProblemDetails with a stable, non-localized `code` extension using `domain.snake_case` values (e.g. `booking.slot_unavailable`). Feature PRs add contract tests that pin status code and `code` together. Approved by architect review of PR #5 (2026-11-23).
+
+DEC-014 — Verification while GitHub Actions is unavailable: GitHub Actions is blocked by an account billing restriction. Until it is restored, PRs are verified by **local** builds and tests. Each PR reports the commit SHA, exact commands, sanitized outputs and tool versions. CI status is reported as **NOT RUN**, never as passed. The repository owner retains merge approval. Temporary; recorded at the architect's request in the PR #5 review (2026-11-23).
 
 Any change to an approved decision requires an explicit owner decision and an update here.

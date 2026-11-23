@@ -1,0 +1,16 @@
+<header class="dc-admin-header">
+  <div class="dc-admin-header__inner">
+    <a class="dc-admin-brand" routerLink="/admin">لوحة الإدارة</a>
+    <a class="dc-admin-header__site-link" routerLink="/">الموقع العام</a>
+  </div>
+</header>
+
+<div class="dc-admin-body">
+  <nav class="dc-admin-nav" aria-label="أقسام الإدارة">
+    <a routerLink="/admin" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }">الرئيسية</a>
+  </nav>
+
+  <main class="dc-admin-main">
+    <router-outlet />
+  </main>
+</div>

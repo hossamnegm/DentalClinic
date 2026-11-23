@@ -1,0 +1,87 @@
+// Mobile-first: navigation stacks above content; side-by-side from 64rem. Logical properties only.
+
+:host {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100dvh;
+  background: var(--dc-color-surface);
+}
+
+.dc-admin-header {
+  background: var(--dc-color-text);
+  color: var(--dc-color-primary-contrast);
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+}
+
+.dc-admin-header__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-space-2);
+  min-block-size: 3.5rem;
+  padding-inline: var(--dc-space-3);
+}
+
+.dc-admin-brand {
+  font-weight: 700;
+}
+
+.dc-admin-header__site-link {
+  font-size: 0.875rem;
+}
+
+.dc-admin-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+
+  @media (min-width: 64rem) {
+    flex-direction: row;
+  }
+}
+
+.dc-admin-nav {
+  display: flex;
+  gap: var(--dc-space-1);
+  padding: var(--dc-space-2);
+  overflow-x: auto;
+  background: var(--dc-color-bg);
+  border-block-end: 1px solid var(--dc-color-border);
+
+  @media (min-width: 64rem) {
+    flex-direction: column;
+    inline-size: 15rem;
+    border-block-end: 0;
+    border-inline-end: 1px solid var(--dc-color-border);
+  }
+
+  a {
+    display: flex;
+    align-items: center;
+    min-block-size: var(--dc-tap-target);
+    padding-inline: var(--dc-space-3);
+    border-radius: var(--dc-radius);
+    color: var(--dc-color-text);
+    text-decoration: none;
+    white-space: nowrap;
+
+    &.is-active {
+      background: var(--dc-color-surface);
+      font-weight: 700;
+    }
+  }
+}
+
+.dc-admin-main {
+  flex: 1;
+  min-inline-size: 0;
+  padding: var(--dc-space-3);
+
+  @media (min-width: 48rem) {
+    padding: var(--dc-space-5);
+  }
+}
