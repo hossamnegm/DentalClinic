@@ -1,0 +1,43 @@
+# DentalClinic — MVP Product Requirements (draft)
+
+## Product goal
+A public Arabic-first dental clinic website with self-service online booking and a private receptionist/clinic administration portal. A patient booking is confirmed automatically once the server commits it; no receptionist approval step.
+
+## Confirmed scope
+- Exactly one active doctor initially, designed to support multiple doctors later.
+- Services have configurable appointment durations and optional buffer times.
+- Patients can browse services, choose a date/time, verify their phone, and book without a password.
+- The public calendar displays available slots derived from working hours, exceptions and bookings.
+- Admins can configure services, doctor schedules, time blocks, appointments and cancellations.
+- Patients receive a booking reference and confirmation once the database transaction succeeds.
+- Arabic RTL and mobile-responsive patient experience. English may be added without redesign.
+
+## MVP capabilities
+1. Clinic configuration: doctor, services, doctor-service eligibility, weekly schedules, breaks and days off.
+2. Availability: calculate real slots from working hours, exceptions, active blocks and all active reservations.
+3. Booking: verify patient phone, revalidate slot atomically, confirm booking, issue reference and enqueue notification event.
+4. Patient self-service: secure booking lookup and cancellation using verified identity or a secure scoped link.
+5. Admin: appointment calendar, list/filter, schedule management, manual blocks, check-in and appointment status updates.
+6. Notifications: transactional outbox with a replaceable SMS/WhatsApp provider; external provider selection pending.
+
+## Non-goals for first release
+Medical records, prescriptions, payments, inventory, multi-clinic tenancy, loyalty, and native apps.
+
+## MVP acceptance criteria
+- Two simultaneous requests for overlapping periods on the same doctor cannot both succeed.
+- Two different doctors can have overlapping times once an additional doctor is added.
+- Time slots must fit the entire service duration plus any configured buffer.
+- Past/closed/holiday/break slots cannot be booked even with a stale browser view.
+- A cancellation restores availability atomically while keeping audit history.
+- Retrying the same booking idempotency key and payload cannot create another appointment.
+- If notification delivery fails, a committed booking remains confirmed; notification can retry.
+- Admin APIs require authorization; patient-facing endpoints protect patient data.
+
+## Explicitly unresolved product decisions
+- Clinic location and timezone confirmation (provisionally Africa/Cairo).
+- Appointment interval/grid, minimum lead time and maximum future booking window.
+- Cancellation policy, late arrival grace period and no-show policy.
+- Actual services, durations, price list, working hours, breaks and holidays.
+- Phone verification and notification vendors, quotas and message content.
+- Admin roles and operational reporting requirements.
+No implementing agent may invent these as permanent business policy; use named configuration defaults where needed and document them.

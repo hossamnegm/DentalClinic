@@ -1,0 +1,48 @@
+# Booking workflow contract (draft)
+
+## Create a booking
+1. Public API lists active bookable services and eligible doctors. With one doctor, the UI may omit doctor selection, but the API must still resolve and persist DoctorId.
+2. Patient selects service/date. GET availability computes candidate intervals using clinic-local working-hours and exception schedules, active blocks, occupied calendar entries and configured service duration/buffer.
+3. Patient enters name and phone and completes a time-limited OTP challenge. An OTP challenge is not a reservation or slot hold.
+4. Patient POSTs DoctorId, ServiceId, chosen StartAt, verified patient proof and Idempotency-Key.
+5. Backend validates service/doctor eligibility, time zone conversion, lead time/window policy, schedule fit, blocks, identity and appointment duration.
+6. Backend atomically creates the occupied calendar entry, Confirmed appointment and Outbox notification event.
+7. PostgreSQL exclusion constraint rejects any same-doctor active interval overlap, including racing requests. Map this case to HTTP 409 with a stable error code.
+8. Return 201 Created, booking reference and appointment information on success; return the same result on exact idempotent replay.
+9. Background worker sends confirmation/reminders. Notification failure never rolls back a committed booking.
+
+## Occupancy model
+The occupied time interval is [start, end), where end includes service duration and configured buffer after the service. A subsequent booking may begin at end. Active manual blocks also occupy the doctor's calendar.
+
+## State machine
+Confirmed -> CheckedIn -> InProgress -> Completed.
+Alternative terminal states from appropriate prior states: Cancelled or NoShow. Rescheduling is an audited transaction updating reservation interval, not necessarily a terminal status.
+
+## Cancel and reschedule
+- Verify patient ownership or admin authority.
+- Apply clinic-configured policy and record who acted, when, and reason.
+- Cancel: set appointment to Cancelled and deactivate its calendar entry in one transaction; retain historical records.
+- Reschedule: validate and replace/move occupancy atomically; never release the old slot permanently unless the new slot can be acquired and committed.
+- Emit domain/outbox events for notifications after commit.
+
+## API sketch (subject to feature PR design)
+GET /api/services
+GET /api/availability?doctorId=&serviceId=&date=
+POST /api/otp/send
+POST /api/otp/verify
+POST /api/appointments
+POST /api/appointments/{reference}/cancel
+GET /api/admin/appointments
+PUT /api/admin/doctors/{id}/working-hours
+POST /api/admin/calendar/blocks
+
+## Response semantics
+- 201 successful create
+- 200 exact idempotency replay
+- 400 invalid input
+- 401/403 unauthorized (as appropriate)
+- 409 slot already occupied, conflicting idempotency key or invalid state transition (distinct machine-readable codes)
+- 422 business rule prevents booking
+- 429 OTP/rate-limit abuse
+
+All APIs must protect sensitive patient details from unauthenticated reference-guessing.
