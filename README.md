@@ -78,17 +78,31 @@ $PostgresPassword = ((Get-Content .env) -match '^POSTGRES_PASSWORD=' | Select-Ob
 dotnet user-secrets --project src/backend/DentalClinic.Api set "ConnectionStrings:DentalClinic" "Host=localhost;Port=5432;Database=dentalclinic;Username=dentalclinic;Password=$PostgresPassword"
 ```
 
-Build, test and run (same in both shells):
+Restore tools, build, and apply the database migrations (same in both shells). `dotnet ef` reads the
+user-secrets connection string set above:
 
 ```
 dotnet tool restore
 dotnet build src/backend/DentalClinic.sln
+dotnet ef database update --project src/backend/Modules/Clinic --startup-project src/backend/DentalClinic.Api --context ClinicDbContext
+```
+
+This creates the `clinic` schema and its tables. It is safe to re-run; already-applied migrations are skipped.
+The database starts **empty**. See [Local sample data](#local-sample-data-development-only) to load fictional
+doctors and services for local development.
+
+Test and run (same in both shells):
+
+```
 dotnet test --solution src/backend/DentalClinic.sln
 dotnet run --project src/backend/DentalClinic.Api --launch-profile http
 ```
 
-`dotnet test` reports one test as skipped by default. To include the live-database readiness test, set
-`DENTALCLINIC_TEST_POSTGRES` for the test run. This reuses the password variable from the previous block:
+Without a test database, `dotnet test` reports the real-PostgreSQL tests as **skipped**. These are the
+readiness check, Clinic migrations, database constraints, working-hours concurrency and catalog API tests.
+To run them, set `DENTALCLINIC_TEST_POSTGRES` for the test run. The tests create temporary databases named
+`dc_test_<guid>`, apply the migrations there, and drop them at the end. The `dentalclinic` database itself is
+never modified. The commands below reuse the password variable from the previous block:
 
 Bash:
 
@@ -111,6 +125,8 @@ Bash:
 ```bash
 curl -s http://localhost:5080/health
 curl -s http://localhost:5080/health/ready
+curl -s http://localhost:5080/api/doctors
+curl -s http://localhost:5080/api/services
 ```
 
 PowerShell:
@@ -118,13 +134,39 @@ PowerShell:
 ```powershell
 Invoke-RestMethod http://localhost:5080/health
 Invoke-RestMethod http://localhost:5080/health/ready
+Invoke-RestMethod http://localhost:5080/api/doctors | ConvertTo-Json -Depth 5
+Invoke-RestMethod http://localhost:5080/api/services | ConvertTo-Json -Depth 5
 ```
 
 | URL | Expected |
 | --- | --- |
 | http://localhost:5080/health | `200` `{"status":"Healthy",...}` (no database needed) |
 | http://localhost:5080/health/ready | `200` when PostgreSQL is reachable, `503` otherwise |
+| http://localhost:5080/api/doctors | `200` `{"items":[...]}`: active doctors (empty until data is provisioned) |
+| http://localhost:5080/api/services | `200` `{"items":[...]}`: active services offered by at least one active doctor |
 | http://localhost:5080/openapi/v1.json | OpenAPI document (Development only) |
+
+### Local sample data (development only)
+
+`scripts/dev/clinic-sample-data.sql` inserts **fictional** data: one doctor, two active services, one inactive
+service and working hours with a split shift. It is idempotent and safe to re-run. Migrations and application
+startup never apply it. **Never run it against staging or production.** The same commands work in both shells:
+
+```
+docker compose cp scripts/dev/clinic-sample-data.sql postgres:clinic-sample-data.sql
+docker compose exec postgres psql -U dentalclinic -d dentalclinic -v ON_ERROR_STOP=1 -f clinic-sample-data.sql
+```
+
+The container path is written without a leading `/` on purpose, so Git Bash does not rewrite it into a Windows path.
+
+### Provisioning real clinic data
+
+There is **no API for creating or editing** doctors, services or schedules. Admin write APIs come only
+after admin authentication and authorization (DEC-007). Until then, the clinic's real catalog (doctors,
+services, durations, buffers, working hours) is provisioned by the owner. The owner writes a reviewed SQL
+script against the `clinic` tables, following the shape of `scripts/dev/clinic-sample-data.sql`, and runs it
+with `psql` against the target database. The database constraints reject invalid values and overlapping
+working hours.
 
 ### 3. Frontend
 
@@ -154,7 +196,7 @@ No secrets are committed. Configuration follows standard ASP.NET Core precedence
 | `ConnectionStrings__DentalClinic` | API | PostgreSQL connection string (or user-secrets key `ConnectionStrings:DentalClinic`). If missing the API still starts; `/health/ready` reports unhealthy. |
 | `ASPNETCORE_ENVIRONMENT` | API | `Development` enables OpenAPI. Set by the `http` launch profile. |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | `compose.yaml` via `.env` | Local database container. `POSTGRES_PASSWORD` is required. |
-| `DENTALCLINIC_TEST_POSTGRES` | backend tests | Optional connection string; enables the live-database readiness test (otherwise reported as skipped). |
+| `DENTALCLINIC_TEST_POSTGRES` | backend tests | Optional connection string for a user allowed to `CREATE DATABASE`. Enables all real-PostgreSQL tests, which run in temporary `dc_test_<guid>` databases. Without it those tests are reported as skipped. |
 
 ## Version decisions
 

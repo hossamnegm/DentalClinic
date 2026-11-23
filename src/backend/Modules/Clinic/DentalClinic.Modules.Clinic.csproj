@@ -10,4 +10,10 @@
     <ProjectReference Include="..\..\BuildingBlocks\DentalClinic.BuildingBlocks\DentalClinic.BuildingBlocks.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Entities and ClinicDbContext are internal (other modules must not reach Clinic tables);
+         the test project may exercise them directly. -->
+    <InternalsVisibleTo Include="DentalClinic.Api.Tests" />
+  </ItemGroup>
+
 </Project>
