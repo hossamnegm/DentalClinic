@@ -27,8 +27,9 @@ DentalClinic.Api ──► Modules.* ──► BuildingBlocks
         └─────────────────────────► BuildingBlocks
 ```
 
-- A module **never** references another module or the API host. `ModuleBoundaryTests` fails the build if a
-  module assembly uses a type from another module.
+- A module **never** references another module or the API host. `ModuleBoundaryTests` fails if a module's
+  project file references any project other than `BuildingBlocks`, or if a module assembly uses a type from
+  another module or the host.
 - `BuildingBlocks` holds no business rules and never references a module.
 - Each module owns its PostgreSQL schema and its own `DbContext`. No module reads another module's tables.
   When a module needs another module's data, the owning module exposes an explicit contract (for example a
@@ -72,17 +73,36 @@ Prefer plain classes injected by DI; add a shared abstraction only once two slic
   calls `modelBuilder.HasDefaultSchema("x")`. Each module's migration history lives in
   `x.__ef_migrations_history`, so module migrations are independent.
 - No business tables exist yet. The first migration arrives with the first feature that needs one.
+- Naming: PostgreSQL `snake_case` for tables, columns, indexes and constraints from the first migration
+  onward (docs/DECISIONS.md DEC-011). The first migration PR chooses how to apply it. Using
+  `EFCore.NamingConventions` would be a new dependency and needs approval.
 
-Adding a migration (once a module has a `DbContext`):
+### Adding a migration
+
+These steps apply once a module has a `DbContext`. Run them from the repository root after completing the
+root README setup. `dotnet ef` builds the API host in the Development environment, so the user-secrets
+connection string must be set. Edit the two values on the first line and paste the whole block:
+
+Bash:
 
 ```bash
+MODULE=Booking; MIGRATION=InitialCreate
 dotnet tool restore
-dotnet ef migrations add <Name> \
-  --project src/backend/Modules/<Module> \
-  --startup-project src/backend/DentalClinic.Api \
-  --context <Module>DbContext \
-  --output-dir Persistence/Migrations
+dotnet ef migrations add "$MIGRATION" --project "src/backend/Modules/$MODULE" --startup-project src/backend/DentalClinic.Api --context "${MODULE}DbContext" --output-dir Persistence/Migrations
+dotnet ef migrations script --project "src/backend/Modules/$MODULE" --startup-project src/backend/DentalClinic.Api --context "${MODULE}DbContext"
 ```
+
+PowerShell:
+
+```powershell
+$Module = 'Booking'; $Migration = 'InitialCreate'
+dotnet tool restore
+dotnet ef migrations add $Migration --project "src/backend/Modules/$Module" --startup-project src/backend/DentalClinic.Api --context "${Module}DbContext" --output-dir Persistence/Migrations
+dotnet ef migrations script --project "src/backend/Modules/$Module" --startup-project src/backend/DentalClinic.Api --context "${Module}DbContext"
+```
+
+`MODULE` / `$Module` is the module folder name under `src/backend/Modules` (for example `Clinic`, `Booking`
+or `IdentityAccess`). The last command prints the migration SQL. Review it before committing.
 
 ## HTTP conventions
 

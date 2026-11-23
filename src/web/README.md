@@ -14,3 +14,10 @@ src/app/
 
 Conventions: standalone components, OnPush, zoneless; Arabic RTL by default (`index.html`); style with CSS
 logical properties (`margin-inline-start`, not `margin-left`) and mobile-first `min-width` media queries.
+
+Guardrails:
+- `/admin` is a data-free placeholder. Never load admin data or call admin endpoints from it until backend
+  authorization **and** a frontend route guard exist (docs/DECISIONS.md DEC-007).
+- Public SEO pages will use build-time prerendering when real public content arrives (DEC-010). Booking and
+  admin stay client-side rendered.
+- Locale: `ar-EG` provisionally, with Latin digits for phone numbers, times and booking references (DEC-012).

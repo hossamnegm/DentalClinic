@@ -27,31 +27,98 @@ Requirements and architecture: [docs/](docs/) (start with [PRD](docs/PRD.md) and
 
 ## First-time setup
 
-All commands run from the repository root unless stated otherwise.
+Run every command from the **repository root** in the same terminal session, unless a step says otherwise.
+Each step has a **Bash** block (Linux, macOS, Git Bash) and a **PowerShell** block (Windows PowerShell 5.1 or
+PowerShell 7). Every line is a complete command, so you can paste a whole block. There are no line continuations and
+nothing to replace by hand.
 
 ### 1. Database (PostgreSQL 18 in Docker)
 
+Create `.env` (git-ignored) from the template, then open it and set `POSTGRES_PASSWORD` to a value of your choice.
+Avoid `;`, `'` and `"` in the password because they break the connection string built in step 2.
+
+Bash:
+
 ```bash
-cp .env.example .env            # PowerShell: Copy-Item .env.example .env
-# edit .env and set POSTGRES_PASSWORD to a value of your choice
-docker compose up -d
-docker compose ps               # postgres should become "healthy"
+cp .env.example .env
 ```
 
-`.env` is git-ignored. The container listens on `127.0.0.1:5432` only.
+PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+After setting the password, start the database. The same commands work in both shells:
+
+```
+docker compose up -d
+docker compose ps
+```
+
+`docker compose ps` should show the `postgres` service as `healthy`. It listens on `127.0.0.1:5432` only.
+The commands below assume the default `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PORT` values from `.env.example`.
 
 ### 2. Backend
 
+Read the password from `.env` into the current shell and store the API connection string in .NET user-secrets
+(outside the repository):
+
+Bash:
+
 ```bash
-dotnet tool restore             # installs the pinned dotnet-ef tool
-dotnet user-secrets --project src/backend/DentalClinic.Api set "ConnectionStrings:DentalClinic" \
-  "Host=localhost;Port=5432;Database=dentalclinic;Username=dentalclinic;Password=<POSTGRES_PASSWORD from .env>"
+POSTGRES_PASSWORD="$(grep -E '^POSTGRES_PASSWORD=' .env | cut -d= -f2- | tr -d '\r')"
+dotnet user-secrets --project src/backend/DentalClinic.Api set "ConnectionStrings:DentalClinic" "Host=localhost;Port=5432;Database=dentalclinic;Username=dentalclinic;Password=$POSTGRES_PASSWORD"
+```
+
+PowerShell:
+
+```powershell
+$PostgresPassword = ((Get-Content .env) -match '^POSTGRES_PASSWORD=' | Select-Object -First 1) -replace '^POSTGRES_PASSWORD=', ''
+dotnet user-secrets --project src/backend/DentalClinic.Api set "ConnectionStrings:DentalClinic" "Host=localhost;Port=5432;Database=dentalclinic;Username=dentalclinic;Password=$PostgresPassword"
+```
+
+Build, test and run (same in both shells):
+
+```
+dotnet tool restore
 dotnet build src/backend/DentalClinic.sln
 dotnet test --solution src/backend/DentalClinic.sln
 dotnet run --project src/backend/DentalClinic.Api --launch-profile http
 ```
 
-Then:
+`dotnet test` reports one test as skipped by default. To include the live-database readiness test, set
+`DENTALCLINIC_TEST_POSTGRES` for the test run. This reuses the password variable from the previous block:
+
+Bash:
+
+```bash
+DENTALCLINIC_TEST_POSTGRES="Host=localhost;Port=5432;Database=dentalclinic;Username=dentalclinic;Password=$POSTGRES_PASSWORD" dotnet test --solution src/backend/DentalClinic.sln
+```
+
+PowerShell:
+
+```powershell
+$env:DENTALCLINIC_TEST_POSTGRES = "Host=localhost;Port=5432;Database=dentalclinic;Username=dentalclinic;Password=$PostgresPassword"
+dotnet test --solution src/backend/DentalClinic.sln
+Remove-Item Env:DENTALCLINIC_TEST_POSTGRES
+```
+
+While the API is running, check it from a second terminal (or open the URLs in a browser):
+
+Bash:
+
+```bash
+curl -s http://localhost:5080/health
+curl -s http://localhost:5080/health/ready
+```
+
+PowerShell:
+
+```powershell
+Invoke-RestMethod http://localhost:5080/health
+Invoke-RestMethod http://localhost:5080/health/ready
+```
 
 | URL | Expected |
 | --- | --- |
@@ -61,15 +128,21 @@ Then:
 
 ### 3. Frontend
 
-```bash
+Same commands in both shells. Use a second terminal if the API is still running:
+
+```
 cd src/web
 npm ci
-npm start                       # http://localhost:4200 — proxies /api and /health to :5080
-npm run build                   # production build to src/web/dist/
-npm run test:ci                 # unit tests (Vitest), single run
+npm run build
+npm run test:ci
+npm start
 ```
 
-If port 4200 is taken: `npx ng serve --port 4300`.
+- `npm run build` writes the production build to `src/web/dist/`.
+- `npm run test:ci` runs the unit tests (Vitest) once.
+- `npm start` serves http://localhost:4200 and proxies `/api` and `/health` to the API on port 5080.
+
+If port 4200 is already taken, use `npx ng serve --port 4300` instead of `npm start`.
 
 ## Configuration and environment variables
 
