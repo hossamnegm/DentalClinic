@@ -1,0 +1,41 @@
+# PostgreSQL booking data model (draft)
+
+## Core entities
+- Doctors: Id, Name, IsActive, TimeZoneId? (normally clinic-level).
+- Services: Id, Name, DurationMinutes, BufferMinutes, Price?, IsActive.
+- DoctorServices: DoctorId, ServiceId; composite key.
+- DoctorWorkingHours: Id, DoctorId, Weekday, StartLocalTime, EndLocalTime; support split shifts.
+- DoctorScheduleExceptions: Id, DoctorId, LocalDate, StartLocalTime?, EndLocalTime?, Kind (closed/override/open), reason.
+- Patients: Id, FullName, PhoneE164, CreatedAtUtc, UpdatedAtUtc.
+- CalendarEntries: Id, DoctorId, StartAtUtc, EndAtUtc, Kind (appointment/block), IsActive, BlockReason?, CreatedAtUtc.
+- Appointments: Id, PatientId, DoctorId, ServiceId, CalendarEntryId (unique FK), Status, BookingReference (unique), CreatedAtUtc, UpdatedAtUtc, Version.
+- AppointmentStatusHistory: Id, AppointmentId, PreviousStatus, NewStatus, ActorType, ActorId?, ChangedAtUtc, Reason?.
+- BookingIdempotency: Id, KeyScope, Key, Fingerprint, AppointmentId?, ResponseData?, ExpiresAtUtc. Unique (KeyScope, Key).
+- OtpChallenges: Id, PhoneE164, HashedCode, ExpiresAtUtc, Attempts, ConsumedAtUtc, CreatedAtUtc.
+- OutboxMessages: Id, Type, Payload, OccurredAtUtc, ProcessedAtUtc?, Attempts, LastError?.
+
+## Non-overlap invariant
+Enable btree_gist extension. Add a CHECK that EndAtUtc > StartAtUtc. Add a partial exclusion constraint on CalendarEntries with DoctorId equality and tstzrange(StartAtUtc, EndAtUtc, '[)') overlap, WHERE IsActive = true. Applies to appointment occupations and blocks; overlapping different doctors remain valid.
+
+Illustrative migration SQL (adjust identifier quoting/naming to actual schema):
+
+    CREATE EXTENSION IF NOT EXISTS btree_gist;
+    ALTER TABLE calendar_entries ADD CONSTRAINT ck_valid_interval
+      CHECK (end_at_utc > start_at_utc);
+    ALTER TABLE calendar_entries ADD CONSTRAINT ex_doctor_no_overlap
+      EXCLUDE USING gist (
+        doctor_id WITH =,
+        tstzrange(start_at_utc, end_at_utc, '[)') WITH &&
+      ) WHERE (is_active);
+
+Use timestamptz columns and UTC instants consistently. Verify Npgsql mappings in actual migrations. Prefer explicit soft deactivation only for historical occupation, never silent deletion of appointment audit history.
+
+## Additional database safeguards
+- Unique booking reference, unique appointment-calendar-entry mapping and appropriate foreign keys.
+- DoctorServices unique pair, positive service duration, nonnegative buffer, unique patient phone policy subject to business approval.
+- Indices on (DoctorId, StartAtUtc) for calendar querying; (PatientId, CreatedAtUtc) for history.
+- Ensure idempotency row creation is concurrency-safe using database uniqueness and transaction handling.
+- Record schedule changes with audit history when admin updates schedules.
+
+## Open questions
+Working day definitions, schedule exception semantics, overrun/buffer rules, timezone ownership and patient data retention to be confirmed before implementing full policy.
