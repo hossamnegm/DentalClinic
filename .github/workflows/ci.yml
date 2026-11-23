@@ -1,0 +1,82 @@
+# Build and test only. No deploy, no auto-merge, no repository secrets used.
+# NOTE (2026-11): GitHub Actions is currently unavailable for this repository (account billing).
+# This workflow is prepared for when Actions is re-enabled; until then builds/tests are run locally
+# with the same commands documented in README.md.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (.NET build + tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # Throwaway PostgreSQL for the live readiness test. The password is generated per run and masked;
+      # nothing is stored in the repository or in GitHub secrets.
+      - name: Start PostgreSQL
+        run: |
+          PGPW="$(openssl rand -hex 24)"
+          echo "::add-mask::$PGPW"
+          docker run -d --name pg -e POSTGRES_USER=ci -e POSTGRES_DB=dentalclinic_ci \
+            -e POSTGRES_PASSWORD="$PGPW" -p 127.0.0.1:5432:5432 postgres:18-alpine
+          for i in $(seq 1 30); do docker exec pg pg_isready -U ci -d dentalclinic_ci && break; sleep 2; done
+          echo "DENTALCLINIC_TEST_POSTGRES=Host=127.0.0.1;Port=5432;Database=dentalclinic_ci;Username=ci;Password=$PGPW" >> "$GITHUB_ENV"
+
+      - name: Restore
+        run: dotnet restore src/backend/DentalClinic.sln
+
+      - name: Build
+        run: dotnet build src/backend/DentalClinic.sln -c Release --no-restore
+
+      - name: Test
+        run: dotnet test --solution src/backend/DentalClinic.sln -c Release --no-build
+
+  frontend:
+    name: Frontend (Angular build + tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: src/web
+    env:
+      NG_CLI_ANALYTICS: "false"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: src/web/.nvmrc
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npm run test:ci

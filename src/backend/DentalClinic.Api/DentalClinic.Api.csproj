@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Single deployable host of the modular monolith: composes modules, owns cross-cutting HTTP concerns. -->
+
+  <PropertyGroup>
+    <UserSecretsId>dentalclinic-api-dev</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BuildingBlocks\DentalClinic.BuildingBlocks\DentalClinic.BuildingBlocks.csproj" />
+    <ProjectReference Include="..\Modules\Clinic\DentalClinic.Modules.Clinic.csproj" />
+    <ProjectReference Include="..\Modules\Booking\DentalClinic.Modules.Booking.csproj" />
+    <ProjectReference Include="..\Modules\Patients\DentalClinic.Modules.Patients.csproj" />
+    <ProjectReference Include="..\Modules\Notifications\DentalClinic.Modules.Notifications.csproj" />
+    <ProjectReference Include="..\Modules\IdentityAccess\DentalClinic.Modules.IdentityAccess.csproj" />
+  </ItemGroup>
+
+</Project>

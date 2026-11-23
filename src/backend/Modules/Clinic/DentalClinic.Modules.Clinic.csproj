@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Clinic module. May reference DentalClinic.BuildingBlocks only; never another module or the API host. -->
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\BuildingBlocks\DentalClinic.BuildingBlocks\DentalClinic.BuildingBlocks.csproj" />
+  </ItemGroup>
+
+</Project>

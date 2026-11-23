@@ -1,0 +1,30 @@
+# Local development dependencies only. Not a production deployment definition.
+# Usage: copy .env.example to .env, set POSTGRES_PASSWORD, then `docker compose up -d`.
+name: dentalclinic
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-dentalclinic}
+      POSTGRES_USER: ${POSTGRES_USER:-dentalclinic}
+      # Required: no default password is committed. Set it in .env (git-ignored).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      # Server clock stays UTC; the clinic timezone is resolved by the application from configuration.
+      TZ: UTC
+      PGTZ: UTC
+    ports:
+      # Bound to loopback only so the dev database is not exposed on the network.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # postgres 18+ images keep data under /var/lib/postgresql/<major>/docker; mount the parent.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-data:

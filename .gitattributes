@@ -1,0 +1,5 @@
+# Normalize line endings in the repository; check out with platform-native endings.
+* text=auto
+*.sln text eol=crlf
+*.png binary
+*.ico binary
