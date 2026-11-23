@@ -154,7 +154,7 @@ startup never apply it. **Never run it against staging or production.** The same
 
 ```
 docker compose cp scripts/dev/clinic-sample-data.sql postgres:clinic-sample-data.sql
-docker compose exec postgres psql -U dentalclinic -d dentalclinic -v ON_ERROR_STOP=1 -f clinic-sample-data.sql
+docker compose exec -T postgres psql -U dentalclinic -d dentalclinic -v ON_ERROR_STOP=1 -f clinic-sample-data.sql
 ```
 
 The container path is written without a leading `/` on purpose, so Git Bash does not rewrite it into a Windows path.
