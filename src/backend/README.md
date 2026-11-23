@@ -72,14 +72,41 @@ Prefer plain classes injected by DI; add a shared abstraction only once two slic
 - A module registers its context with `services.AddModuleDbContext<XDbContext>(schema: "x")`; the context
   calls `modelBuilder.HasDefaultSchema("x")`. Each module's migration history lives in
   `x.__ef_migrations_history`, so module migrations are independent.
-- No business tables exist yet. The first migration arrives with the first feature that needs one.
-- Naming: PostgreSQL `snake_case` for tables, columns, indexes and constraints from the first migration
-  onward (docs/DECISIONS.md DEC-011). The first migration PR chooses how to apply it. Using
-  `EFCore.NamingConventions` would be a new dependency and needs approval.
+- Naming: PostgreSQL `snake_case` for tables, columns, keys, foreign keys, indexes and constraints
+  (docs/DECISIONS.md DEC-011). A context calls `modelBuilder.UseSnakeCaseNames()` (BuildingBlocks
+  `SnakeCaseNaming`, no extra NuGet package) as the **last** line of `OnModelCreating`. Check and exclusion
+  constraints are named explicitly in snake_case. The EF-owned `__ef_migrations_history` table keeps EF's
+  column names.
+- Deletes of referenced rows are `ON DELETE RESTRICT` (SQLSTATE 23001). Deactivate instead of deleting.
+- Invariants EF cannot model, such as exclusion constraints, are added as reviewed raw SQL inside the
+  migration, with a matching `Down`.
+- Modules with migrations today: **Clinic** (`InitialClinicSchema`). See `Modules/Clinic/README.md`.
+
+### Applying migrations
+
+The same command works in both shells. It uses the user-secrets connection string (root README, step 2):
+
+```
+dotnet ef database update --project src/backend/Modules/Clinic --startup-project src/backend/DentalClinic.Api --context ClinicDbContext
+```
+
+Other useful commands (same in both shells):
+
+```
+dotnet ef migrations list --project src/backend/Modules/Clinic --startup-project src/backend/DentalClinic.Api --context ClinicDbContext
+dotnet ef migrations has-pending-model-changes --project src/backend/Modules/Clinic --startup-project src/backend/DentalClinic.Api --context ClinicDbContext
+dotnet ef migrations script --idempotent --project src/backend/Modules/Clinic --startup-project src/backend/DentalClinic.Api --context ClinicDbContext
+```
+
+- `migrations list` shows each migration and whether it is applied.
+- `has-pending-model-changes` fails if the EF model has changes that no migration captures.
+- `migrations script --idempotent` prints SQL that a DBA can review and apply.
+
+The application never migrates the database automatically at startup.
 
 ### Adding a migration
 
-These steps apply once a module has a `DbContext`. Run them from the repository root after completing the
+These steps add a migration to a module that has a `DbContext`. Run them from the repository root after completing the
 root README setup. `dotnet ef` builds the API host in the Development environment, so the user-secrets
 connection string must be set. Edit the two values on the first line and paste the whole block:
 

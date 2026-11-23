@@ -1,3 +1,7 @@
+using DentalClinic.BuildingBlocks.Persistence;
+using DentalClinic.Modules.Clinic.Features.ListDoctors;
+using DentalClinic.Modules.Clinic.Features.ListServices;
+using DentalClinic.Modules.Clinic.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,7 +10,8 @@ namespace DentalClinic.Modules.Clinic;
 
 /// <summary>
 /// Composition entry point for the Clinic module (doctors, services, schedules, schedule exceptions).
-/// Placeholder only: no features, tables or business rules are implemented yet.
+/// Exposes only anonymous read-only catalog endpoints. There are no write endpoints until admin
+/// authentication/authorization exists (DEC-007).
 /// </summary>
 public static class ClinicModule
 {
@@ -14,15 +19,15 @@ public static class ClinicModule
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
-        // Register this module's feature-slice handlers and (later) its DbContext here, e.g.
-        // services.AddModuleDbContext<ClinicDbContext>(schema: "clinic");
+        services.AddModuleDbContext<ClinicDbContext>(ClinicDbContext.Schema);
         return services;
     }
 
     public static IEndpointRouteBuilder MapClinicEndpoints(this IEndpointRouteBuilder api)
     {
-        // Each feature slice maps its own endpoint(s) here. `api` is the host's "/api" route group;
-        // routes follow the API contract in docs/BOOKING_WORKFLOW.md (e.g. /api/services), not a module prefix.
+        // `api` is the host's "/api" route group; routes follow docs/BOOKING_WORKFLOW.md.
+        ListDoctorsEndpoint.Map(api);   // GET /api/doctors
+        ListServicesEndpoint.Map(api);  // GET /api/services
         return api;
     }
 }
