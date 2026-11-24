@@ -82,7 +82,7 @@ public sealed class AdminAppointmentsApiTests(PostgresDatabaseFixture database) 
 
         var first = items.Single(i => i.GetProperty("reference").GetString() == seeded.A11);
         Assert.Equal(
-            ["appointmentEndLocal", "bufferMinutes", "createdAtUtc", "doctor", "durationMinutes", "id", "occupiedUntilUtc", "patient", "reference", "service", "startAtUtc", "startLocal", "status", "timeZone", "version"],
+            ["appointmentEndLocal", "bufferMinutes", "calendarDate", "calendarEndLocal", "calendarStartLocal", "createdAtUtc", "doctor", "durationMinutes", "id", "occupiedUntilUtc", "patient", "reference", "service", "startAtUtc", "startLocal", "status", "timeZone", "version"],
             first.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal("confirmed", first.GetProperty("status").GetString());
         Assert.Equal("2030-01-06T11:00:00+02:00", first.GetProperty("startLocal").GetString());

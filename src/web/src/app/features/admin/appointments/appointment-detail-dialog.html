@@ -31,6 +31,7 @@
           <dd>
             {{ longDate(d.startLocal) }}،
             <bdi dir="ltr">{{ time(d.startLocal) }}&nbsp;– {{ time(d.appointmentEndLocal) }}</bdi>
+            <span class="dc-hint">(<bdi dir="ltr">{{ d.timeZone }}</bdi>)</span>
           </dd>
         </div>
         <div><dt>المريض</dt><dd>{{ d.patient.fullName ?? 'غير معروف' }}</dd></div>

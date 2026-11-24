@@ -475,6 +475,54 @@ public sealed class AppointmentLifecycleTests(PostgresDatabaseFixture database) 
         Assert.Equal(1, await RowsAsync("booking.outbox_messages WHERE type = 'booking.appointment_status_changed.v1' AND payload->>'timeZoneId' = 'Africa/Cairo'"));
     }
 
+    [Fact]
+    public async Task Across_midnight_every_listed_appointment_has_a_calendar_date_inside_the_filtered_range_in_both_zone_directions()
+    {
+        await ArrangeEmptyDatabaseAsync();
+        var (doctor, service) = await SeedBookableAsync(duration: 30, buffer: 0, weekday: 0, start: "22:00", end: "23:59");
+        await InsertWorkingHoursAsync(doctor, 1, "00:00", "01:00"); // Monday just after midnight
+        const string CairoLate = "2030-01-06T21:00:00Z";    // Sun 23:00 Cairo  = Mon 00:00 Riyadh
+        const string RiyadhEarly = "2030-01-06T21:30:00Z";  // Mon 00:30 Riyadh = Sun 23:30 Cairo
+        await using var cairoHost = DevFactory();
+        await using var riyadhHost = DevFactory(settings: DevSettings(("Booking:Availability:TimeZoneId", "Asia/Riyadh")));
+        var bookedInCairo = await BookAsync(cairoHost, doctor, service, CairoLate, 720);
+        var bookedInRiyadh = await BookAsync(riyadhHost, doctor, service, RiyadhEarly, 721);
+        await ProvisionAsync(cairoHost);
+
+        async Task<List<JsonElement>> ListAsync(ApiFactory host, string date)
+        {
+            using var admin = await SignedInAsync(host);
+            var page = await admin.GetAsync($"/api/admin/appointments?from={date}&to={date}");
+            Assert.Equal(HttpStatusCode.OK, page.Status);
+            var items = page.Body.RootElement.GetProperty("items").EnumerateArray().ToList();
+            Assert.All(items, i => Assert.Equal(date, i.GetProperty("calendarDate").GetString())); // never outside the filter
+            return items;
+        }
+
+        // Calendar in Riyadh: both are Monday Jan 7; Sunday is empty.
+        var riyadhMonday = await ListAsync(riyadhHost, "2030-01-07");
+        Assert.Empty(await ListAsync(riyadhHost, "2030-01-06"));
+        var a = riyadhMonday.Single(i => i.GetProperty("reference").GetString() == bookedInCairo);
+        Assert.Equal("2030-01-07T00:00:00+03:00", a.GetProperty("calendarStartLocal").GetString());
+        Assert.Equal("2030-01-07T00:30:00+03:00", a.GetProperty("calendarEndLocal").GetString());
+        Assert.Equal("2030-01-06T23:00:00+02:00", a.GetProperty("startLocal").GetString()); // stored-zone snapshot kept
+        Assert.Equal("Africa/Cairo", a.GetProperty("timeZone").GetString());
+        Assert.Equal(2, riyadhMonday.Count);
+
+        // Calendar in Cairo: both are Sunday Jan 6; Monday is empty.
+        var cairoSunday = await ListAsync(cairoHost, "2030-01-06");
+        Assert.Empty(await ListAsync(cairoHost, "2030-01-07"));
+        var b = cairoSunday.Single(i => i.GetProperty("reference").GetString() == bookedInRiyadh);
+        Assert.Equal("2030-01-06T23:30:00+02:00", b.GetProperty("calendarStartLocal").GetString());
+        Assert.Equal("2030-01-07T00:30:00+03:00", b.GetProperty("startLocal").GetString());
+        Assert.Equal("Asia/Riyadh", b.GetProperty("timeZone").GetString());
+        Assert.Equal(2, cairoSunday.Count);
+
+        // The detail uses the same calendar projection as the list.
+        using var cairoAdmin = await SignedInAsync(cairoHost);
+        Assert.Equal("2030-01-06", (await DetailAsync(cairoAdmin, bookedInRiyadh)).GetProperty("calendarDate").GetString());
+    }
+
     private sealed class CallbackObserver(Func<LifecycleCommand, Task> callback) : ILifecycleAttemptObserver
     {
         public Task BeforeWriteAsync(LifecycleCommand command, int attempt, CancellationToken cancellationToken) => callback(command);

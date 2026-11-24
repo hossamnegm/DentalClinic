@@ -20,6 +20,15 @@ export interface AdminAppointment {
   readonly createdAtUtc: string;
   /** Optimistic-concurrency version; send it back as expectedVersion with every command. */
   readonly version: number;
+  /** The appointment's stored zone; startLocal/appointmentEndLocal are in it (receipts, history). */
+  readonly timeZone: string;
+  /**
+   * Calendar projection in the CURRENTLY configured clinic zone (the page's timeZone), i.e. the date the server's
+   * from/to filter used. Calendars group and display by these, so every returned item lands in exactly one column.
+   */
+  readonly calendarDate: string;
+  readonly calendarStartLocal: string;
+  readonly calendarEndLocal: string;
 }
 
 export type AppointmentStatus = 'confirmed' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled';
@@ -146,11 +155,11 @@ export const ADMIN_LOAD_ERROR_TEXT: Record<AdminLoadError, string> = {
 /** yyyy-MM-dd of a clinic-local ISO timestamp (no browser time-zone conversion). */
 export const localDate = (isoLocal: string) => isoLocal.slice(0, 10);
 
-/** Groups appointments by clinic-local date, keeping the server's order inside each day. */
+/** Groups appointments by their calendar date (configured clinic zone), keeping the server's order inside each day. */
 export function groupByLocalDate(items: readonly AdminAppointment[]): Map<string, AdminAppointment[]> {
   const groups = new Map<string, AdminAppointment[]>();
   for (const item of items) {
-    const day = localDate(item.startLocal);
+    const day = item.calendarDate;
     const list = groups.get(day);
     if (list) list.push(item);
     else groups.set(day, [item]);

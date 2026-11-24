@@ -14,7 +14,6 @@ import {
   AdminLoadError,
   adminLoadError,
   appointmentParams,
-  localDate,
 } from '../appointments/admin-appointments-api';
 import { AppointmentItem } from '../appointments/appointment-item';
 import { AdminAuth } from '../auth/admin-auth';
@@ -182,22 +181,22 @@ export class AdminDashboardPage {
   protected readonly errorText = computed(() => (this.error() ? ADMIN_LOAD_ERROR_TEXT[this.error()!] : ''));
   protected readonly today = computed<readonly AdminAppointment[]>(() => {
     const page = this.page();
-    return page ? page.items.filter((item) => item.status !== 'cancelled' && localDate(item.startLocal) === page.from) : [];
+    return page ? page.items.filter((item) => item.status !== 'cancelled' && item.calendarDate === page.from) : [];
   });
   /** Today is incomplete only if the page is cut off while still inside today. */
   /** Cancelled appointments stay visible in the calendar but are not counted here. */
   protected readonly activeItems = computed(() => (this.page()?.items ?? []).filter((item) => item.status !== 'cancelled'));
   protected readonly todayIsPartial = computed(() => {
     const page = this.page();
-    return !!page?.nextCursor && page.items.every((item) => localDate(item.startLocal) === page.from);
+    return !!page?.nextCursor && page.items.every((item) => item.calendarDate === page.from);
   });
   protected readonly todayLabel = computed(() => (this.page() ? formatLongDate(this.page()!.from) : ''));
   protected readonly nextLabel = computed(() => {
     const now = Date.now();
     const next = this.activeItems().find((item) => Date.parse(item.startAtUtc) >= now);
     if (!next) return 'لا يوجد';
-    const day = localDate(next.startLocal);
-    return `${day === this.page()!.from ? 'اليوم' : formatLongDate(day)} ${localTime(next.startLocal)}`;
+    const day = next.calendarDate;
+    return `${day === this.page()!.from ? 'اليوم' : formatLongDate(day)} ${localTime(next.calendarStartLocal)}`;
   });
 
   constructor() {

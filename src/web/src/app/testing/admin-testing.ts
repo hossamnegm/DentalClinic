@@ -65,6 +65,10 @@ export function appointment(overrides: Partial<AdminAppointment> & { startLocal:
     patient: { id: 'p-1', fullName: 'Patient One', phoneE164: '+15550100001' },
     createdAtUtc: '2030-01-01T00:00:00Z',
     version: 1,
+    timeZone: 'Africa/Cairo',
+    calendarDate: start.slice(0, 10),
+    calendarStartLocal: start,
+    calendarEndLocal: overrides.appointmentEndLocal ?? endLocal,
     ...overrides,
   };
 }

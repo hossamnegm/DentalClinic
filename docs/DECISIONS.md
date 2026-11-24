@@ -176,7 +176,10 @@ rules marked below remain owner decisions.
   - Command receipts, outbox events and admin list/detail items (which carry `timeZone`) all use that stored zone,
     so they agree even after the clinic zone setting changes.
   - History rows keep `from_time_zone_id` and `to_time_zone_id`; the original booking zone stays as labeled history.
-  - List range filtering uses the currently configured clinic zone.
+  - **Calendar contract:** list range filtering uses the currently configured clinic zone. Each item also carries
+    `calendarDate`, `calendarStartLocal` and `calendarEndLocal` in that same zone. Calendars and lists group and show
+    by these, so every returned item appears in exactly one day, even across midnight after a zone change.
+    `startLocal` and `timeZone` remain the stored snapshot.
   - This defines data consistency only; the real clinic zone is still an owner decision (DEC-008).
 - **Idempotency:**
   - The `Idempotency-Key` header is required.

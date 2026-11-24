@@ -21,6 +21,12 @@ public sealed record AdminPatientRef(Guid Id, string? FullName, string? PhoneE16
 /// <param name="StartLocal">Clinic-local start with its UTC offset.</param>
 /// <param name="AppointmentEndLocal">Start + service duration: the patient-facing end (buffer excluded).</param>
 /// <param name="OccupiedUntilUtc">End of the occupied calendar interval: duration + buffer (staff/cleanup time is NOT treatment time).</param>
+/// <param name="TimeZone">The appointment's stored zone (the zone its current interval was validated in); <c>StartLocal</c> and
+/// <c>AppointmentEndLocal</c> are in this zone and match command receipts, events and history (DEC-019 snapshot).</param>
+/// <param name="CalendarDate">The clinic-local date in the CURRENTLY configured clinic zone (the page's <c>timeZone</c>): the
+/// same date the <c>from</c>/<c>to</c> filter used. Calendars group by this, so every returned item is in exactly one column.</param>
+/// <param name="CalendarStartLocal">Start in the configured clinic zone (calendar display).</param>
+/// <param name="CalendarEndLocal">Start + duration in the configured clinic zone (calendar display).</param>
 public record AdminAppointmentDto(
     Guid Id,
     string Reference,
@@ -36,7 +42,10 @@ public record AdminAppointmentDto(
     AdminPatientRef Patient,
     DateTime CreatedAtUtc,
     int Version,
-    string TimeZone);
+    string TimeZone,
+    DateOnly CalendarDate,
+    DateTimeOffset CalendarStartLocal,
+    DateTimeOffset CalendarEndLocal);
 
 /// <summary>One committed staff change. Times are clinic-local; the reason is staff-entered text (admin-only).</summary>
 public sealed record AdminAppointmentHistoryDto(
@@ -294,6 +303,7 @@ internal static class AdminAppointmentsEndpoint
             // Local times use the appointment's OWN stored zone (the zone its current interval was validated in), so
             // list, detail, command receipts and events agree even after the clinic zone setting changes (DEC-019).
             var zone = TimeZoneInfo.FindSystemTimeZoneById(a.TimeZoneId);
+            var calendarStart = TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc, TimeSpan.Zero), timeZone);
             return new AdminAppointmentDto(
                 a.Id,
                 a.Reference,
@@ -309,7 +319,10 @@ internal static class AdminAppointmentsEndpoint
                 new AdminPatientRef(a.PatientId, contact?.FullName, contact?.PhoneE164),
                 a.CreatedAtUtc,
                 a.Version,
-                zone.Id);
+                zone.Id,
+                DateOnly.FromDateTime(calendarStart.DateTime),
+                calendarStart,
+                TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc.AddMinutes(a.DurationMinutes), TimeSpan.Zero), timeZone));
         })];
     }
 

@@ -145,8 +145,9 @@ export class AppointmentItem {
   readonly actionable = input(false);
   readonly openDetails = output<AdminAppointment>();
 
-  protected readonly start = computed(() => localTime(this.appointment().startLocal));
-  protected readonly end = computed(() => localTime(this.appointment().appointmentEndLocal));
+  // Calendar times (configured clinic zone), consistent with the column/date they are listed under.
+  protected readonly start = computed(() => localTime(this.appointment().calendarStartLocal));
+  protected readonly end = computed(() => localTime(this.appointment().calendarEndLocal));
   protected readonly duration = computed(() => formatMinutes(this.appointment().durationMinutes));
   protected readonly statusLabel = computed(() => STATUS_LABEL[this.appointment().status] ?? this.appointment().status);
   protected readonly label = computed(
