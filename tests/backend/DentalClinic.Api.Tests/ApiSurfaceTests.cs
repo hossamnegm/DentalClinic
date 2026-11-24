@@ -6,14 +6,14 @@ using Microsoft.Extensions.DependencyInjection;
 namespace DentalClinic.Api.Tests;
 
 /// <summary>
-/// Pins the public API surface. Until admin authentication/authorization exists (DEC-007) the API must expose
-/// no write endpoints at all, and until OTP + transactional booking exist there is no booking submission;
-/// any new /api endpoint has to be added here deliberately.
+/// Pins the public API surface. Until admin authentication/authorization exists (DEC-007) there is no admin or
+/// catalog write endpoint and no public patient search or booking lookup. The only writes are the patient OTP
+/// endpoints and the verified, idempotent booking command (MVP-004). Any new endpoint has to be added here deliberately.
 /// </summary>
 public sealed class ApiSurfaceTests
 {
     [Fact]
-    public void Api_exposes_only_the_read_only_catalog_and_availability_endpoints()
+    public void Api_exposes_only_the_catalog_availability_otp_and_booking_endpoints()
     {
         using var factory = new ApiFactory("Production");
         _ = factory.Server; // build the host
@@ -25,7 +25,22 @@ public sealed class ApiSurfaceTests
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        Assert.Equal(["GET /api/availability", "GET /api/doctors", "GET /api/services"], apiEndpoints);
+        Assert.Equal(
+            [
+                "GET /api/availability",
+                "GET /api/booking/capabilities",
+                "GET /api/doctors",
+                "GET /api/services",
+                "POST /api/appointments",
+                "POST /api/otp/send",
+                "POST /api/otp/verify",
+            ],
+            apiEndpoints);
+
+        // The development OTP inbox is never mapped outside Development (+ opt-in).
+        Assert.DoesNotContain(
+            factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>(),
+            e => e.RoutePattern.RawText?.StartsWith("/dev", StringComparison.Ordinal) == true);
     }
 
     [Theory]

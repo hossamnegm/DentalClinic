@@ -1,0 +1,93 @@
+:host {
+  display: grid;
+  gap: var(--dc-space-3);
+}
+
+.form {
+  display: grid;
+  gap: var(--dc-space-3);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--dc-space-2);
+}
+
+.error {
+  color: var(--dc-color-danger);
+  font-size: var(--dc-text-sm);
+}
+
+.hint {
+  color: var(--dc-color-text-muted);
+  font-size: var(--dc-text-sm);
+}
+
+.code {
+  font-size: var(--dc-text-xl);
+  letter-spacing: 0.3em; // Latin digits only (LTR field); Arabic text is never letter-spaced
+  text-align: center;
+}
+
+.dc-notice {
+  margin: 0;
+}
+
+.receipt {
+  display: grid;
+  gap: var(--dc-space-2);
+  padding: var(--dc-space-4);
+  border: 1px solid var(--dc-color-primary);
+  border-radius: var(--dc-radius-md);
+  background: var(--dc-color-surface-highlight);
+}
+
+.receipt__title {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-space-2);
+  color: var(--dc-color-text-on-highlight);
+  font-size: var(--dc-text-lg);
+  font-weight: var(--dc-weight-bold);
+}
+
+.receipt__label {
+  color: var(--dc-color-text-muted);
+  font-size: var(--dc-text-sm);
+}
+
+.receipt__reference {
+  color: var(--dc-color-heading);
+  font-size: var(--dc-text-xl);
+  font-weight: var(--dc-weight-bold);
+  word-break: break-all;
+}
+
+.receipt__list {
+  display: grid;
+  gap: var(--dc-space-1);
+  margin: 0;
+
+  div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--dc-space-2);
+  }
+
+  dt {
+    color: var(--dc-color-text-muted);
+  }
+
+  dd {
+    margin: 0;
+    font-weight: var(--dc-weight-semibold);
+  }
+}
+
+.receipt__note {
+  color: var(--dc-color-text-muted);
+  font-size: var(--dc-text-sm);
+}

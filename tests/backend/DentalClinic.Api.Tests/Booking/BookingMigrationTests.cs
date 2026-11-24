@@ -14,6 +14,7 @@ namespace DentalClinic.Api.Tests.Booking;
 public sealed partial class BookingMigrationTests(PostgresDatabaseFixture database) : DatabaseTestBase(database)
 {
     private const string Migration = "20261124061356_InitialBookingSchema";
+    private const string SecondMigration = "20261124074227_AddAppointmentsIdempotencyOutbox";
 
     [Fact]
     public async Task Migration_creates_the_booking_schema_on_a_clean_database_independently_of_Clinic()
@@ -25,18 +26,18 @@ public sealed partial class BookingMigrationTests(PostgresDatabaseFixture databa
         var context = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
 
         // Booking first, on a database where the Clinic migration has not run: no ordering dependency.
-        Assert.Equal([Migration], await context.Database.GetPendingMigrationsAsync(Ct));
+        Assert.Equal([Migration, SecondMigration], await context.Database.GetPendingMigrationsAsync(Ct));
         await context.Database.MigrateAsync(Ct);
 
         Assert.Empty(await context.Database.GetPendingMigrationsAsync(Ct));
-        Assert.Equal([Migration], await context.Database.GetAppliedMigrationsAsync(Ct));
+        Assert.Equal([Migration, SecondMigration], await context.Database.GetAppliedMigrationsAsync(Ct));
         Assert.False(context.Database.HasPendingModelChanges(), "The EF model has changes not captured in a migration.");
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(Ct);
-        Assert.Equal(["__ef_migrations_history", "calendar_entries"],
+        Assert.Equal(["__ef_migrations_history", "appointments", "calendar_entries", "idempotency_records", "outbox_messages"],
             await QueryStringsAsync(connection, "SELECT tablename FROM pg_tables WHERE schemaname = 'booking' ORDER BY tablename"));
-        Assert.Empty(await QueryStringsAsync(connection, "SELECT tablename FROM pg_tables WHERE schemaname IN ('public', 'clinic')"));
+        Assert.Empty(await QueryStringsAsync(connection, "SELECT tablename FROM pg_tables WHERE schemaname IN ('public', 'clinic', 'patients')"));
         Assert.Equal(["btree_gist"], await QueryStringsAsync(connection, "SELECT extname FROM pg_extension WHERE extname = 'btree_gist'"));
         Assert.Equal(
             ["EXCLUDE USING gist (doctor_id WITH =, tstzrange(start_at_utc, end_at_utc, '[)'::text) WITH &&) WHERE (is_active)"],
@@ -85,10 +86,42 @@ public sealed partial class BookingMigrationTests(PostgresDatabaseFixture databa
         {
             await connection.OpenAsync(Ct);
             Assert.Equal(["__ef_migrations_history"], await QueryStringsAsync(connection, "SELECT tablename FROM pg_tables WHERE schemaname = 'booking'"));
+            Assert.Empty(await QueryStringsAsync(connection, "SELECT conname FROM pg_constraint WHERE connamespace = 'booking'::regnamespace AND conname LIKE 'fk_%'"));
             Assert.Empty(await QueryStringsAsync(connection, "SELECT conname FROM pg_constraint WHERE conname = 'ex_calendar_entries_doctor_no_overlap'"));
             Assert.Equal(["btree_gist"], await QueryStringsAsync(connection, "SELECT extname FROM pg_extension WHERE extname = 'btree_gist'"));
             Assert.Equal(["ex_doctor_working_hours_no_overlap"], // Clinic's constraint still works
                 await QueryStringsAsync(connection, "SELECT conname FROM pg_constraint WHERE conname = 'ex_doctor_working_hours_no_overlap'"));
+        }
+
+        await booking.Database.MigrateAsync(Ct);
+        Assert.Empty(await booking.Database.GetPendingMigrationsAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Rolling_back_the_MVP004_migration_keeps_the_MVP003_calendar_and_its_rows()
+    {
+        Database.SkipIfUnavailable();
+        var connectionString = await Database.CreateDatabaseAsync();
+        await using var services = PostgresDatabaseFixture.BuildServices(connectionString);
+        await using var scope = services.CreateAsyncScope();
+        var booking = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+        await booking.Database.MigrateAsync(Ct);
+        await using (var connection = new NpgsqlConnection(connectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await ExecuteAsync(connection,
+                "INSERT INTO booking.calendar_entries VALUES (@id, @d, 'block', '2030-01-07T09:00Z', '2030-01-07T10:00Z', true, now(), now())",
+                ("id", Guid.CreateVersion7()), ("d", Guid.CreateVersion7()));
+        }
+
+        await booking.GetService<IMigrator>().MigrateAsync(Migration, cancellationToken: Ct);
+
+        await using (var connection = new NpgsqlConnection(connectionString))
+        {
+            await connection.OpenAsync(Ct);
+            Assert.Equal(["__ef_migrations_history", "calendar_entries"],
+                await QueryStringsAsync(connection, "SELECT tablename FROM pg_tables WHERE schemaname = 'booking' ORDER BY tablename"));
+            Assert.Equal(["1"], await QueryStringsAsync(connection, "SELECT count(*)::text FROM booking.calendar_entries"));
         }
 
         await booking.Database.MigrateAsync(Ct);
@@ -103,7 +136,9 @@ public sealed partial class BookingMigrationTests(PostgresDatabaseFixture databa
         var model = scope.ServiceProvider.GetRequiredService<BookingDbContext>().Model;
 
         Assert.All(model.GetEntityTypes(), e => Assert.Equal("booking", e.GetSchema()));
-        Assert.Equal(["calendar_entries"], model.GetEntityTypes().Select(e => e.GetTableName()));
+        Assert.Equal(
+            ["appointments", "calendar_entries", "idempotency_records", "outbox_messages"],
+            model.GetEntityTypes().Select(e => e.GetTableName()).Order(StringComparer.Ordinal));
     }
 
     [GeneratedRegex("^[a-z][a-z0-9_]*$")]

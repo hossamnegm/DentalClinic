@@ -1,3 +1,4 @@
+using DentalClinic.Modules.Booking.Features.CreateAppointment;
 using DentalClinic.Modules.Booking.Features.GetAvailability;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -17,6 +18,15 @@ internal static class BookingProblems
     public const string DoctorNotFoundCode = "booking.doctor_not_found";
     public const string ServiceNotFoundCode = "booking.service_not_found";
     public const string ServiceNotOfferedCode = "booking.service_not_offered_by_doctor";
+    public const string InvalidAppointmentRequestCode = "booking.invalid_appointment_request";
+    public const string IdempotencyKeyRequiredCode = "booking.idempotency_key_required";
+    public const string IdempotencyKeyConflictCode = "booking.idempotency_key_conflict";
+    public const string VerificationRequiredCode = "booking.verification_required";
+    public const string VerificationAlreadyUsedCode = "booking.verification_already_used";
+    public const string SlotNotBookableCode = "booking.slot_not_bookable";
+    public const string SlotUnavailableCode = "booking.slot_unavailable";
+    public const string BookingUnavailableCode = "booking.booking_unavailable";
+    public const string TemporarilyUnavailableCode = "booking.temporarily_unavailable";
 
     public static ProblemHttpResult InvalidQuery(IDictionary<string, string[]> errors) =>
         Problem(StatusCodes.Status400BadRequest, InvalidQueryCode, "Invalid availability query.",
@@ -46,6 +56,41 @@ internal static class BookingProblems
     public static ProblemHttpResult ServiceNotOfferedByDoctor() =>
         Problem(StatusCodes.Status422UnprocessableEntity, ServiceNotOfferedCode, "Service not offered by this doctor.",
             "The selected doctor does not offer the selected service.");
+
+    public static ProblemHttpResult InvalidAppointmentRequest(IDictionary<string, string[]> errors) =>
+        Problem(StatusCodes.Status400BadRequest, InvalidAppointmentRequestCode, "Invalid booking request.",
+            "One or more fields are missing or malformed.", new() { ["errors"] = errors });
+
+    public static ProblemHttpResult IdempotencyKeyRequired() =>
+        Problem(StatusCodes.Status400BadRequest, IdempotencyKeyRequiredCode, "Idempotency-Key header required.",
+            "Send a unique Idempotency-Key header (16-100 characters: letters, digits, '-' or '_') and reuse it only to retry the same request.");
+
+    /// <summary>Maps a command failure to its (status, code) pair. Each pair is pinned by a contract test.</summary>
+    public static ProblemHttpResult For(BookingFailure failure) => failure switch
+    {
+        BookingFailure.BookingUnavailable => Problem(StatusCodes.Status503ServiceUnavailable, BookingUnavailableCode,
+            "Online booking is not available.", "Online booking is not enabled on this server."),
+        BookingFailure.VerificationRequired => Problem(StatusCodes.Status401Unauthorized, VerificationRequiredCode,
+            "Phone verification required.", "The verification is missing, invalid or expired. Verify the phone number again."),
+        BookingFailure.IdempotencyKeyConflict => Problem(StatusCodes.Status409Conflict, IdempotencyKeyConflictCode,
+            "Idempotency key already used.", "This Idempotency-Key was used for a different request. Use a new key for a new request."),
+        BookingFailure.VerificationAlreadyUsed => Problem(StatusCodes.Status409Conflict, VerificationAlreadyUsedCode,
+            "Verification already used.", "This phone verification was already used for a booking. Verify again to book another appointment."),
+        BookingFailure.DoctorNotFound => DoctorNotFound(),
+        BookingFailure.ServiceNotFound => ServiceNotFound(),
+        BookingFailure.ServiceNotOffered => ServiceNotOfferedByDoctor(),
+        BookingFailure.DateInPast => Problem(StatusCodes.Status422UnprocessableEntity, DateInPastCode,
+            "Date is in the past.", "The requested start is on a clinic-local date before today."),
+        BookingFailure.DateBeyondWindow => Problem(StatusCodes.Status422UnprocessableEntity, DateBeyondWindowCode,
+            "Date is outside the booking window.", "The requested start is later than the last bookable date."),
+        BookingFailure.SlotNotBookable => Problem(StatusCodes.Status422UnprocessableEntity, SlotNotBookableCode,
+            "Time is not bookable.", "The requested start is not an available start time for this doctor and service. Choose a time from the current availability."),
+        BookingFailure.SlotUnavailable => Problem(StatusCodes.Status409Conflict, SlotUnavailableCode,
+            "Time no longer available.", "This time was just booked or blocked. Choose another time."),
+        BookingFailure.TemporarilyUnavailable => Problem(StatusCodes.Status503ServiceUnavailable, TemporarilyUnavailableCode,
+            "Please try again.", "The booking could not be completed because of a temporary conflict. Retry with the same Idempotency-Key."),
+        _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, "Unmapped booking failure."),
+    };
 
     private static Dictionary<string, object?> WindowExtensions(BookingWindowDto window) => new()
     {

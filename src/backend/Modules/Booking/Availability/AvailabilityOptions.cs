@@ -46,6 +46,9 @@ internal sealed record AvailabilityPolicyResult(AvailabilityPolicy? Policy, IRea
 /// <summary>Turns <see cref="AvailabilityOptions"/> into an <see cref="AvailabilityPolicy"/> or a list of configuration errors.</summary>
 internal sealed partial class AvailabilityPolicyProvider(IOptionsMonitor<AvailabilityOptions> options, ILogger<AvailabilityPolicyProvider> logger)
 {
+    /// <summary>Whether the current configuration is complete and valid (no logging).</summary>
+    public bool IsConfigured => Validate(options.CurrentValue).IsConfigured;
+
     public AvailabilityPolicyResult Get()
     {
         var result = Validate(options.CurrentValue);

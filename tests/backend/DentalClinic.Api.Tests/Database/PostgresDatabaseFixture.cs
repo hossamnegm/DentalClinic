@@ -3,9 +3,14 @@ using DentalClinic.Modules.Booking;
 using DentalClinic.Modules.Booking.Persistence;
 using DentalClinic.Modules.Clinic;
 using DentalClinic.Modules.Clinic.Persistence;
+using DentalClinic.Modules.Notifications;
+using DentalClinic.Modules.Patients;
+using DentalClinic.Modules.Patients.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 
 namespace DentalClinic.Api.Tests.Database;
@@ -17,7 +22,7 @@ public sealed class PostgresDatabaseCollection : ICollectionFixture<PostgresData
 }
 
 /// <summary>
-/// Real-PostgreSQL test databases for the Clinic and Booking modules.
+/// Real-PostgreSQL test databases for the Clinic, Booking and Patients modules.
 /// </summary>
 /// <remarks>
 /// <para>Requires <c>DENTALCLINIC_TEST_POSTGRES</c>: a connection string whose user may <c>CREATE DATABASE</c>
@@ -52,6 +57,7 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         await using var scope = services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<ClinicDbContext>().Database.MigrateAsync();
         await scope.ServiceProvider.GetRequiredService<BookingDbContext>().Database.MigrateAsync();
+        await scope.ServiceProvider.GetRequiredService<PatientsDbContext>().Database.MigrateAsync();
     }
 
     public async ValueTask DisposeAsync()
@@ -80,20 +86,28 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         return new NpgsqlConnectionStringBuilder(adminConnectionString) { Database = name }.ConnectionString;
     }
 
-    /// <summary>Removes all Clinic and Booking rows from the shared database (schemas and migrations stay).</summary>
+    /// <summary>Removes all module rows from the shared database (schemas and migrations stay).</summary>
     public async Task ResetAsync()
     {
         await using var connection = new NpgsqlConnection(ConnectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(
-            "TRUNCATE booking.calendar_entries, " +
+            "TRUNCATE booking.outbox_messages, booking.idempotency_records, booking.appointments, booking.calendar_entries, " +
+            "patients.verification_proofs, patients.otp_challenges, patients.patients, " +
             "clinic.doctor_schedule_exceptions, clinic.doctor_working_hours, clinic.doctor_services, clinic.services, clinic.doctors",
             connection);
         await command.ExecuteNonQueryAsync();
     }
 
-    /// <summary>Production module wiring (AddDentalClinicPostgres + Clinic + Booking) pointed at the given database.</summary>
-    internal static ServiceProvider BuildServices(string connectionString, IDictionary<string, string?>? settings = null)
+    /// <summary>
+    /// Production module wiring (AddDentalClinicPostgres + all modules) pointed at the given database, in the given
+    /// environment (default Production). <paramref name="configure"/> may replace services (for example a failing sender).
+    /// </summary>
+    internal static ServiceProvider BuildServices(
+        string connectionString,
+        IDictionary<string, string?>? settings = null,
+        string environment = "Production",
+        Action<IServiceCollection>? configure = null)
     {
         var values = new Dictionary<string, string?> { ["ConnectionStrings:DentalClinic"] = connectionString };
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
@@ -102,12 +116,28 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         }
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        var hostEnvironment = new TestHostEnvironment(environment);
         var collection = new ServiceCollection();
         collection.AddLogging();
+        collection.AddSingleton<IConfiguration>(configuration);
         collection.AddDentalClinicPostgres(configuration);
         collection.AddClinicModule(configuration);
         collection.AddBookingModule(configuration);
+        collection.AddPatientsModule(configuration);
+        collection.AddNotificationsModule(configuration, hostEnvironment);
+        configure?.Invoke(collection);
         return collection.BuildServiceProvider(validateScopes: true);
+    }
+
+    private sealed class TestHostEnvironment(string environmentName) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+
+        public string ApplicationName { get; set; } = "DentalClinic.Api.Tests";
+
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 
     /// <summary>A scope with its own module DbContexts on the shared database. Dispose the scope.</summary>

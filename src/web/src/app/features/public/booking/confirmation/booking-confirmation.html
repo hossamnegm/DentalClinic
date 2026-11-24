@@ -1,0 +1,145 @@
+@if (capabilities.isLoading()) {
+  <span class="dc-skeleton" aria-hidden="true"></span>
+} @else if (!onlineBooking()) {
+  <!-- Fail closed: no patient data is requested when online booking is not enabled on the server. -->
+  <p class="dc-notice" role="note">
+    <dc-icon name="lock" [size]="20" />
+    <span><strong>تأكيد الحجز الإلكتروني غير متاح حاليًا.</strong> لم يُحجز أي موعد.</span>
+  </p>
+  <button type="button" class="dc-btn dc-btn--primary dc-btn--block" disabled>تأكيد الحجز (غير متاح)</button>
+} @else if (stage() === 'done' && receipt(); as r) {
+  <div class="receipt" role="status">
+    <p class="receipt__title"><dc-icon name="check" [size]="24" /> تم تأكيد حجزك</p>
+    <p class="receipt__label">رقم الحجز</p>
+    <p class="receipt__reference dc-ltr">{{ r.reference }}</p>
+    <dl class="receipt__list">
+      <div>
+        <dt>الموعد</dt>
+        <dd>
+          {{ format.formatLongDate(r.startLocal.slice(0, 10)) }}،
+          <span class="dc-ltr">{{ format.localTime(r.startLocal) }}–{{ format.localTime(r.appointmentEndLocal) }}</span>
+        </dd>
+      </div>
+      <div>
+        <dt>بتوقيت</dt>
+        <dd class="dc-ltr">{{ r.timeZone }}</dd>
+      </div>
+    </dl>
+    <p class="receipt__note">احتفظ برقم الحجز. سيُرسل تأكيد عبر الرسائل عند تفعيل مزوّد الرسائل للعيادة.</p>
+  </div>
+} @else {
+  <!-- Shown with or without a selected time (e.g. "that time was taken, choose another"). -->
+  @if (message(); as m) {
+    <p class="dc-notice" [class.dc-notice--warning]="m.kind === 'error'" [attr.role]="m.kind === 'error' ? 'alert' : 'status'">
+      <dc-icon [name]="m.kind === 'error' ? 'info' : 'check'" [size]="20" />
+      <span>{{ m.text }}</span>
+    </p>
+  }
+  @if (!slot()) {
+    <p class="hint">اختر وقتًا متاحًا لمتابعة الحجز.</p>
+  } @else {
+  @switch (stage()) {
+    @case ('details') {
+      <form class="form" (submit)="$event.preventDefault(); sendCode()" novalidate>
+        <div class="dc-field">
+          <label class="dc-label" for="patient-name">الاسم</label>
+          <input
+            id="patient-name"
+            class="dc-input"
+            type="text"
+            autocomplete="name"
+            maxlength="100"
+            [value]="name()"
+            (input)="name.set($any($event.target).value)"
+            [attr.aria-invalid]="nameError() ? true : null"
+            [attr.aria-describedby]="nameError() ? 'patient-name-error' : null"
+          />
+          @if (nameError()) {
+            <span id="patient-name-error" class="error">{{ nameError() }}</span>
+          }
+        </div>
+        <div class="dc-field">
+          <label class="dc-label" for="patient-phone">رقم الهاتف</label>
+          <input
+            id="patient-phone"
+            class="dc-input dc-ltr"
+            type="tel"
+            inputmode="tel"
+            autocomplete="tel"
+            maxlength="20"
+            [value]="phone()"
+            (input)="phone.set($any($event.target).value)"
+            aria-describedby="patient-phone-hint"
+            [attr.aria-invalid]="phoneError() ? true : null"
+          />
+          <span id="patient-phone-hint" class="dc-hint">بالصيغة الدولية: + ثم رمز الدولة ثم الرقم.</span>
+          @if (phoneError()) {
+            <span class="error" role="alert">{{ phoneError() }}</span>
+          }
+        </div>
+        <button type="submit" class="dc-btn dc-btn--primary dc-btn--block" [disabled]="busy() || resendIn() > 0">
+          @if (resendIn() > 0) {
+            إرسال رمز التحقق بعد <span class="dc-ltr">{{ resendIn() }}</span> ث
+          } @else {
+            إرسال رمز التحقق
+          }
+        </button>
+        <p class="dc-hint">نستخدم رقمك للتحقق من الحجز والتواصل بشأنه فقط.</p>
+      </form>
+    }
+    @case ('code') {
+      <form class="form" (submit)="$event.preventDefault(); verifyCode()" novalidate>
+        <div class="dc-field">
+          <label class="dc-label" for="otp-code">رمز التحقق</label>
+          <input
+            id="otp-code"
+            class="dc-input dc-ltr code"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="6"
+            [value]="code()"
+            (input)="code.set($any($event.target).value)"
+            [attr.aria-invalid]="codeError() ? true : null"
+            [attr.aria-describedby]="codeError() ? 'otp-code-error' : 'otp-code-hint'"
+          />
+          <span id="otp-code-hint" class="dc-hint">أُرسل إلى <span class="dc-ltr">{{ phone() }}</span></span>
+          @if (codeError()) {
+            <span id="otp-code-error" class="error" role="alert">{{ codeError() }}</span>
+          }
+        </div>
+        <button type="submit" class="dc-btn dc-btn--primary dc-btn--block" [disabled]="busy()">تحقّق</button>
+        <div class="row">
+          <button type="button" class="dc-btn dc-btn--ghost" (click)="changePhone()">تعديل الرقم</button>
+          <button type="button" class="dc-btn dc-btn--ghost" [disabled]="busy() || resendIn() > 0" (click)="sendCode()">
+            @if (resendIn() > 0) {
+              إعادة الإرسال بعد <span class="dc-ltr">{{ resendIn() }}</span> ث
+            } @else {
+              إعادة إرسال الرمز
+            }
+          </button>
+        </div>
+      </form>
+    }
+    @default {
+      <!-- ready / submitting -->
+      <button
+        type="button"
+        class="dc-btn dc-btn--primary dc-btn--block"
+        [disabled]="busy()"
+        [attr.aria-busy]="stage() === 'submitting'"
+        (click)="confirm()"
+      >
+        @if (stage() === 'submitting') {
+          جارٍ تأكيد الحجز…
+        } @else if (canRetry()) {
+          إعادة المحاولة
+        } @else {
+          تأكيد الحجز
+        }
+      </button>
+      <p class="dc-hint">بالضغط على "تأكيد الحجز" يُسجَّل موعدك فورًا.</p>
+    }
+  }
+  }
+}

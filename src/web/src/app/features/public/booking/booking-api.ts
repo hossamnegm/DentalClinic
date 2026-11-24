@@ -48,6 +48,41 @@ export interface ApiProblem {
   readonly status: number;
   readonly code: string | null;
   readonly bookingWindow: BookingWindow | null;
+  readonly attemptsRemaining: number | null;
+  readonly retryAfterSeconds: number | null;
+}
+
+/** GET /api/booking/capabilities */
+export interface BookingCapabilities {
+  readonly onlineBooking: boolean;
+}
+
+/** POST /api/otp/send (202) */
+export interface OtpSendResponse {
+  readonly challengeId: string;
+  readonly expiresAtUtc: string;
+  readonly resendAfterSeconds: number;
+  readonly codeLength: number;
+}
+
+/** POST /api/otp/verify (200). The token is a bearer secret: memory only, never storage or URLs. */
+export interface OtpVerifyResponse {
+  readonly verificationToken: string;
+  readonly expiresAtUtc: string;
+}
+
+/** POST /api/appointments (201 first commit, 200 exact replay). Shown only after the server committed it. */
+export interface AppointmentReceipt {
+  readonly reference: string;
+  readonly status: string;
+  readonly doctorId: string;
+  readonly serviceId: string;
+  readonly startAtUtc: string;
+  readonly endAtUtc: string;
+  readonly startLocal: string;
+  readonly appointmentEndLocal: string;
+  readonly durationMinutes: number;
+  readonly timeZone: string;
 }
 
 export const AvailabilityErrorCodes = {
@@ -62,13 +97,17 @@ export const AvailabilityErrorCodes = {
 /** Reads status, `code` and `bookingWindow` from an HTTP error; network failures have status 0 and no code. */
 export function problemOf(error: unknown): ApiProblem | null {
   if (!error) return null;
-  if (!(error instanceof HttpErrorResponse)) return { status: 0, code: null, bookingWindow: null };
+  const empty = { code: null, bookingWindow: null, attemptsRemaining: null, retryAfterSeconds: null };
+  if (!(error instanceof HttpErrorResponse)) return { status: 0, ...empty };
   const body = (typeof error.error === 'object' && error.error !== null ? error.error : {}) as Record<string, unknown>;
   const window = body['bookingWindow'] as BookingWindow | undefined;
+  const number = (key: string) => (typeof body[key] === 'number' ? (body[key] as number) : null);
   return {
     status: error.status,
     code: typeof body['code'] === 'string' ? body['code'] : null,
     bookingWindow: window && typeof window.firstDate === 'string' && typeof window.lastDate === 'string' ? window : null,
+    attemptsRemaining: number('attemptsRemaining'),
+    retryAfterSeconds: number('retryAfterSeconds'),
   };
 }
 
@@ -125,4 +164,19 @@ export const localTime = (isoLocal: string) => isoLocal.slice(11, 16);
 /** "30 دقيقة" / "5 دقائق" with Latin digits. */
 export function formatMinutes(minutes: number): string {
   return `${minutes} ${minutes >= 3 && minutes <= 10 ? 'دقائق' : 'دقيقة'}`;
+}
+
+/** Same rule as the server (DEC-012): "+", country code, 8–15 digits in total, Latin digits only. */
+export const E164_PATTERN = /^\+[1-9]\d{7,14}$/;
+
+/** Removes spaces, dashes, dots and brackets people type in phone numbers; keeps the leading "+". */
+export function normalizePhone(input: string): string {
+  return input.replace(/[\s\-().]/g, '');
+}
+
+/** A fresh Idempotency-Key (UUID). One per booking attempt; reused only to retry that same attempt. */
+export function newIdempotencyKey(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }

@@ -1,0 +1,55 @@
+namespace DentalClinic.Modules.Patients.Contracts;
+
+/// <summary>
+/// Verified patient identity for other modules (Booking). Implemented and registered by the Patients module,
+/// which owns the <c>patients</c> schema. Callers never see OTP codes or proof hashes.
+/// </summary>
+public interface IPatientVerification
+{
+    /// <summary>
+    /// True only when phone verification is fully configured (approved policy values and an OTP transport).
+    /// When false no proof can exist, and callers must refuse patient actions (fail closed).
+    /// </summary>
+    bool IsEnabled { get; }
+
+    /// <summary>
+    /// Resolves an opaque verification token issued by <c>POST /api/otp/verify</c>. The token is compared by
+    /// hash only. Single use is NOT tracked here: the consumer enforces it in its own transaction (Booking stores
+    /// <see cref="VerifiedProof.ProofId"/> under a unique constraint).
+    /// </summary>
+    Task<VerifiedProofResult> ResolveProofAsync(string token, CancellationToken cancellationToken);
+}
+
+public enum VerifiedProofStatus
+{
+    /// <summary>The token belongs to a proof that has not expired. <see cref="VerifiedProofResult.Proof"/> is set.</summary>
+    Valid = 0,
+
+    /// <summary>Unknown, malformed or expired token. The reasons are deliberately not distinguished.</summary>
+    Invalid = 1,
+}
+
+public sealed record VerifiedProofResult(VerifiedProofStatus Status, VerifiedProof? Proof)
+{
+    public static VerifiedProofResult Invalid { get; } = new(VerifiedProofStatus.Invalid, null);
+
+    public static VerifiedProofResult Valid(VerifiedProof proof) => new(VerifiedProofStatus.Valid, proof);
+}
+
+/// <summary>A verified phone, bound to one patient. Contains ids only (no name or phone).</summary>
+public sealed record VerifiedProof(Guid ProofId, Guid PatientId, DateTime ExpiresAtUtc);
+
+/// <summary>
+/// Contact details for delivering a notification to a patient. Only the Notifications module uses this, at
+/// dispatch time, so outbox payloads never need to carry PII.
+/// </summary>
+public interface IPatientContactReader
+{
+    Task<PatientContact?> GetContactAsync(Guid patientId, CancellationToken cancellationToken);
+}
+
+public sealed record PatientContact(Guid PatientId, string FullName, string PhoneE164)
+{
+    /// <summary>Never print PII (records generate ToString from all members).</summary>
+    public override string ToString() => $"PatientContact {{ PatientId = {PatientId} }}";
+}

@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { EmptyState } from '../../../shared/ui/empty-state/empty-state';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { SectionHeading } from '../../../shared/ui/section-heading/section-heading';
+import { BookingConfirmation } from './confirmation/booking-confirmation';
 import {
   AvailabilityErrorCodes,
   AvailabilityResponse,
@@ -31,15 +32,13 @@ interface SlotGroup {
 }
 
 /**
- * Patient slot selection: service → doctor → date → available time, from the real read-only APIs.
- *
- * This page never books: there is no confirmation request, no patient data field and no local "success".
- * Phone verification (OTP) and the transactional booking command arrive in a later issue. Availability is
- * advisory; the future booking command revalidates everything on the server.
+ * Patient booking: service → doctor → date → available time, then phone verification and confirmation
+ * (BookingConfirmation). Availability is advisory; the server revalidates everything when the booking is confirmed,
+ * and "booked" is shown only from the server's committed receipt.
  */
 @Component({
   selector: 'dc-booking-page',
-  imports: [RouterLink, EmptyState, Icon, SectionHeading],
+  imports: [RouterLink, EmptyState, Icon, SectionHeading, BookingConfirmation],
   templateUrl: './booking-page.html',
   styleUrl: './booking-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -172,6 +171,28 @@ export class BookingPage {
       code === AvailabilityErrorCodes.serviceNotFound ||
       code === AvailabilityErrorCodes.serviceNotOffered
     );
+  }
+
+  /** True once the server committed a booking: the selection is frozen so the shown details stay correct. */
+  protected readonly locked = signal(false);
+  /** Changing this recreates the confirmation component (fresh state, no token) for a new booking. */
+  protected readonly confirmationInstance = signal(0);
+
+  /** The chosen time was taken meanwhile: show fresh availability and let the patient choose again. */
+  protected onSlotTaken(): void {
+    this.slotStart.set(null);
+    this.availability.reload();
+  }
+
+  protected onBooked(): void {
+    this.locked.set(true);
+  }
+
+  protected startOver(): void {
+    this.locked.set(false);
+    this.slotStart.set(null);
+    this.confirmationInstance.update((n) => n + 1);
+    this.availability.reload();
   }
 
   protected retryCatalog(): void {

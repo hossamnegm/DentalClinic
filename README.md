@@ -4,8 +4,9 @@ Arabic-first dental clinic website with online booking and a clinic administrati
 Requirements and architecture: [docs/](docs/) (start with [PRD](docs/PRD.md) and
 [ARCHITECTURE](docs/ARCHITECTURE.md)). Agent/reviewer rules: [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md).
 
-> Status: clinic catalog, availability engine and patient slot selection (MVP-003). Booking **confirmation**
-> (OTP + appointment creation) is not implemented yet: nothing can be booked.
+> Status (MVP-004): clinic catalog, availability, phone verification (OTP) and transactional booking work
+> **locally** with a development-only test transport. Production booking stays **disabled (fail closed)** until the
+> owner approves an SMS/WhatsApp provider and the clinic policies. No real message is ever sent.
 
 ## Repository layout
 
@@ -87,9 +88,10 @@ dotnet tool restore
 dotnet build src/backend/DentalClinic.sln
 dotnet ef database update --project src/backend/Modules/Clinic --startup-project src/backend/DentalClinic.Api --context ClinicDbContext
 dotnet ef database update --project src/backend/Modules/Booking --startup-project src/backend/DentalClinic.Api --context BookingDbContext
+dotnet ef database update --project src/backend/Modules/Patients --startup-project src/backend/DentalClinic.Api --context PatientsDbContext
 ```
 
-This creates the `clinic` and `booking` schemas and their tables. It is safe to re-run; already-applied migrations are skipped.
+This creates the `clinic`, `booking` and `patients` schemas and their tables. It is safe to re-run; already-applied migrations are skipped.
 The database starts **empty**. See [Local sample data](#local-sample-data-development-only) to load fictional
 doctors and services for local development.
 
@@ -155,6 +157,37 @@ and Mondays only, so other days return an empty `slots` list.
 | http://localhost:5080/api/availability?doctorId=…&serviceId=…&date=yyyy-MM-dd | `200` bookable slots (UTC + clinic-local), or a problem with a stable `code`. Returns `503 booking.availability_not_configured` unless `Booking:Availability` is configured. Development has provisional values. See [Booking README](src/backend/Modules/Booking/README.md). |
 | http://localhost:5080/openapi/v1.json | OpenAPI document (Development only) |
 
+### Trying a real booking locally (development only)
+
+Booking needs a verified phone. Locally, a **test transport** stands in for SMS: it never sends anything and keeps
+the code in memory. It is off unless you opt in for the API process (Development environment only):
+
+Bash:
+
+```bash
+Notifications__DevelopmentTransport__Enabled=true dotnet run --project src/backend/DentalClinic.Api --launch-profile http
+```
+
+PowerShell:
+
+```powershell
+$env:Notifications__DevelopmentTransport__Enabled = "true"
+dotnet run --project src/backend/DentalClinic.Api --launch-profile http
+```
+
+Open http://localhost:4200/book, choose a time, then enter a name and an E.164 test number such as `+15550100001`.
+After "إرسال رمز التحقق", read the code from the loopback-only development inbox in a second terminal:
+
+```
+curl -s -X POST http://localhost:5080/dev/otp-inbox/latest -H "Content-Type: application/json" -d "{\"phone\":\"+15550100001\"}"
+```
+
+PowerShell: `Invoke-RestMethod -Method Post http://localhost:5080/dev/otp-inbox/latest -ContentType application/json -Body '{"phone":"+15550100001"}'`
+
+Without the opt-in, or in any other environment, `GET /api/booking/capabilities` returns `{"onlineBooking":false}`
+and the page does not ask for patient data. See [Patients](src/backend/Modules/Patients/README.md),
+[Notifications](src/backend/Modules/Notifications/README.md) and [Booking](src/backend/Modules/Booking/README.md).
+
 ### Local sample data (development only)
 
 `scripts/dev/clinic-sample-data.sql` inserts **fictional** data: one doctor, two active services, one inactive
@@ -208,6 +241,9 @@ No secrets are committed. Configuration follows standard ASP.NET Core precedence
 | `ASPNETCORE_ENVIRONMENT` | API | `Development` enables OpenAPI. Set by the `http` launch profile. |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | `compose.yaml` via `.env` | Local database container. `POSTGRES_PASSWORD` is required. |
 | `Booking__Availability__TimeZoneId`, `…__SlotIncrementMinutes`, `…__MinimumLeadTimeMinutes`, `…__MaximumDaysAhead` | API | Availability policy (unapproved business values). **No defaults outside Development.** Missing or invalid means availability fails closed with 503. Development uses provisional placeholders from `appsettings.Development.json`. |
+| `Patients__Otp__*` (`CodeLifetimeMinutes`, `MaxAttempts`, `ResendCooldownSeconds`, `MaxSendsPerPhonePerHour`, `ProofLifetimeMinutes`, `RequestsPerMinutePerClient`) | API | OTP policy (unapproved). **No defaults outside Development.** Missing means OTP and booking fail closed (503). |
+| `Notifications__DevelopmentTransport__Enabled` | API | `true` enables the in-memory test transport and the loopback dev inbox, **in Development only**. Ignored elsewhere. Never committed. |
+| `Booking__Appointments__*`, `Booking__Outbox__*` | API | Technical settings with safe defaults (idempotency retention, per-client booking rate, outbox polling, backoff and leases). |
 | `DENTALCLINIC_TEST_POSTGRES` | backend tests | Optional connection string for a user allowed to `CREATE DATABASE`. Enables all real-PostgreSQL tests, which run in temporary `dc_test_<guid>` databases. Without it those tests are reported as skipped. |
 
 ## Version decisions

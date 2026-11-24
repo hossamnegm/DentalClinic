@@ -1,26 +1,35 @@
+using System.Threading.RateLimiting;
 using DentalClinic.BuildingBlocks.Persistence;
 using DentalClinic.Modules.Booking.Availability;
+using DentalClinic.Modules.Booking.Features.CreateAppointment;
 using DentalClinic.Modules.Booking.Features.GetAvailability;
+using DentalClinic.Modules.Booking.Outbox;
 using DentalClinic.Modules.Booking.Persistence;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace DentalClinic.Modules.Booking;
 
 /// <summary>
 /// Composition entry point for the Booking module (availability and appointment lifecycle, idempotency and calendar allocation).
-/// MVP-003 adds calendar occupancy persistence and the read-only availability endpoint. There is no booking
-/// creation, OTP or write endpoint yet.
+/// MVP-003: calendar occupancy and read-only availability. MVP-004: the transactional booking command, idempotency
+/// records and the transactional outbox with its dispatcher.
 /// </summary>
 /// <remarks>
-/// Clinic data (doctors, services, schedules) is read only through <c>IClinicScheduleReader</c> from
-/// <c>DentalClinic.Modules.Clinic.Contracts</c>, implemented and registered by the Clinic module. The host must
-/// therefore also call <c>AddClinicModule</c>.
+/// Other modules are reached only through contracts: <c>IClinicScheduleReader</c> (Clinic), <c>IPatientVerification</c>
+/// (Patients) and <c>IAppointmentNotificationSender</c> (Notifications). The host must register those modules and
+/// add the rate limiter middleware.
 /// </remarks>
 public static class BookingModule
 {
+    public const string BookingRateLimitPolicy = "booking";
+
     public static IServiceCollection AddBookingModule(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -28,17 +37,47 @@ public static class BookingModule
         services.AddModuleDbContext<BookingDbContext>(BookingDbContext.Schema);
 
         // Policy values are unapproved business decisions: bound from configuration, validated per request,
-        // and never defaulted (availability fails closed with 503 when incomplete).
+        // and never defaulted (availability and booking fail closed with 503 when incomplete).
         services.AddOptions<AvailabilityOptions>().Bind(configuration.GetSection(AvailabilityOptions.SectionName));
         services.AddSingleton<AvailabilityPolicyProvider>();
         services.TryAddSingleton(TimeProvider.System);
+
+        services.AddOptions<AppointmentOptions>()
+            .Bind(configuration.GetSection(AppointmentOptions.SectionName))
+            .Validate(o => o.IdempotencyRetentionHours is >= 1 and <= 168, "Booking:Appointments:IdempotencyRetentionHours must be 1-168.")
+            .Validate(o => o.RequestsPerMinutePerClient is >= 1 and <= 600, "Booking:Appointments:RequestsPerMinutePerClient must be 1-600.")
+            .ValidateOnStart();
+        services.AddScoped<CreateAppointmentHandler>();
+
+        services.AddOptions<OutboxOptions>()
+            .Bind(configuration.GetSection(OutboxOptions.SectionName))
+            .Validate(o => o.PollIntervalSeconds is >= 1 and <= 300 && o.BatchSize is >= 1 and <= 500
+                           && o.MaxAttempts is >= 1 and <= 50 && o.BaseBackoffSeconds is >= 1 && o.MaxBackoffSeconds >= o.BaseBackoffSeconds
+                           && o.LeaseSeconds is >= 10 and <= 3600, "Booking:Outbox settings are out of bounds.")
+            .ValidateOnStart();
+        services.AddScoped<OutboxDispatcher>();
+        services.AddHostedService<OutboxWorker>();
+
+        services.AddRateLimiter(limiter => limiter.AddPolicy(BookingRateLimitPolicy, http =>
+        {
+            var perMinute = http.RequestServices.GetRequiredService<IOptions<AppointmentOptions>>().Value.RequestsPerMinutePerClient;
+            var client = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            return RateLimitPartition.GetFixedWindowLimiter($"booking:{client}", _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = perMinute,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            });
+        }));
+
         return services;
     }
 
     public static IEndpointRouteBuilder MapBookingEndpoints(this IEndpointRouteBuilder api)
     {
         // `api` is the host's "/api" route group; routes follow docs/BOOKING_WORKFLOW.md.
-        GetAvailabilityEndpoint.Map(api); // GET /api/availability
+        GetAvailabilityEndpoint.Map(api);   // GET /api/availability
+        CreateAppointmentEndpoint.Map(api); // POST /api/appointments, GET /api/booking/capabilities
         return api;
     }
 }

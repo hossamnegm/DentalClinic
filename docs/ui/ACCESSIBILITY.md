@@ -74,6 +74,18 @@ Run `npm start` in `src/web`, then check:
   - The "not configured" (503) state is an honest empty state, with no retry loop and no fake slots.
 - **Times:** shown in Latin digits inside `.dc-ltr`, with the clinic time zone stated under the list.
 
+## MVP-004 booking confirmation (Issue #12)
+
+- **Fields:** name, phone and code fields have visible labels. Errors are linked with `aria-describedby` and
+  `aria-invalid`, and validation messages use `role="alert"`.
+- **Phone and code inputs:** both use `dir="ltr"`, Latin digits and the right `inputmode` and `autocomplete`
+  (`tel`, `one-time-code`).
+- **Status and confirmation:** the status ("code sent", "verified") is `role="status"`. The confirm button sets
+  `aria-busy` while sending and cannot be double-submitted.
+- **Receipt:** the receipt is a `role="status"` region; the reference is LTR.
+- **Tested:** keyboard flow and screen-reader announcements were not tested with assistive technology (see the
+  gaps below). Layout was verified at 390 and 1280 px in Chrome.
+
 ## Known gaps and remaining issues
 
 - **No assistive-technology testing.** No screen reader (NVDA, JAWS, VoiceOver, TalkBack) and no automated

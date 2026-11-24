@@ -10,7 +10,7 @@
       [level]="1"
       eyebrow="الحجز الإلكتروني"
       title="حجز موعد"
-      lead="اختر الخدمة والطبيب واليوم، ثم اختر وقتًا من المواعيد المتاحة فعليًا."
+      lead="اختر الخدمة والطبيب واليوم والوقت، ثم أكّد رقم هاتفك لإتمام الحجز."
     />
   </div>
 </div>
@@ -20,7 +20,7 @@
 <div class="dc-container booking">
   <div class="booking__main">
     <!-- 1. Service -->
-    <fieldset class="dc-card step">
+    <fieldset class="dc-card step" [disabled]="locked()">
       <legend class="step__legend"><span class="step__number" aria-hidden="true">1</span>الخدمة</legend>
 
       @if (catalogLoading()) {
@@ -53,7 +53,7 @@
     </fieldset>
 
     <!-- 2. Doctor -->
-    <fieldset class="dc-card step" [disabled]="!service()">
+    <fieldset class="dc-card step" [disabled]="locked() || !service()">
       <legend class="step__legend"><span class="step__number" aria-hidden="true">2</span>الطبيب</legend>
       @if (!service()) {
         <p class="step__hint">اختر الخدمة أولًا.</p>
@@ -78,7 +78,7 @@
     </fieldset>
 
     <!-- 3. Date -->
-    <fieldset class="dc-card step" [disabled]="!doctor()">
+    <fieldset class="dc-card step" [disabled]="locked() || !doctor()">
       <legend class="step__legend"><span class="step__number" aria-hidden="true">3</span>اليوم</legend>
       <div class="days-nav">
         <button type="button" class="dc-btn dc-btn--ghost" [disabled]="page() === 0" (click)="showPage(page() - 1)">
@@ -147,7 +147,7 @@
           }
         </dc-empty-state>
       } @else {
-        <fieldset class="slots">
+        <fieldset class="slots" [disabled]="locked()">
           <legend class="dc-visually-hidden">الأوقات المتاحة يوم {{ format.formatLongDate(date()) }}</legend>
           @for (group of slotGroups(); track group.label) {
             <div class="slots__group" role="group" [attr.aria-label]="group.label">
@@ -178,7 +178,7 @@
 
   <aside class="booking__aside" aria-labelledby="summary-title">
     <div class="dc-card summary">
-      <h2 id="summary-title" class="summary__title">ملخص الاختيار</h2>
+      <h2 id="summary-title" class="summary__title">ملخص الحجز</h2>
       <dl class="summary__list">
         <div>
           <dt>الخدمة</dt>
@@ -204,14 +204,19 @@
         </div>
       </dl>
 
-      <p class="dc-notice confirmation" role="note">
-        <dc-icon name="lock" [size]="20" />
-        <span>
-          <strong>تأكيد الحجز غير متاح بعد.</strong>
-          لم يُحجز أي موعد. سيُضاف التحقق من رقم الهاتف وتأكيد الحجز في مرحلة لاحقة، والوقت المختار قد لا يبقى متاحًا.
-        </span>
-      </p>
-      <button type="button" class="dc-btn dc-btn--primary dc-btn--block" disabled>تأكيد الحجز (غير متاح بعد)</button>
+      @for (instance of [confirmationInstance()]; track instance) {
+        <dc-booking-confirmation
+          [service]="service()"
+          [doctor]="doctor()"
+          [slot]="slot()"
+          [date]="date()"
+          (slotTaken)="onSlotTaken()"
+          (booked)="onBooked()"
+        />
+      }
+      @if (locked()) {
+        <button type="button" class="dc-btn dc-btn--secondary dc-btn--block" (click)="startOver()">حجز موعد آخر</button>
+      }
     </div>
   </aside>
 </div>

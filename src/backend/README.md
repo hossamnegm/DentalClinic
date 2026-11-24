@@ -12,7 +12,9 @@ src/backend/
     DentalClinic.BuildingBlocks/     technical plumbing only (PostgreSQL/EF Core wiring, DB health check)
   Modules/
     Clinic/                          DentalClinic.Modules.Clinic
-    Clinic.Contracts/                DentalClinic.Modules.Clinic.Contracts (read-only contract other modules may use)
+    Clinic.Contracts/                DentalClinic.Modules.Clinic.Contracts (schedule reader for Booking)
+    Patients.Contracts/              DentalClinic.Modules.Patients.Contracts (proof verification, patient contact)
+    Notifications.Contracts/         DentalClinic.Modules.Notifications.Contracts (OTP and notification transports)
     Booking/                         DentalClinic.Modules.Booking
     Patients/                        DentalClinic.Modules.Patients
     Notifications/                   DentalClinic.Modules.Notifications
@@ -87,7 +89,8 @@ Prefer plain classes injected by DI; add a shared abstraction only once two slic
 - Deletes of referenced rows are `ON DELETE RESTRICT` (SQLSTATE 23001). Deactivate instead of deleting.
 - Invariants EF cannot model, such as exclusion constraints, are added as reviewed raw SQL inside the
   migration, with a matching `Down`.
-- Modules with migrations today: **Clinic** (`InitialClinicSchema`) and **Booking** (`InitialBookingSchema`).
+- Modules with migrations today: **Clinic** (`InitialClinicSchema`), **Booking** (`InitialBookingSchema`,
+  `AddAppointmentsIdempotencyOutbox`) and **Patients** (`InitialPatientsSchema`).
   Module migrations are independent and can be applied in any order. See each module's README.
 
 ### Applying migrations
@@ -97,6 +100,7 @@ The same command works in both shells. It uses the user-secrets connection strin
 ```
 dotnet ef database update --project src/backend/Modules/Clinic --startup-project src/backend/DentalClinic.Api --context ClinicDbContext
 dotnet ef database update --project src/backend/Modules/Booking --startup-project src/backend/DentalClinic.Api --context BookingDbContext
+dotnet ef database update --project src/backend/Modules/Patients --startup-project src/backend/DentalClinic.Api --context PatientsDbContext
 ```
 
 To roll a module back completely (development only), pass `0` as the target, for example
