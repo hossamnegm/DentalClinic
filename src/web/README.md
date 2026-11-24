@@ -88,6 +88,8 @@ All tokens live in `src/styles/_tokens.scss`. Components never use raw hex value
 | `.dc-notice` + `--warning` | Inline explanations, such as the admin preview banner. |
 | `.dc-field`, `.dc-label`, `.dc-input`, `.dc-select`, `.dc-hint` | Form controls (44px tall, visible focus, disabled and invalid states). |
 | `.dc-ltr` | Isolates LTR content (phone numbers, references, times) inside RTL text. |
+| `.dc-choice` (+ `--compact`, `__body`, `__title`, `__meta`) | A native radio input styled as a selectable card. It keeps arrow-key navigation, the visible focus ring (`:has(:focus-visible)`), and checked and disabled states. |
+| `.dc-skeleton` | Loading placeholder (44px tall). The shimmer is off under reduced motion. |
 | `<dc-brand-mark>`, `<dc-brand-logo>` | Logo mark and logo lockup (mark + name + optional caption). |
 | `<dc-icon name="…">` | Original 24px line icons, always `aria-hidden`. `arrow-forward` mirrors in RTL. |
 | `<dc-section-heading>` | Eyebrow + h1/h2 + lead paragraph. |
@@ -103,7 +105,7 @@ npm start            # http://localhost:4200  (or: npx ng serve --port 4300)
 | URL | Page |
 | --- | --- |
 | `/` | Home: hero, booking steps, planned capabilities, clinic information (shows "coming soon" until configured) |
-| `/book` | Booking presentation: "not available yet" status, steps and a **disabled** preview form (no `<form>`, no API calls) |
+| `/book` | Interactive selection: service → doctor (auto-selected when only one) → day → available time. It uses `GET /api/services`, `/api/doctors` and `/api/availability`. Confirmation is **disabled** and labelled "not available yet". No patient data is collected and there is no `<form>` or POST. Needs the API running with `Booking:Availability` configured; Development has provisional values. |
 | `/admin` | Admin shell: non-production preview banner, disabled upcoming sections, empty dashboard |
 | `/anything-else` | 404 page (inside the admin shell for `/admin/...`) |
 
@@ -113,7 +115,8 @@ Accessibility checks and the manual verification checklist: [docs/ui/ACCESSIBILI
 
 - `/admin` is a data-free placeholder. Never load admin data or call admin endpoints from it until backend
   authorization **and** a frontend route guard exist (docs/DECISIONS.md DEC-007).
-- `/book` does not book. Do not make its preview controls interactive until the booking feature is implemented.
+- `/book` selects but does not book. Do not add patient fields or enable confirmation until OTP and the
+  transactional booking command exist. Never show a local or simulated "booked" state.
 - Public SEO pages will use build-time prerendering when real public content arrives (DEC-010). Booking and
   admin stay client-side rendered.
 - Locale: `ar-EG` provisionally, with Latin digits for phone numbers, times and booking references (DEC-012).

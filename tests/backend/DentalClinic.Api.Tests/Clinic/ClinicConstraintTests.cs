@@ -1,3 +1,4 @@
+using DentalClinic.Api.Tests.Database;
 using DentalClinic.Modules.Clinic.Domain;
 using DentalClinic.Modules.Clinic.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,7 @@ namespace DentalClinic.Api.Tests.Clinic;
 /// <summary>
 /// Database-level invariants, proven with raw SQL so they hold even if application validation is bypassed.
 /// </summary>
-public sealed class ClinicConstraintTests(ClinicDatabaseFixture database) : ClinicDatabaseTestBase(database)
+public sealed class ClinicConstraintTests(PostgresDatabaseFixture database) : DatabaseTestBase(database)
 {
     // ---- services ----
 

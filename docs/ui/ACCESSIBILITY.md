@@ -42,7 +42,11 @@ Run `npm start` in `src/web`, then check:
       not change.
 - [ ] Every focused element has a clearly visible ring. Nothing can be focused while hidden.
 - [ ] Below 768 px: the menu button opens and closes the menu. Escape closes it and focus returns to the button.
-- [ ] `/book` clearly says booking is not available. No control in "تفاصيل الحجز" can be focused or changed.
+- [ ] `/book`: every step works by keyboard. Tab reaches each group; arrow keys move between services, days
+      and times; the selected card shows a focus ring.
+- [ ] `/book`: the summary says "تأكيد الحجز غير متاح بعد" and the confirmation button is disabled. There is no
+      phone or name field.
+- [ ] `/book`: the status line (aria-live) announces loading, the number of free times, or "no times".
 - [ ] `/admin` shows the "واجهة معاينة فقط" banner. The upcoming sections are not links. No data appears.
 - [ ] OS setting "reduce motion" on: the hero icons do not float and in-page links jump without smooth scrolling.
 - [ ] Browser zoom at 200%: content reflows with no overlap and no horizontal scrolling.
@@ -56,6 +60,19 @@ Run `npm start` in `src/web`, then check:
 - **Teal on aqua:** at 4.36:1 it fails AA, so text on aqua uses the derived `--dc-brand-teal-deep` (6.66:1).
 - **Gold accent:** 2.18:1 on white, so it is restricted to decoration.
 - **Disabled text:** darkened to 4.63:1 so disabled controls stay readable, although WCAG exempts them.
+
+## MVP-003 booking selection (Issue #10)
+
+- **Structure:**
+  - Each step is a `<fieldset>` with a `<legend>`.
+  - Choices are native radio inputs styled as cards (`.dc-choice`), so the browser provides arrow-key
+    navigation and the screen reader announces the group.
+  - Times are grouped (morning / afternoon-evening) with `role="group"` and `aria-label`.
+- **Status:** a visually hidden `aria-live="polite"` line announces loading, the number of free times or "none".
+- **Errors:**
+  - Error states use `role="alert"` and offer a retry.
+  - The "not configured" (503) state is an honest empty state, with no retry loop and no fake slots.
+- **Times:** shown in Latin digits inside `.dc-ltr`, with the clinic time zone stated under the list.
 
 ## Known gaps and remaining issues
 

@@ -7,12 +7,13 @@ namespace DentalClinic.Api.Tests;
 
 /// <summary>
 /// Pins the public API surface. Until admin authentication/authorization exists (DEC-007) the API must expose
-/// no write endpoints at all; any new /api endpoint has to be added here deliberately.
+/// no write endpoints at all, and until OTP + transactional booking exist there is no booking submission;
+/// any new /api endpoint has to be added here deliberately.
 /// </summary>
 public sealed class ApiSurfaceTests
 {
     [Fact]
-    public void Api_exposes_only_the_read_only_catalog_endpoints()
+    public void Api_exposes_only_the_read_only_catalog_and_availability_endpoints()
     {
         using var factory = new ApiFactory("Production");
         _ = factory.Server; // build the host
@@ -24,7 +25,7 @@ public sealed class ApiSurfaceTests
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        Assert.Equal(["GET /api/doctors", "GET /api/services"], apiEndpoints);
+        Assert.Equal(["GET /api/availability", "GET /api/doctors", "GET /api/services"], apiEndpoints);
     }
 
     [Theory]

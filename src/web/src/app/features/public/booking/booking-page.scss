@@ -1,4 +1,4 @@
-// Mobile-first; logical properties only.
+// Mobile-first; logical properties only. Choice cards and skeletons come from the design system.
 
 .page-head {
   padding-block: var(--dc-space-6) var(--dc-space-7);
@@ -37,8 +37,8 @@
 
 .booking {
   display: grid;
-  gap: var(--dc-space-6);
-  padding-block: var(--dc-space-7) var(--dc-section-space);
+  gap: var(--dc-space-5);
+  padding-block: var(--dc-space-6) var(--dc-section-space);
 
   @media (min-width: 64rem) {
     grid-template-columns: minmax(0, 1fr) 22rem;
@@ -48,29 +48,136 @@
 
 .booking__main {
   display: grid;
-  gap: var(--dc-space-6);
+  gap: var(--dc-space-4);
   min-inline-size: 0;
 }
 
-.status {
+.step {
   display: grid;
-  justify-items: start;
-  gap: var(--dc-space-3);
-  border-inline-start: 4px solid var(--dc-color-warning-border);
+  gap: var(--dc-space-4);
+  min-inline-size: 0;
+  margin: 0;
 
-  p {
-    color: var(--dc-color-text-muted);
+  &:disabled {
+    opacity: 0.75;
   }
 }
 
-.status__title,
-.steps__title {
-  font-size: var(--dc-text-xl);
+.step__legend {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-space-3);
+  float: inline-start; // lets the legend sit inside the card's grid like a heading
+  inline-size: 100%;
+  margin-block-end: var(--dc-space-4);
+  padding: 0;
+  color: var(--dc-color-heading);
+  font-size: var(--dc-text-lg);
+  font-weight: var(--dc-weight-bold);
 }
 
-.steps {
+.step__number {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: 50%;
+  background: var(--dc-color-surface-highlight);
+  color: var(--dc-color-text-on-highlight);
+  font-size: var(--dc-text-sm);
+}
+
+.step__hint {
+  color: var(--dc-color-text-muted);
+  font-size: var(--dc-text-sm);
+}
+
+.choices {
+  display: grid;
+  gap: var(--dc-space-2);
+}
+
+.choices--list {
+  @media (min-width: 40rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.choices--days {
+  grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr));
+}
+
+.choices--slots {
+  grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+}
+
+.day {
+  flex-direction: column;
+  gap: 0;
+  line-height: 1.4;
+}
+
+.day__weekday {
+  font-size: var(--dc-text-xs);
+}
+
+.day__date {
+  font-weight: var(--dc-weight-semibold);
+}
+
+.days-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--dc-space-2);
+}
+
+// "Previous" uses the forward arrow turned around (it already mirrors for RTL).
+.flip {
+  transform: scaleX(-1);
+}
+
+.slots {
   display: grid;
   gap: var(--dc-space-4);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.slots__group {
+  display: grid;
+  gap: var(--dc-space-2);
+}
+
+.slots__label {
+  color: var(--dc-color-text-muted);
+  font-size: var(--dc-text-sm);
+  font-weight: var(--dc-weight-semibold);
+}
+
+.slot-time {
+  justify-content: center;
+  font-weight: var(--dc-weight-semibold);
+}
+
+.skeleton-list,
+.skeleton-grid {
+  display: grid;
+  gap: var(--dc-space-2);
+}
+
+.skeleton-grid {
+  grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+}
+
+.state {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.state__action {
+  margin-inline-start: auto;
 }
 
 .booking__aside {
@@ -80,32 +187,39 @@
   }
 }
 
-.preview {
+.summary {
   display: grid;
   gap: var(--dc-space-4);
 }
 
-.preview__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--dc-space-2);
-}
-
-.preview__title {
+.summary__title {
   font-size: var(--dc-text-xl);
 }
 
-.preview__fields {
+.summary__list {
   display: grid;
-  gap: var(--dc-space-4);
-  min-inline-size: 0;
+  gap: var(--dc-space-2);
   margin: 0;
-  padding: 0;
-  border: 0;
 
-  .dc-label {
+  div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--dc-space-3);
+    padding-block-end: var(--dc-space-2);
+    border-block-end: 1px solid var(--dc-color-border);
+  }
+
+  dt {
     color: var(--dc-color-text-muted);
   }
+
+  dd {
+    margin: 0;
+    font-weight: var(--dc-weight-semibold);
+    text-align: end;
+  }
+}
+
+.confirmation {
+  margin: 0;
 }

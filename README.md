@@ -4,7 +4,8 @@ Arabic-first dental clinic website with online booking and a clinic administrati
 Requirements and architecture: [docs/](docs/) (start with [PRD](docs/PRD.md) and
 [ARCHITECTURE](docs/ARCHITECTURE.md)). Agent/reviewer rules: [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md).
 
-> Status: workspace bootstrap (MVP-001). No booking features are implemented yet.
+> Status: clinic catalog, availability engine and patient slot selection (MVP-003). Booking **confirmation**
+> (OTP + appointment creation) is not implemented yet: nothing can be booked.
 
 ## Repository layout
 
@@ -85,9 +86,10 @@ user-secrets connection string set above:
 dotnet tool restore
 dotnet build src/backend/DentalClinic.sln
 dotnet ef database update --project src/backend/Modules/Clinic --startup-project src/backend/DentalClinic.Api --context ClinicDbContext
+dotnet ef database update --project src/backend/Modules/Booking --startup-project src/backend/DentalClinic.Api --context BookingDbContext
 ```
 
-This creates the `clinic` schema and its tables. It is safe to re-run; already-applied migrations are skipped.
+This creates the `clinic` and `booking` schemas and their tables. It is safe to re-run; already-applied migrations are skipped.
 The database starts **empty**. See [Local sample data](#local-sample-data-development-only) to load fictional
 doctors and services for local development.
 
@@ -99,7 +101,8 @@ dotnet run --project src/backend/DentalClinic.Api --launch-profile http
 ```
 
 Without a test database, `dotnet test` reports the real-PostgreSQL tests as **skipped**. These are the
-readiness check, Clinic migrations, database constraints, working-hours concurrency and catalog API tests.
+readiness check, Clinic and Booking migrations, database constraints, working-hours and calendar-occupancy
+concurrency, catalog and availability API tests.
 To run them, set `DENTALCLINIC_TEST_POSTGRES` for the test run. The tests create temporary databases named
 `dc_test_<guid>`, apply the migrations there, and drop them at the end. The `dentalclinic` database itself is
 never modified. The commands below reuse the password variable from the previous block:
@@ -127,6 +130,7 @@ curl -s http://localhost:5080/health
 curl -s http://localhost:5080/health/ready
 curl -s http://localhost:5080/api/doctors
 curl -s http://localhost:5080/api/services
+curl -s "http://localhost:5080/api/availability?doctorId=00000000-0000-7000-8000-00000000d001&serviceId=00000000-0000-7000-8000-00000000a001&date=$(date +%F)"
 ```
 
 PowerShell:
@@ -136,7 +140,11 @@ Invoke-RestMethod http://localhost:5080/health
 Invoke-RestMethod http://localhost:5080/health/ready
 Invoke-RestMethod http://localhost:5080/api/doctors | ConvertTo-Json -Depth 5
 Invoke-RestMethod http://localhost:5080/api/services | ConvertTo-Json -Depth 5
+Invoke-RestMethod "http://localhost:5080/api/availability?doctorId=00000000-0000-7000-8000-00000000d001&serviceId=00000000-0000-7000-8000-00000000a001&date=$(Get-Date -Format yyyy-MM-dd)" | ConvertTo-Json -Depth 5
 ```
+
+The availability example uses the ids from the local sample data below. The sample doctor works on Sundays
+and Mondays only, so other days return an empty `slots` list.
 
 | URL | Expected |
 | --- | --- |
@@ -144,6 +152,7 @@ Invoke-RestMethod http://localhost:5080/api/services | ConvertTo-Json -Depth 5
 | http://localhost:5080/health/ready | `200` when PostgreSQL is reachable, `503` otherwise |
 | http://localhost:5080/api/doctors | `200` `{"items":[...]}`: active doctors (empty until data is provisioned) |
 | http://localhost:5080/api/services | `200` `{"items":[...]}`: active services offered by at least one active doctor |
+| http://localhost:5080/api/availability?doctorId=…&serviceId=…&date=yyyy-MM-dd | `200` bookable slots (UTC + clinic-local), or a problem with a stable `code`. Returns `503 booking.availability_not_configured` unless `Booking:Availability` is configured. Development has provisional values. See [Booking README](src/backend/Modules/Booking/README.md). |
 | http://localhost:5080/openapi/v1.json | OpenAPI document (Development only) |
 
 ### Local sample data (development only)
@@ -198,6 +207,7 @@ No secrets are committed. Configuration follows standard ASP.NET Core precedence
 | `ConnectionStrings__DentalClinic` | API | PostgreSQL connection string (or user-secrets key `ConnectionStrings:DentalClinic`). If missing the API still starts; `/health/ready` reports unhealthy. |
 | `ASPNETCORE_ENVIRONMENT` | API | `Development` enables OpenAPI. Set by the `http` launch profile. |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | `compose.yaml` via `.env` | Local database container. `POSTGRES_PASSWORD` is required. |
+| `Booking__Availability__TimeZoneId`, `…__SlotIncrementMinutes`, `…__MinimumLeadTimeMinutes`, `…__MaximumDaysAhead` | API | Availability policy (unapproved business values). **No defaults outside Development.** Missing or invalid means availability fails closed with 503. Development uses provisional placeholders from `appsettings.Development.json`. |
 | `DENTALCLINIC_TEST_POSTGRES` | backend tests | Optional connection string for a user allowed to `CREATE DATABASE`. Enables all real-PostgreSQL tests, which run in temporary `dc_test_<guid>` databases. Without it those tests are reported as skipped. |
 
 ## Version decisions

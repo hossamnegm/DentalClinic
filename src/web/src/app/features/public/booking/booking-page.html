@@ -10,61 +10,209 @@
       [level]="1"
       eyebrow="الحجز الإلكتروني"
       title="حجز موعد"
-      lead="اختر الخدمة والوقت المناسب من هاتفك، ثم أكّد رقم هاتفك لتستلم رقم الحجز."
+      lead="اختر الخدمة والطبيب واليوم، ثم اختر وقتًا من المواعيد المتاحة فعليًا."
     />
   </div>
 </div>
 
+<p class="dc-visually-hidden" aria-live="polite">{{ status() }}</p>
+
 <div class="dc-container booking">
   <div class="booking__main">
-    <section class="dc-card status" aria-labelledby="status-title">
-      <span class="dc-badge dc-badge--warning"><span class="dc-badge__dot"></span>غير متاح بعد</span>
-      <h2 id="status-title" class="status__title">الحجز الإلكتروني قيد الإعداد</h2>
-      <p>
-        لم يُفعَّل الحجز عبر الموقع حتى الآن، ولا يمكن تسجيل أي موعد من هذه الصفحة. ستعمل الخطوات التالية فور
-        إطلاق الخدمة.
-      </p>
-    </section>
+    <!-- 1. Service -->
+    <fieldset class="dc-card step">
+      <legend class="step__legend"><span class="step__number" aria-hidden="true">1</span>الخدمة</legend>
 
-    <section aria-labelledby="steps-title" class="steps">
-      <h2 id="steps-title" class="steps__title">خطوات الحجز</h2>
-      <dc-booking-steps [compact]="true" />
+      @if (catalogLoading()) {
+        <div class="skeleton-list" aria-hidden="true">
+          <span class="dc-skeleton"></span><span class="dc-skeleton"></span><span class="dc-skeleton"></span>
+        </div>
+      } @else if (catalogFailed()) {
+        <div class="dc-notice dc-notice--warning state" role="alert">
+          <dc-icon name="info" [size]="20" />
+          <span>تعذّر تحميل الخدمات. تحقّق من الاتصال وحاول مرة أخرى.</span>
+          <button type="button" class="dc-btn dc-btn--secondary state__action" (click)="retryCatalog()">إعادة المحاولة</button>
+        </div>
+      } @else if (services().length === 0) {
+        <dc-empty-state icon="clipboard" title="لا توجد خدمات متاحة للحجز حاليًا" [headingLevel]="3" [plain]="true">
+          <p>ستظهر الخدمات هنا عندما تضيفها إدارة العيادة.</p>
+        </dc-empty-state>
+      } @else {
+        <div class="choices choices--list">
+          @for (item of services(); track item.id) {
+            <label class="dc-choice">
+              <input type="radio" name="service" [value]="item.id" [checked]="item.id === serviceId()" (change)="selectService(item.id)" />
+              <span class="dc-choice__body">
+                <span class="dc-choice__title">{{ item.name }}</span>
+                <span class="dc-choice__meta">{{ format.formatMinutes(item.durationMinutes) }}</span>
+              </span>
+            </label>
+          }
+        </div>
+      }
+    </fieldset>
+
+    <!-- 2. Doctor -->
+    <fieldset class="dc-card step" [disabled]="!service()">
+      <legend class="step__legend"><span class="step__number" aria-hidden="true">2</span>الطبيب</legend>
+      @if (!service()) {
+        <p class="step__hint">اختر الخدمة أولًا.</p>
+      } @else if (eligibleDoctors().length === 0) {
+        <p class="step__hint">لا يوجد طبيب متاح لهذه الخدمة حاليًا.</p>
+      } @else {
+        <div class="choices choices--list">
+          @for (item of eligibleDoctors(); track item.id) {
+            <label class="dc-choice">
+              <input type="radio" name="doctor" [value]="item.id" [checked]="item.id === doctorId()" (change)="selectDoctor(item.id)" />
+              <span class="dc-choice__body">
+                <dc-icon name="user" [size]="20" />
+                <span class="dc-choice__title">{{ item.name }}</span>
+              </span>
+            </label>
+          }
+        </div>
+        @if (eligibleDoctors().length === 1) {
+          <p class="step__hint">تُقدِّم هذه الخدمة طبيبٌ واحد، لذلك اختير تلقائيًا.</p>
+        }
+      }
+    </fieldset>
+
+    <!-- 3. Date -->
+    <fieldset class="dc-card step" [disabled]="!doctor()">
+      <legend class="step__legend"><span class="step__number" aria-hidden="true">3</span>اليوم</legend>
+      <div class="days-nav">
+        <button type="button" class="dc-btn dc-btn--ghost" [disabled]="page() === 0" (click)="showPage(page() - 1)">
+          <dc-icon name="arrow-forward" [size]="20" class="flip" />
+          <span>الأيام السابقة</span>
+        </button>
+        <button type="button" class="dc-btn dc-btn--ghost" [disabled]="page() >= pageCount() - 1" (click)="showPage(page() + 1)">
+          <span>الأيام التالية</span>
+          <dc-icon name="arrow-forward" [size]="20" />
+        </button>
+      </div>
+      <div class="choices choices--days">
+        @for (day of visibleDays(); track day) {
+          <label class="dc-choice dc-choice--compact">
+            <input type="radio" name="date" [value]="day" [checked]="day === date()" (change)="selectDate(day)" />
+            <span class="dc-choice__body day">
+              <span class="day__weekday">{{ format.formatWeekday(day) }}</span>
+              <span class="day__date">{{ format.formatDayMonth(day) }}</span>
+            </span>
+          </label>
+        }
+      </div>
+    </fieldset>
+
+    <!-- 4. Time -->
+    <section class="dc-card step" aria-labelledby="slots-title">
+      <h2 id="slots-title" class="step__legend"><span class="step__number" aria-hidden="true">4</span>الوقت المتاح</h2>
+
+      @if (!doctor()) {
+        <p class="step__hint">اختر الخدمة والطبيب لعرض المواعيد المتاحة.</p>
+      } @else if (availability.isLoading()) {
+        <div class="skeleton-grid" aria-hidden="true">
+          @for (i of [1, 2, 3, 4, 5, 6]; track i) {
+            <span class="dc-skeleton"></span>
+          }
+        </div>
+      } @else if (problem(); as p) {
+        @if (p.code === codes.notConfigured) {
+          <dc-empty-state icon="clock" title="عرض المواعيد غير مُهيّأ بعد" [headingLevel]="3" [plain]="true">
+            <p>لم تُضبط إعدادات مواعيد العيادة على الخادم بعد، لذلك لا تُعرض أي مواعيد.</p>
+          </dc-empty-state>
+        } @else if (isCatalogChanged(p.code)) {
+          <div class="dc-notice dc-notice--warning state" role="alert">
+            <dc-icon name="info" [size]="20" />
+            <span>لم تعد هذه الخدمة أو هذا الطبيب متاحَين للحجز. حدّث القائمة واختر من جديد.</span>
+            <button type="button" class="dc-btn dc-btn--secondary state__action" (click)="restartSelection()">تحديث القائمة</button>
+          </div>
+        } @else {
+          <div class="dc-notice dc-notice--warning state" role="alert">
+            <dc-icon name="info" [size]="20" />
+            <span>تعذّر تحميل المواعيد. تحقّق من الاتصال وحاول مرة أخرى.</span>
+            <button type="button" class="dc-btn dc-btn--secondary state__action" (click)="retryAvailability()">
+              إعادة المحاولة
+            </button>
+          </div>
+        }
+      } @else if (slots().length === 0) {
+        <dc-empty-state icon="calendar" title="لا توجد مواعيد متاحة في هذا اليوم" [headingLevel]="3" [plain]="true">
+          <p>جرّب يومًا آخر.</p>
+          @if (nextDay(); as next) {
+            <div dcEmptyStateActions>
+              <button type="button" class="dc-btn dc-btn--secondary" (click)="selectDate(next)">
+                اليوم التالي: {{ format.formatDayMonth(next) }}
+              </button>
+            </div>
+          }
+        </dc-empty-state>
+      } @else {
+        <fieldset class="slots">
+          <legend class="dc-visually-hidden">الأوقات المتاحة يوم {{ format.formatLongDate(date()) }}</legend>
+          @for (group of slotGroups(); track group.label) {
+            <div class="slots__group" role="group" [attr.aria-label]="group.label">
+              <p class="slots__label" aria-hidden="true">{{ group.label }}</p>
+              <div class="choices choices--slots">
+                @for (item of group.slots; track item.startAtUtc) {
+                  <label class="dc-choice dc-choice--compact">
+                    <input
+                      type="radio"
+                      name="slot"
+                      [value]="item.startAtUtc"
+                      [checked]="item.startAtUtc === slotStart()"
+                      (change)="selectSlot(item.startAtUtc)"
+                    />
+                    <span class="dc-choice__body slot-time dc-ltr">{{ format.localTime(item.startLocal) }}</span>
+                  </label>
+                }
+              </div>
+            </div>
+          }
+        </fieldset>
+        @if (timeZone(); as zone) {
+          <p class="step__hint">الأوقات بتوقيت العيادة (<span class="dc-ltr">{{ zone }}</span>).</p>
+        }
+      }
     </section>
   </div>
 
-  <aside class="booking__aside" aria-labelledby="preview-title">
-    <div class="dc-card preview">
-      <div class="preview__head">
-        <h2 id="preview-title" class="preview__title">تفاصيل الحجز</h2>
-        <span class="dc-badge dc-badge--neutral">معاينة</span>
-      </div>
+  <aside class="booking__aside" aria-labelledby="summary-title">
+    <div class="dc-card summary">
+      <h2 id="summary-title" class="summary__title">ملخص الاختيار</h2>
+      <dl class="summary__list">
+        <div>
+          <dt>الخدمة</dt>
+          <dd>{{ service()?.name ?? '—' }}</dd>
+        </div>
+        <div>
+          <dt>الطبيب</dt>
+          <dd>{{ doctor()?.name ?? '—' }}</dd>
+        </div>
+        <div>
+          <dt>اليوم</dt>
+          <dd>{{ doctor() ? format.formatLongDate(date()) : '—' }}</dd>
+        </div>
+        <div>
+          <dt>الوقت</dt>
+          <dd>
+            @if (slot(); as s) {
+              <span class="dc-ltr">{{ format.localTime(s.startLocal) }}</span>
+            } @else {
+              —
+            }
+          </dd>
+        </div>
+      </dl>
 
-      <p class="dc-notice">
+      <p class="dc-notice confirmation" role="note">
         <dc-icon name="lock" [size]="20" />
-        <span>هذا النموذج معطَّل إلى أن يُفعَّل الحجز الإلكتروني.</span>
+        <span>
+          <strong>تأكيد الحجز غير متاح بعد.</strong>
+          لم يُحجز أي موعد. سيُضاف التحقق من رقم الهاتف وتأكيد الحجز في مرحلة لاحقة، والوقت المختار قد لا يبقى متاحًا.
+        </span>
       </p>
-
-      <fieldset class="preview__fields" disabled>
-        <legend class="dc-visually-hidden">تفاصيل الحجز (معطَّلة)</legend>
-        <div class="dc-field">
-          <label class="dc-label" for="preview-service">الخدمة</label>
-          <select id="preview-service" class="dc-select">
-            <option>غير متاحة بعد</option>
-          </select>
-        </div>
-        <div class="dc-field">
-          <label class="dc-label" for="preview-slot">الموعد</label>
-          <select id="preview-slot" class="dc-select">
-            <option>اختر الخدمة أولًا</option>
-          </select>
-        </div>
-        <div class="dc-field">
-          <label class="dc-label" for="preview-phone">رقم الهاتف</label>
-          <input id="preview-phone" class="dc-input dc-ltr" type="tel" inputmode="tel" autocomplete="off" />
-          <span class="dc-hint">سيُستخدم للتحقق من الحجز فقط.</span>
-        </div>
-        <button type="button" class="dc-btn dc-btn--primary dc-btn--block">متابعة</button>
-      </fieldset>
+      <button type="button" class="dc-btn dc-btn--primary dc-btn--block" disabled>تأكيد الحجز (غير متاح بعد)</button>
     </div>
   </aside>
 </div>
+

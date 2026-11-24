@@ -1,3 +1,4 @@
+using DentalClinic.Api.Tests.Database;
 using DentalClinic.Modules.Clinic.Domain;
 using DentalClinic.Modules.Clinic.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,7 @@ namespace DentalClinic.Api.Tests.Clinic;
 /// enforced by the PostgreSQL exclusion constraint <c>ex_doctor_working_hours_no_overlap</c> — including
 /// under concurrent transactions, where no read-then-write check could be relied on.
 /// </summary>
-public sealed class WorkingHoursOverlapTests(ClinicDatabaseFixture database) : ClinicDatabaseTestBase(database)
+public sealed class WorkingHoursOverlapTests(PostgresDatabaseFixture database) : DatabaseTestBase(database)
 {
     private const string NoOverlap = "ex_doctor_working_hours_no_overlap";
     private const int Monday = (int)DayOfWeek.Monday;
@@ -192,25 +193,5 @@ public sealed class WorkingHoursOverlapTests(ClinicDatabaseFixture database) : C
         await using var transaction = await connection.BeginTransactionAsync(Ct);
         await InsertWorkingHoursAsync(connection, doctorId, start, end);
         await transaction.CommitAsync(Ct);
-    }
-
-    /// <summary>Proves the second transaction is genuinely waiting on the first (not merely scheduled later).</summary>
-    private async Task WaitUntilBlockedOnLockAsync(int backendPid)
-    {
-        await using var monitor = await OpenConnectionAsync();
-        var deadline = DateTime.UtcNow.AddSeconds(15);
-        while (DateTime.UtcNow < deadline)
-        {
-            await using var command = new NpgsqlCommand("SELECT wait_event_type FROM pg_stat_activity WHERE pid = @pid", monitor);
-            command.Parameters.AddWithValue("pid", backendPid);
-            if (await command.ExecuteScalarAsync(Ct) is "Lock")
-            {
-                return;
-            }
-
-            await Task.Delay(25, Ct);
-        }
-
-        Assert.Fail($"Backend {backendPid} never blocked on a lock.");
     }
 }
