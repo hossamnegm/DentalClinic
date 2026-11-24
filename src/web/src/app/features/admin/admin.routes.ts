@@ -14,12 +14,13 @@ export const ADMIN_ROUTES: Routes = [
       {
         path: '',
         pathMatch: 'full',
-        title: 'لوحة الإدارة | عيادة الأسنان',
+        title: 'لوحة الإدارة',
         loadComponent: () => import('./dashboard/admin-dashboard-page').then((m) => m.AdminDashboardPage),
       },
       {
         path: '**',
-        title: 'الصفحة غير موجودة | عيادة الأسنان',
+        title: 'الصفحة غير موجودة',
+        data: { backLink: '/admin', backLabel: 'العودة إلى لوحة الإدارة' },
         loadComponent: () => import('../not-found/not-found-page').then((m) => m.NotFoundPage),
       },
     ],

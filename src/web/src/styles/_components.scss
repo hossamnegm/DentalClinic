@@ -1,0 +1,276 @@
+// Component language shared by all pages: buttons, links, badges, cards, notices and form controls.
+// They are classes (like `<a class="dc-btn dc-btn--primary">`) so they work on the semantically correct
+// element: <a> for navigation, <button> for actions.
+
+// ---- Buttons ----------------------------------------------------------------------------------------
+.dc-btn {
+  --_bg: transparent;
+  --_fg: var(--dc-color-link);
+  --_border: transparent;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dc-space-2);
+  min-block-size: var(--dc-tap-target);
+  padding-block: var(--dc-space-2);
+  padding-inline: var(--dc-space-5);
+  border: 1px solid var(--_border);
+  border-radius: var(--dc-radius-md);
+  background: var(--_bg);
+  color: var(--_fg);
+  font-size: var(--dc-text-base);
+  font-weight: var(--dc-weight-semibold);
+  line-height: 1.4;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--dc-duration-fast) var(--dc-ease-standard),
+    border-color var(--dc-duration-fast) var(--dc-ease-standard),
+    box-shadow var(--dc-duration-fast) var(--dc-ease-standard),
+    transform var(--dc-duration-fast) var(--dc-ease-standard);
+
+  &:hover {
+    color: var(--_fg);
+  }
+
+  &:active:not(:disabled, [aria-disabled='true']) {
+    transform: translateY(1px);
+  }
+
+  &:disabled,
+  &[aria-disabled='true'] {
+    --_bg: var(--dc-color-disabled-surface);
+    --_fg: var(--dc-color-disabled-text);
+    --_border: var(--dc-color-border);
+
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+}
+
+.dc-btn--primary {
+  --_bg: var(--dc-color-primary);
+  --_fg: var(--dc-color-on-primary);
+
+  box-shadow: var(--dc-shadow-sm);
+
+  &:hover:not(:disabled, [aria-disabled='true']) {
+    --_bg: var(--dc-color-primary-hover);
+
+    box-shadow: var(--dc-shadow-md);
+  }
+}
+
+.dc-btn--secondary {
+  --_bg: var(--dc-color-surface);
+  --_fg: var(--dc-color-heading);
+  --_border: var(--dc-color-border-control);
+
+  &:hover:not(:disabled, [aria-disabled='true']) {
+    --_border: var(--dc-color-heading);
+  }
+}
+
+.dc-btn--ghost {
+  --_fg: var(--dc-color-link);
+
+  padding-inline: var(--dc-space-3);
+
+  &:hover:not(:disabled, [aria-disabled='true']) {
+    --_bg: var(--dc-color-surface-highlight);
+    --_fg: var(--dc-color-text-on-highlight);
+  }
+}
+
+// For dark (inverse) surfaces such as the footer and call-to-action band.
+.dc-btn--inverse {
+  --_bg: var(--dc-color-surface);
+  --_fg: var(--dc-color-heading);
+
+  &:hover:not(:disabled, [aria-disabled='true']) {
+    --_bg: var(--dc-color-surface-highlight);
+  }
+
+  &:focus-visible {
+    outline-color: var(--dc-color-focus-inverse);
+  }
+}
+
+.dc-btn--lg {
+  min-block-size: 3.25rem;
+  padding-inline: var(--dc-space-6);
+  font-size: var(--dc-text-lg);
+}
+
+.dc-btn--block {
+  inline-size: 100%;
+}
+
+// ---- Text links -------------------------------------------------------------------------------------
+.dc-link {
+  color: var(--dc-color-link);
+  font-weight: var(--dc-weight-semibold);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+
+  &:hover {
+    color: var(--dc-color-link-hover);
+    text-decoration-thickness: 2px;
+  }
+}
+
+// ---- Badges -----------------------------------------------------------------------------------------
+.dc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dc-space-1);
+  padding-block: 0.125rem;
+  padding-inline: var(--dc-space-3);
+  border-radius: var(--dc-radius-pill);
+  background: var(--dc-color-surface-highlight);
+  color: var(--dc-color-text-on-highlight);
+  font-size: var(--dc-text-xs);
+  font-weight: var(--dc-weight-semibold);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.dc-badge--neutral {
+  background: var(--dc-color-surface-muted);
+  color: var(--dc-color-text-muted);
+}
+
+.dc-badge--warning {
+  background: var(--dc-color-warning-surface);
+  color: var(--dc-color-warning-text);
+  box-shadow: inset 0 0 0 1px var(--dc-color-warning-border);
+}
+
+// Status dot inside a badge (decorative; the badge text carries the meaning).
+.dc-badge__dot {
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+// ---- Cards ------------------------------------------------------------------------------------------
+.dc-card {
+  padding: var(--dc-space-5);
+  border: 1px solid var(--dc-color-border);
+  border-radius: var(--dc-radius-lg);
+  background: var(--dc-color-surface);
+  box-shadow: var(--dc-shadow-sm);
+
+  @media (min-width: 48rem) {
+    padding: var(--dc-space-6);
+  }
+}
+
+.dc-card__title {
+  font-size: var(--dc-text-h3);
+}
+
+// Rounded square that holds an icon in cards and lists.
+.dc-icon-tile {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 3rem;
+  block-size: 3rem;
+  border-radius: var(--dc-radius-md);
+  background: var(--dc-color-surface-highlight);
+  color: var(--dc-color-text-on-highlight);
+}
+
+// ---- Notices ----------------------------------------------------------------------------------------
+.dc-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dc-space-3);
+  padding: var(--dc-space-3) var(--dc-space-4);
+  border: 1px solid var(--dc-color-border);
+  border-radius: var(--dc-radius-md);
+  background: var(--dc-color-surface-highlight);
+  color: var(--dc-color-heading);
+  font-size: var(--dc-text-sm);
+
+  > dc-icon {
+    flex: none;
+    margin-block-start: 0.125rem;
+    color: var(--dc-color-text-on-highlight);
+  }
+}
+
+.dc-notice--warning {
+  border-color: var(--dc-color-warning-border);
+  background: var(--dc-color-warning-surface);
+  color: var(--dc-color-warning-text);
+
+  > dc-icon {
+    color: inherit;
+  }
+}
+
+// ---- Form controls ----------------------------------------------------------------------------------
+.dc-field {
+  display: grid;
+  gap: var(--dc-space-1);
+}
+
+.dc-label {
+  color: var(--dc-color-heading);
+  font-size: var(--dc-text-sm);
+  font-weight: var(--dc-weight-semibold);
+}
+
+.dc-hint {
+  color: var(--dc-color-text-muted);
+  font-size: var(--dc-text-xs);
+}
+
+.dc-input,
+.dc-select {
+  inline-size: 100%;
+  min-block-size: var(--dc-tap-target);
+  padding-block: var(--dc-space-2);
+  padding-inline: var(--dc-space-3);
+  border: 1px solid var(--dc-color-border-control);
+  border-radius: var(--dc-radius-sm);
+  background: var(--dc-color-surface);
+  color: var(--dc-color-text);
+  transition: border-color var(--dc-duration-fast) var(--dc-ease-standard);
+
+  &::placeholder {
+    color: var(--dc-color-text-muted);
+  }
+
+  &:hover:not(:disabled) {
+    border-color: var(--dc-color-heading);
+  }
+
+  &:focus-visible {
+    border-color: var(--dc-color-focus);
+    outline-offset: 0;
+  }
+
+  &:disabled {
+    border-color: var(--dc-color-border);
+    background: var(--dc-color-disabled-surface);
+    color: var(--dc-color-disabled-text);
+    cursor: not-allowed;
+  }
+
+  &[aria-invalid='true'] {
+    border-color: var(--dc-color-danger);
+  }
+}
+
+// Telephone numbers, booking references and times are left-to-right with Latin digits (DEC-012).
+.dc-ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+}

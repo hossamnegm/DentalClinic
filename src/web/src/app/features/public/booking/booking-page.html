@@ -1,0 +1,70 @@
+<div class="page-head">
+  <div class="dc-container page-head__inner">
+    <nav aria-label="مسار التنقل" class="breadcrumb">
+      <ol>
+        <li><a routerLink="/">الرئيسية</a></li>
+        <li aria-current="page">حجز موعد</li>
+      </ol>
+    </nav>
+    <dc-section-heading
+      [level]="1"
+      eyebrow="الحجز الإلكتروني"
+      title="حجز موعد"
+      lead="اختر الخدمة والوقت المناسب من هاتفك، ثم أكّد رقم هاتفك لتستلم رقم الحجز."
+    />
+  </div>
+</div>
+
+<div class="dc-container booking">
+  <div class="booking__main">
+    <section class="dc-card status" aria-labelledby="status-title">
+      <span class="dc-badge dc-badge--warning"><span class="dc-badge__dot"></span>غير متاح بعد</span>
+      <h2 id="status-title" class="status__title">الحجز الإلكتروني قيد الإعداد</h2>
+      <p>
+        لم يُفعَّل الحجز عبر الموقع حتى الآن، ولا يمكن تسجيل أي موعد من هذه الصفحة. ستعمل الخطوات التالية فور
+        إطلاق الخدمة.
+      </p>
+    </section>
+
+    <section aria-labelledby="steps-title" class="steps">
+      <h2 id="steps-title" class="steps__title">خطوات الحجز</h2>
+      <dc-booking-steps [compact]="true" />
+    </section>
+  </div>
+
+  <aside class="booking__aside" aria-labelledby="preview-title">
+    <div class="dc-card preview">
+      <div class="preview__head">
+        <h2 id="preview-title" class="preview__title">تفاصيل الحجز</h2>
+        <span class="dc-badge dc-badge--neutral">معاينة</span>
+      </div>
+
+      <p class="dc-notice">
+        <dc-icon name="lock" [size]="20" />
+        <span>هذا النموذج معطَّل إلى أن يُفعَّل الحجز الإلكتروني.</span>
+      </p>
+
+      <fieldset class="preview__fields" disabled>
+        <legend class="dc-visually-hidden">تفاصيل الحجز (معطَّلة)</legend>
+        <div class="dc-field">
+          <label class="dc-label" for="preview-service">الخدمة</label>
+          <select id="preview-service" class="dc-select">
+            <option>غير متاحة بعد</option>
+          </select>
+        </div>
+        <div class="dc-field">
+          <label class="dc-label" for="preview-slot">الموعد</label>
+          <select id="preview-slot" class="dc-select">
+            <option>اختر الخدمة أولًا</option>
+          </select>
+        </div>
+        <div class="dc-field">
+          <label class="dc-label" for="preview-phone">رقم الهاتف</label>
+          <input id="preview-phone" class="dc-input dc-ltr" type="tel" inputmode="tel" autocomplete="off" />
+          <span class="dc-hint">سيُستخدم للتحقق من الحجز فقط.</span>
+        </div>
+        <button type="button" class="dc-btn dc-btn--primary dc-btn--block">متابعة</button>
+      </fieldset>
+    </div>
+  </aside>
+</div>

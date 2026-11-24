@@ -11,7 +11,7 @@ Requirements and architecture: [docs/](docs/) (start with [PRD](docs/PRD.md) and
 | Path | Contents |
 | --- | --- |
 | `src/backend/` | ASP.NET Core modular monolith — see [src/backend/README.md](src/backend/README.md) |
-| `src/web/` | Angular workspace: public site (`/`) and admin portal (`/admin`) — see [src/web/README.md](src/web/README.md) |
+| `src/web/` | Angular workspace: public site (`/`) and admin portal (`/admin`), design system and temporary brand — see [src/web/README.md](src/web/README.md) |
 | `tests/backend/` | Backend tests (xUnit v3) |
 | `compose.yaml` | Local PostgreSQL for development |
 | `docs/` | Approved requirements, architecture and decisions |
@@ -177,11 +177,13 @@ cd src/web
 npm ci
 npm run build
 npm run test:ci
+npm run check:contrast
 npm start
 ```
 
 - `npm run build` writes the production build to `src/web/dist/`.
 - `npm run test:ci` runs the unit tests (Vitest) once.
+- `npm run check:contrast` checks the design-token colour pairs against WCAG AA (no dependencies).
 - `npm start` serves http://localhost:4200 and proxies `/api` and `/health` to the API on port 5080.
 
 If port 4200 is already taken, use `npx ng serve --port 4300` instead of `npm start`.

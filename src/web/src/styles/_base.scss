@@ -1,0 +1,104 @@
+// Element defaults. Arabic-first and RTL by default (index.html). Use CSS logical properties only
+// (margin-inline-start, padding-inline, inset-inline-end, text-align: start), never left/right,
+// so an LTR locale needs no redesign. Mobile-first: widen with min-width media queries.
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-block-start: calc(var(--dc-header-height) + var(--dc-space-4));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+body {
+  margin: 0;
+  min-block-size: 100dvh;
+  overflow-x: clip;
+  font-family: var(--dc-font-sans);
+  font-size: var(--dc-text-base);
+  line-height: var(--dc-leading-body);
+  color: var(--dc-color-text);
+  background: var(--dc-color-page);
+  text-align: start;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin-block: 0;
+  color: var(--dc-color-heading);
+  font-weight: var(--dc-weight-bold);
+  line-height: var(--dc-leading-heading);
+  text-wrap: balance;
+}
+
+p {
+  margin-block: 0;
+  text-wrap: pretty;
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+}
+
+img,
+svg {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+a {
+  color: var(--dc-color-link);
+  text-underline-offset: 0.2em;
+
+  &:hover {
+    color: var(--dc-color-link-hover);
+  }
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: var(--dc-focus-ring-width) solid var(--dc-color-focus);
+  outline-offset: 2px;
+}
+
+[tabindex='-1']:focus {
+  outline: none;
+}
+
+::selection {
+  background: var(--dc-color-surface-highlight);
+  color: var(--dc-color-heading);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

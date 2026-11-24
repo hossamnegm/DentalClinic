@@ -1,7 +1,10 @@
 import { Routes } from '@angular/router';
 import { PublicLayout } from '../../layouts/public-layout/public-layout';
 
-/** Patient-facing site. Placeholder pages only; no booking logic is implemented yet. */
+/**
+ * Patient-facing site. No booking logic is implemented yet.
+ * Route titles name the page only; BrandTitleStrategy appends the clinic name.
+ */
 export const PUBLIC_ROUTES: Routes = [
   {
     path: '',
@@ -10,17 +13,16 @@ export const PUBLIC_ROUTES: Routes = [
       {
         path: '',
         pathMatch: 'full',
-        title: 'عيادة الأسنان',
         loadComponent: () => import('./home/home-page').then((m) => m.HomePage),
       },
       {
         path: 'book',
-        title: 'حجز موعد | عيادة الأسنان',
+        title: 'حجز موعد',
         loadComponent: () => import('./booking/booking-page').then((m) => m.BookingPage),
       },
       {
         path: '**',
-        title: 'الصفحة غير موجودة | عيادة الأسنان',
+        title: 'الصفحة غير موجودة',
         loadComponent: () => import('../not-found/not-found-page').then((m) => m.NotFoundPage),
       },
     ],

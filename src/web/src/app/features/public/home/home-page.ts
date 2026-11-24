@@ -1,40 +1,49 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { BRAND, telUri } from '../../../core/brand/brand.config';
+import { BrandMark } from '../../../shared/ui/brand-mark/brand-mark';
+import { Icon, IconName } from '../../../shared/ui/icon/icon';
+import { SectionHeading } from '../../../shared/ui/section-heading/section-heading';
+import { BookingSteps } from '../shared/booking-steps';
 
-/** Public landing page placeholder. Real clinic content is pending owner input. */
+interface Highlight {
+  readonly icon: IconName;
+  readonly title: string;
+  readonly text: string;
+}
+
+/**
+ * Capabilities of the planned online booking (docs/PRD.md). They describe the website, not the clinic,
+ * so no clinic facts (doctors, prices, reviews, address) are invented.
+ */
+const HIGHLIGHTS: readonly Highlight[] = [
+  {
+    icon: 'calendar',
+    title: 'مواعيد متاحة فعليًا',
+    text: 'تُحسب المواعيد من جدول العيادة ومن الحجوزات القائمة، فلا يُعرض عليك وقت محجوز مسبقًا.',
+  },
+  {
+    icon: 'shield',
+    title: 'دون حساب أو كلمة مرور',
+    text: 'يكفي التحقق من رقم هاتفك لإتمام الحجز.',
+  },
+  {
+    icon: 'ticket',
+    title: 'متابعة موعدك بنفسك',
+    text: 'رقم مرجعي لكل حجز، مع إمكانية الاطلاع على موعدك وإلغائه بطريقة آمنة.',
+  },
+];
+
+/** Public landing page. Real clinic content (services, doctor, address) is pending owner input. */
 @Component({
   selector: 'dc-home-page',
-  imports: [RouterLink],
-  template: `
-    <section class="dc-hero">
-      <h1>عيادة الأسنان</h1>
-      <p>احجز موعدك بسهولة من هاتفك.</p>
-      <a class="dc-hero__cta" routerLink="/book">احجز موعدًا</a>
-    </section>
-  `,
-  styles: `
-    .dc-hero {
-      padding-block: var(--dc-space-5);
-    }
-    h1 {
-      margin-block: 0 var(--dc-space-2);
-      font-size: clamp(1.75rem, 6vw, 2.5rem);
-    }
-    p {
-      margin-block: 0 var(--dc-space-4);
-      color: var(--dc-color-text-muted);
-    }
-    .dc-hero__cta {
-      display: inline-flex;
-      align-items: center;
-      min-block-size: var(--dc-tap-target);
-      padding-inline: var(--dc-space-4);
-      border-radius: var(--dc-radius);
-      background: var(--dc-color-primary);
-      color: var(--dc-color-primary-contrast);
-      text-decoration: none;
-    }
-  `,
+  imports: [RouterLink, BrandMark, Icon, SectionHeading, BookingSteps],
+  templateUrl: './home-page.html',
+  styleUrl: './home-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class HomePage {}
+export class HomePage {
+  protected readonly brand = inject(BRAND);
+  protected readonly phoneUri = telUri(this.brand.phoneE164);
+  protected readonly highlights = HIGHLIGHTS;
+}

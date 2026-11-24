@@ -1,0 +1,150 @@
+// =====================================================================================================
+// DentalClinic design tokens: the one place to re-skin the UI.
+//
+//  1. Brand primitives: the TEMPORARY palette from Issue #7. This is not an approved permanent brand.
+//     To re-brand, change the values in section 1 only (and the mark in shared/ui/brand-mark).
+//  2. Semantic tokens: what components and pages use. Components never use primitives or raw hex values,
+//     so a new palette flows through every page without touching page styles.
+//
+// Contrast notes (WCAG 2.2, verified with `npm run check:contrast`, see scripts/check-contrast.mjs):
+//  - teal #087E83 is AA for normal text on white (4.86) and on the page background (4.63), but NOT on
+//    aqua (4.36), so text on aqua uses --dc-brand-teal-deep (6.66).
+//  - gold #CEAA71 is 2.18:1 on white: decorative use only, or text on navy (5.96).
+// =====================================================================================================
+
+:root {
+  // ---- 1. Brand primitives (temporary, replaceable) -------------------------------------------------
+  --dc-brand-navy: #143447;
+  --dc-brand-teal: #087e83;
+  --dc-brand-teal-strong: #066a6e; // derived: hover / pressed
+  --dc-brand-teal-deep: #0a5f63; // derived: teal-coloured text on aqua
+  --dc-brand-aqua: #e6f6f4;
+  --dc-brand-offwhite: #f7fafb;
+  --dc-brand-white: #ffffff;
+  --dc-brand-slate: #435967;
+  --dc-brand-gold: #ceaa71; // rare, non-essential accents only
+
+  // Supporting neutrals and status colours (brand-neutral, tuned for contrast).
+  --dc-neutral-100: #eef3f5;
+  --dc-neutral-200: #d5e1e6;
+  --dc-neutral-400: #7a8c97;
+  --dc-neutral-500: #5a707e; // disabled text: 4.63:1 on neutral-100
+  --dc-navy-muted: #b8c9d3; // secondary text on navy (7.65:1)
+  --dc-amber-50: #fff4dc;
+  --dc-amber-300: #e9c987;
+  --dc-amber-800: #7a4b00;
+  --dc-red-700: #b42318;
+
+  // ---- 2. Semantic colours ---------------------------------------------------------------------------
+  --dc-color-page: var(--dc-brand-offwhite);
+  --dc-color-surface: var(--dc-brand-white);
+  --dc-color-surface-muted: var(--dc-neutral-100);
+  --dc-color-surface-highlight: var(--dc-brand-aqua);
+  --dc-color-surface-inverse: var(--dc-brand-navy);
+
+  --dc-color-heading: var(--dc-brand-navy);
+  --dc-color-text: var(--dc-brand-navy);
+  --dc-color-text-muted: var(--dc-brand-slate);
+  --dc-color-text-on-highlight: var(--dc-brand-teal-deep);
+  --dc-color-text-inverse: var(--dc-brand-white);
+  --dc-color-text-inverse-muted: var(--dc-navy-muted);
+
+  --dc-color-primary: var(--dc-brand-teal);
+  --dc-color-primary-hover: var(--dc-brand-teal-strong);
+  --dc-color-on-primary: var(--dc-brand-white);
+  --dc-color-link: var(--dc-brand-teal);
+  --dc-color-link-hover: var(--dc-brand-teal-strong);
+  --dc-color-accent: var(--dc-brand-gold);
+
+  --dc-color-border: var(--dc-neutral-200);
+  --dc-color-border-control: var(--dc-neutral-400); // 3.49:1 on white (non-text minimum is 3:1)
+  --dc-color-focus: var(--dc-brand-teal);
+  --dc-color-focus-inverse: var(--dc-brand-aqua);
+
+  --dc-color-disabled-surface: var(--dc-neutral-100);
+  --dc-color-disabled-text: var(--dc-neutral-500);
+
+  --dc-color-warning-surface: var(--dc-amber-50);
+  --dc-color-warning-border: var(--dc-amber-300);
+  --dc-color-warning-text: var(--dc-amber-800);
+  --dc-color-danger: var(--dc-red-700);
+
+  // Logo mark (see shared/ui/brand-mark).
+  --dc-brand-mark-tile: var(--dc-brand-teal);
+  --dc-brand-mark-glyph: var(--dc-brand-white);
+  --dc-brand-mark-accent: var(--dc-brand-gold);
+
+  // ---- Typography ------------------------------------------------------------------------------------
+  // System fonts with good Arabic coverage: no font download, no third-party font CDN.
+  // To use a self-hosted licensed font later, add an @font-face rule here and prepend it to this list.
+  --dc-font-sans: 'Segoe UI', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', 'Noto Kufi Arabic', Tahoma, system-ui,
+    -apple-system, 'Noto Sans', Arial, sans-serif;
+
+  --dc-text-xs: 0.8125rem;
+  --dc-text-sm: 0.875rem;
+  --dc-text-base: 1rem;
+  --dc-text-lg: 1.125rem;
+  --dc-text-xl: 1.25rem;
+  --dc-text-h3: 1.25rem;
+  --dc-text-h2: clamp(1.5rem, 1.2rem + 1.4vw, 2.125rem);
+  --dc-text-display: clamp(1.875rem, 1.3rem + 2.8vw, 3.25rem);
+
+  --dc-leading-body: 1.75; // Arabic script needs more vertical room than Latin.
+  --dc-leading-heading: 1.35;
+  --dc-weight-regular: 400;
+  --dc-weight-semibold: 600;
+  --dc-weight-bold: 700;
+  // Never letter-space Arabic text: it breaks letter joining.
+
+  // ---- Spacing (4px base) ----------------------------------------------------------------------------
+  --dc-space-1: 0.25rem;
+  --dc-space-2: 0.5rem;
+  --dc-space-3: 0.75rem;
+  --dc-space-4: 1rem;
+  --dc-space-5: 1.5rem;
+  --dc-space-6: 2rem;
+  --dc-space-7: 3rem;
+  --dc-space-8: 4rem;
+  --dc-space-9: 6rem;
+  --dc-section-space: clamp(3rem, 2rem + 4vw, 6rem);
+
+  // ---- Shape and elevation ---------------------------------------------------------------------------
+  --dc-radius-sm: 0.5rem;
+  --dc-radius-md: 0.75rem;
+  --dc-radius-lg: 1.25rem;
+  --dc-radius-xl: 1.75rem;
+  --dc-radius-pill: 999px;
+
+  --dc-shadow-sm: 0 1px 2px color-mix(in srgb, var(--dc-brand-navy) 6%, transparent),
+    0 1px 3px color-mix(in srgb, var(--dc-brand-navy) 6%, transparent);
+  --dc-shadow-md: 0 4px 12px color-mix(in srgb, var(--dc-brand-navy) 8%, transparent),
+    0 2px 4px color-mix(in srgb, var(--dc-brand-navy) 4%, transparent);
+  --dc-shadow-lg: 0 20px 48px color-mix(in srgb, var(--dc-brand-navy) 14%, transparent);
+
+  // ---- Motion (zeroed under prefers-reduced-motion in _base.scss) ------------------------------------
+  --dc-duration-fast: 120ms;
+  --dc-duration-base: 200ms;
+  --dc-duration-slow: 480ms;
+  --dc-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  // ---- Layout ----------------------------------------------------------------------------------------
+  --dc-container-max: 75rem;
+  --dc-gutter: var(--dc-space-4);
+  --dc-header-height: 4.5rem;
+  --dc-tap-target: 2.75rem; // 44px minimum touch target
+  --dc-focus-ring-width: 3px;
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --dc-gutter: var(--dc-space-6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dc-duration-fast: 0ms;
+    --dc-duration-base: 0ms;
+    --dc-duration-slow: 0ms;
+  }
+}
