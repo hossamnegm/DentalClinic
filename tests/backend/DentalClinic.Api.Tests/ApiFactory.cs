@@ -33,6 +33,7 @@ public sealed class ApiFactory(
         // Policies and transports are never taken from the machine: empty/off unless the test supplies them.
         builder.UseSetting("Booking:Availability:TimeZoneId", string.Empty);
         builder.UseSetting("Patients:Otp:CodeLifetimeMinutes", string.Empty);
+        builder.UseSetting("Patients:OtpSecrets:CurrentKeyId", string.Empty);
         builder.UseSetting("Notifications:DevelopmentTransport:Enabled", "false");
         builder.UseSetting("Booking:Outbox:WorkerEnabled", "false"); // tests dispatch explicitly
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())

@@ -145,23 +145,31 @@ travels in the body, never the URL. The request contains no patient data; the pa
 - the receipt is `{reference, status:"confirmed", doctorId, serviceId, startAtUtc, endAtUtc (occupied),
   startLocal, appointmentEndLocal, durationMinutes, timeZone}`, ids and times only.
 
-**Steps (`CreateAppointmentHandler`):**
+**Steps (`CreateAppointmentHandler`).** Steps 1–3 are a **preflight** that decides nothing about the slot.
+Steps 4–5 run **inside every commit attempt**:
 1. **Fail closed** unless the availability policy, patient verification (policy + OTP transport) and a
    notification transport are all configured: 503 `booking.booking_unavailable`.
    `GET /api/booking/capabilities` → `{onlineBooking}` lets the UI avoid asking for patient data when it is off.
-2. **Proof:** resolve it through `IPatientVerification`. Unknown, malformed or expired: 401 `booking.verification_required`.
-3. **Replay check:** if a record exists for the key, it is replayed only when **both** the request fingerprint
-   (SHA-256 of doctor|service|start) **and** the proof id match. Anything else is 409
-   `booking.idempotency_key_conflict`. Knowing a key is not enough to read a receipt.
-4. **Revalidation at commit time** with the live schedule, policy and clock, using the same calculator as
-   availability:
+2. **Proof:** authenticate it (`AuthenticateProofForReplayAsync`). Unknown or malformed: 401
+   `booking.verification_required`.
+3. **Replay:** if a record exists for the key and is within its retention, it is replayed only when **both** the
+   request fingerprint (SHA-256 of doctor|service|start) **and** the proof id match. Anything else is 409
+   `booking.idempotency_key_conflict`; knowing a key is not enough to read a receipt.
+   **An expired proof may only replay. It never creates anything:** with no replay, an expired proof gets 401.
+4. **Revalidation inside the commit attempt,** after the idempotency-key lock and the **shared doctor schedule
+   lock** (`ClinicScheduleLock`; see the Clinic README). It uses a **fresh** clock, policy, proof (expiry),
+   eligibility, schedule and closures, and the same calculator as availability. A deadlock retry therefore never
+   reuses stale data:
    - date checks: `booking.date_in_past`, `booking.date_beyond_booking_window` (422);
    - catalog checks: doctor or service not found (404), `booking.service_not_offered_by_doctor` (422);
    - **not a schedule slot** (hours, closures, grid, duration + buffer fit, lead time, DST): 422 `booking.slot_not_bookable`;
-   - an overlapping active entry exists: 409 `booking.slot_unavailable`.
+   - an overlapping active entry exists: 409 `booking.slot_unavailable`, decided by the exclusion constraint on insert.
 5. **One PostgreSQL transaction** (new scope, DbContext and transaction per attempt):
    1. `pg_advisory_xact_lock(hashtextextended('idempotency:' || key))`, which serializes same-key requests;
-   2. re-check the idempotency record (a concurrent twin may have committed): replay or 409;
+   2. `pg_advisory_xact_lock_shared(hashtextextended(ClinicScheduleLock.KeyFor(doctor)))`: schedule writers wait
+      for this booking, and this booking waits for an uncommitted schedule writer;
+   3. fresh proof, then re-check the idempotency record (a concurrent twin may have committed): replay or 409; then
+      the step-4 validation;
    3. INSERT `calendar_entries`, where **`ex_calendar_entries_doctor_no_overlap` is the final arbiter** (23P01);
    4. INSERT `appointments` (status `confirmed`; duration and buffer copied; unique reference; **unique
       `verification_proof_id`**, so a proof books once);
@@ -185,9 +193,11 @@ travels in the body, never the URL. The request contains no patient data; the pa
 (50 bits), with a unique index. They are not sequential and reveal no PII. There is no lookup endpoint, so a
 guessed reference reveals nothing.
 
-**Idempotency retention:** `Booking:Appointments:IdempotencyRetentionHours` (default 24, range 1–168). The
-outbox worker purges expired records. A replay also needs the proof, so the effective replay window is
-`min(retention, proof lifetime)`; after that, the client gets 401 and must verify again.
+**Idempotency retention:** `Booking:Appointments:IdempotencyRetentionHours` (default 24, range 1–168); the
+outbox worker purges expired records. Within the retention window, the **exact** same request from the **same
+proof bearer** is replayed even after the proof expired. This is the recovery path after an uncertain network
+outcome. An expired proof never authorizes a new appointment, and after the retention window a retry gets 401
+(all tested).
 
 ## Transactional outbox
 `booking.outbox_messages` rows are written in the booking transaction. `OutboxDispatcher`, run by the

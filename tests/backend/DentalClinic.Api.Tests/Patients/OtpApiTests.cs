@@ -16,7 +16,7 @@ namespace DentalClinic.Api.Tests.Patients;
 public sealed class OtpApiTests(PostgresDatabaseFixture database) : BookingFlowTestBase(database)
 {
     [Fact]
-    public async Task Send_stores_only_a_salted_hash_and_verify_returns_a_hashed_single_use_proof()
+    public async Task Send_stores_only_a_keyed_mac_and_verify_returns_a_hashed_single_use_proof()
     {
         await ArrangeEmptyDatabaseAsync();
         await using var factory = DevFactory();
@@ -31,8 +31,8 @@ public sealed class OtpApiTests(PostgresDatabaseFixture database) : BookingFlowT
         var code = Inbox(factory).LatestCode(Phone(1), Now.UtcDateTime)!.Code;
         Assert.Matches("^[0-9]{6}$", code);
 
-        // Only a 32-byte hash and 16-byte salt are stored; the code appears nowhere in the row.
-        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM patients.otp_challenges WHERE octet_length(code_hash) = 32 AND octet_length(code_salt) = 16"));
+        // Only a 32-byte keyed MAC, a 16-byte salt and the key id are stored; the code appears nowhere in the row.
+        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM patients.otp_challenges WHERE octet_length(code_mac) = 32 AND octet_length(code_salt) = 16 AND key_id = 'test-k1'"));
         Assert.Equal(0, await ScalarAsync($"SELECT count(*) FROM patients.otp_challenges WHERE row_to_json(otp_challenges)::text LIKE '%{code}%'"));
 
         var verify = await PostAsync(client, "/api/otp/verify", new { challengeId, code, fullName = "  Amal Test  " });

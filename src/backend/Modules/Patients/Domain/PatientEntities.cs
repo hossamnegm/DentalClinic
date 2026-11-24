@@ -24,8 +24,9 @@ internal sealed class Patient
 }
 
 /// <summary>
-/// One OTP challenge. Only a salted SHA-256 hash of the code is stored; the code itself exists only in memory
-/// while it is handed to the transport. Attempts are counted under a row lock, and a challenge is consumed once.
+/// One OTP challenge. Only an HMAC-SHA256 of the code is stored, keyed by a server-side secret that is not in the
+/// database (<see cref="KeyId"/> names which key); the code itself exists only in memory while it is handed to the
+/// transport. Attempts are counted under a row lock, and a challenge is consumed once.
 /// </summary>
 internal sealed class OtpChallenge
 {
@@ -33,12 +34,13 @@ internal sealed class OtpChallenge
     {
     }
 
-    public OtpChallenge(Guid id, string phoneE164, byte[] codeSalt, byte[] codeHash, DateTime createdAtUtc, DateTime expiresAtUtc, int maxAttempts)
+    public OtpChallenge(Guid id, string phoneE164, string keyId, byte[] codeSalt, byte[] codeMac, DateTime createdAtUtc, DateTime expiresAtUtc, int maxAttempts)
     {
         Id = id;
         PhoneE164 = phoneE164;
+        KeyId = keyId;
         CodeSalt = codeSalt;
-        CodeHash = codeHash;
+        CodeMac = codeMac;
         CreatedAtUtc = createdAtUtc;
         ExpiresAtUtc = expiresAtUtc;
         MaxAttempts = maxAttempts;
@@ -48,9 +50,13 @@ internal sealed class OtpChallenge
 
     public string PhoneE164 { get; private set; } = string.Empty;
 
+    /// <summary>Id of the server-side HMAC key (<c>Patients:OtpSecrets:Keys</c>) that produced <see cref="CodeMac"/>.</summary>
+    public string KeyId { get; private set; } = string.Empty;
+
     public byte[] CodeSalt { get; private set; } = [];
 
-    public byte[] CodeHash { get; private set; } = [];
+    /// <summary>HMAC-SHA256(server key, domain, salt, challenge id, code).</summary>
+    public byte[] CodeMac { get; private set; } = [];
 
     public DateTime CreatedAtUtc { get; private set; }
 

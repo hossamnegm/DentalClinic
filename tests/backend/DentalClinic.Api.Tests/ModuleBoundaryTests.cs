@@ -70,7 +70,7 @@ public sealed class ModuleBoundaryTests
     }
 
     [Fact]
-    public void Contracts_reference_nothing_of_ours_and_contain_only_interfaces_records_enums_and_exceptions()
+    public void Contracts_reference_nothing_of_ours_and_contain_only_interfaces_records_enums_exceptions_and_stateless_helpers()
     {
         foreach (var contracts in ContractAssemblies)
         {
@@ -83,7 +83,10 @@ public sealed class ModuleBoundaryTests
             {
                 var isRecord = type.GetMethod("<Clone>$") is not null || (type.IsValueType && type.GetMethod("PrintMembers", BindingFlags.Instance | BindingFlags.NonPublic) is not null);
                 var isException = typeof(Exception).IsAssignableFrom(type);
-                Assert.True(type.IsInterface || type.IsEnum || isRecord || isException, $"{type.FullName} must be an interface, record, enum or exception.");
+                var isStaticHelper = type is { IsAbstract: true, IsSealed: true } // static class: pure constants/functions only
+                                     && type.GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public).All(f => f.IsLiteral || f.IsInitOnly);
+                Assert.True(type.IsInterface || type.IsEnum || isRecord || isException || isStaticHelper,
+                    $"{type.FullName} must be an interface, record, enum, exception or stateless static class.");
             }
         }
     }

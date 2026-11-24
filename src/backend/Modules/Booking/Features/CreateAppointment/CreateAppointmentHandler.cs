@@ -56,26 +56,45 @@ internal enum BookingFailure
 }
 
 /// <summary>
+/// Test seam: called inside every commit attempt right after the idempotency-key lock and the doctor schedule lock
+/// are held and BEFORE any validation read. Production registers <see cref="NoOpBookingAttemptObserver"/>.
+/// Tests use it to change schedules, advance the clock or force a deadlock between preflight and commit.
+/// </summary>
+internal interface IBookingAttemptObserver
+{
+    Task OnLocksAcquiredAsync(int attempt, CancellationToken cancellationToken);
+}
+
+internal sealed class NoOpBookingAttemptObserver : IBookingAttemptObserver
+{
+    public Task OnLocksAcquiredAsync(int attempt, CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+/// <summary>
 /// The booking command. Design (docs in src/backend/Modules/Booking/README.md):
 /// <list type="number">
-/// <item>Fail closed unless availability policy, patient verification and a notification transport are configured.</item>
-/// <item>Resolve the verification proof (bearer). Invalid or expired: 401.</item>
-/// <item>Idempotency: an existing record for the key is replayed only for the same fingerprint AND the same proof.</item>
-/// <item>Revalidate at commit time with the live schedule, policy and clock (same calculator as availability):
-///   not on the schedule: 422; occupied: 409.</item>
-/// <item>ONE transaction: advisory lock on the key, re-check the record, then insert calendar entry, appointment,
-///   idempotency record and outbox message. All or nothing.</item>
-/// <item>The exclusion constraint decides races: 23P01 is a slot conflict (409). A unique violation on the proof
-///   is proof reuse (409). 40P01 (deadlock) retries the WHOLE transaction in a new scope; after the last retry it
-///   is 409 only if an overlapping active entry really exists, otherwise 503.</item>
+/// <item><b>Preflight</b> (no locks, nothing trusted for the write): fail closed unless booking is configured;
+///   authenticate the proof (expired proofs are accepted ONLY to replay an identical committed request within the
+///   receipt retention window); fast-path replay.</item>
+/// <item><b>Each commit attempt</b> has its own scope, DbContext and transaction and, in this order:
+///   <list type="number">
+///   <item>locks the idempotency key (exclusive advisory lock) and re-checks the record (replay / 409);</item>
+///   <item>locks the doctor's schedule in SHARED mode (<see cref="ClinicScheduleLock"/>): schedule writers take it
+///     exclusively, so nothing read below can change until this transaction commits;</item>
+///   <item>with a FRESH clock, policy, proof, eligibility, schedule and closures, recomputes the slot (lead time,
+///     window, duration + buffer, DST) and the occupied interval;</item>
+///   <item>inserts calendar entry → appointment + idempotency record + outbox message, then commits.</item>
+///   </list></item>
+/// <item>The exclusion constraint is the final arbiter of overlaps (23P01 → 409). 40P01 retries the WHOLE attempt,
+///   so a retry never reuses a stale schedule, slot, clock or proof.</item>
 /// </list>
 /// </summary>
 internal sealed partial class CreateAppointmentHandler(
     IServiceScopeFactory scopes,
-    IClinicScheduleReader clinic,
     IPatientVerification verification,
-    IAppointmentNotificationSender notifications,
+    BookingReadiness readiness,
     AvailabilityPolicyProvider policies,
+    IBookingAttemptObserver observer,
     IOptions<AppointmentOptions> options,
     TimeProvider clock,
     ILogger<CreateAppointmentHandler> logger)
@@ -85,65 +104,42 @@ internal sealed partial class CreateAppointmentHandler(
 
     public async Task<CreateAppointmentOutcome> HandleAsync(CreateAppointmentCommand command, CancellationToken cancellationToken)
     {
-        if (policies.Get().Policy is not { } policy || !verification.IsEnabled || !notifications.IsConfigured)
+        if (!readiness.IsEnabled)
         {
             return Fail(BookingFailure.BookingUnavailable);
         }
 
-        var proofResult = await verification.ResolveProofAsync(command.VerificationToken, cancellationToken);
-        if (proofResult.Proof is not { } proof)
+        // ---- preflight: authenticate and fast-path replay (no decision about the slot is taken here) ----
+        var authenticated = await verification.AuthenticateProofForReplayAsync(command.VerificationToken, cancellationToken);
+        if (authenticated.Proof is not { } proof)
         {
             return Fail(BookingFailure.VerificationRequired);
         }
 
         var fingerprint = Fingerprint(command);
-        if (await ReplayAsync(command.IdempotencyKey, fingerprint, proof, cancellationToken) is { } replay)
+        if (await ReplayAsync(command.IdempotencyKey, fingerprint, proof.ProofId, cancellationToken) is { } replay)
         {
-            return replay;
+            return replay; // an identical committed request: allowed even after the proof expired
         }
 
-        // ---- revalidation with live data (also done by the database for overlaps) ----
-        var now = clock.GetUtcNow();
-        var startUtc = command.StartAtUtc;
-        var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(startUtc, policy.TimeZone));
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, policy.TimeZone).DateTime);
-        if (localDate < today)
+        if (proof.IsExpired(clock.GetUtcNow().UtcDateTime))
         {
-            return Fail(BookingFailure.DateInPast);
+            return Fail(BookingFailure.VerificationRequired); // an expired proof never creates anything
         }
 
-        if (localDate > today.AddDays(policy.MaximumDaysAhead))
-        {
-            return Fail(BookingFailure.DateBeyondWindow);
-        }
-
-        var lookup = await clinic.GetDayScheduleAsync(command.DoctorId, command.ServiceId, localDate, cancellationToken);
-        switch (lookup.Status)
-        {
-            case ScheduleLookupStatus.DoctorNotFound: return Fail(BookingFailure.DoctorNotFound);
-            case ScheduleLookupStatus.ServiceNotFound: return Fail(BookingFailure.ServiceNotFound);
-            case ScheduleLookupStatus.ServiceNotOfferedByDoctor: return Fail(BookingFailure.ServiceNotOffered);
-        }
-
-        var schedule = lookup.Schedule!;
-        var slot = AvailabilityCalculator.Calculate(schedule, policy, [], now).FirstOrDefault(s => s.StartAtUtc == startUtc);
-        if (slot is null)
-        {
-            return Fail(BookingFailure.SlotNotBookable); // not a schedule slot: hours, closure, grid, buffer, lead time, DST
-        }
-
-        if (await IsOccupiedAsync(command.DoctorId, slot.StartAtUtc, slot.EndAtUtc, cancellationToken))
-        {
-            return Fail(BookingFailure.SlotUnavailable);
-        }
-
-        // ---- one transaction per attempt; the database arbitrates ----
+        // ---- commit attempts: every attempt revalidates everything with fresh data under the locks ----
+        AvailableSlot? lastSlot = null;
         return await ExecuteWithRetryAsync(
-            () => CommitAsync(command, fingerprint, proof, schedule, slot, policy.TimeZone, cancellationToken),
-            () => IsOccupiedAsync(command.DoctorId, slot.StartAtUtc, slot.EndAtUtc, cancellationToken),
-            () => ReplayAsync(command.IdempotencyKey, fingerprint, proof, cancellationToken),
+            async attempt =>
+            {
+                var (outcome, slot) = await CommitAsync(command, fingerprint, attempt, cancellationToken);
+                lastSlot = slot ?? lastSlot;
+                return outcome;
+            },
+            () => lastSlot is { } slot ? IsOccupiedAsync(command.DoctorId, slot.StartAtUtc, slot.EndAtUtc, cancellationToken) : Task.FromResult(false),
+            () => ReplayAsync(command.IdempotencyKey, fingerprint, proof.ProofId, cancellationToken),
             delay => Task.Delay(delay, cancellationToken),
-            attempt => LogDeadlock(logger, attempt));
+            number => LogDeadlock(logger, number));
     }
 
     /// <summary>
@@ -153,14 +149,14 @@ internal sealed partial class CreateAppointmentHandler(
     /// <item>23505 on the appointment's proof id: proof already spent (409).</item>
     /// <item>23505 on the idempotency key (defensive; the advisory lock prevents it): answer as a replay check.</item>
     /// <item>23505 on the booking reference: new attempt (new random reference).</item>
-    /// <item>40P01 deadlock: transient. The WHOLE attempt is retried (each attempt has its own scope, DbContext and
-    ///   transaction) with bounded backoff. After the last attempt the result is 409 only if an overlapping active
-    ///   entry really exists now; otherwise 503 (retry with the same Idempotency-Key is safe).</item>
+    /// <item>40P01 deadlock: transient. The WHOLE attempt is retried (each attempt has its own scope, DbContext,
+    ///   transaction, clock reading and validation) with bounded backoff. After the last attempt the result is 409
+    ///   only if an overlapping active entry really exists now; otherwise 503 (retry with the same key is safe).</item>
     /// <item>Anything else propagates (500 problem without details).</item>
     /// </list>
     /// </summary>
     internal static async Task<CreateAppointmentOutcome> ExecuteWithRetryAsync(
-        Func<Task<CreateAppointmentOutcome>> attempt,
+        Func<int, Task<CreateAppointmentOutcome>> attempt,
         Func<Task<bool>> isOccupied,
         Func<Task<CreateAppointmentOutcome?>> replay,
         Func<TimeSpan, Task> delay,
@@ -170,7 +166,7 @@ internal sealed partial class CreateAppointmentHandler(
         {
             try
             {
-                return await attempt();
+                return await attempt(number);
             }
             catch (Exception ex) when (FindPostgres(ex) is { SqlState: PostgresErrorCodes.ExclusionViolation, ConstraintName: "ex_calendar_entries_doctor_no_overlap" })
             {
@@ -202,26 +198,87 @@ internal sealed partial class CreateAppointmentHandler(
         }
     }
 
-    /// <summary>One complete attempt in its own scope, DbContext and transaction.</summary>
-    private async Task<CreateAppointmentOutcome> CommitAsync(
-        CreateAppointmentCommand command, byte[] fingerprint, VerifiedProof proof, DoctorDaySchedule schedule,
-        AvailableSlot slot, TimeZoneInfo timeZone, CancellationToken cancellationToken)
+    /// <summary>
+    /// One complete attempt: locks, fresh validation, writes, commit. Returns the outcome and the slot it validated
+    /// (null when validation stopped earlier). Any early return disposes the transaction (rollback).
+    /// </summary>
+    private async Task<(CreateAppointmentOutcome Outcome, AvailableSlot? Slot)> CommitAsync(
+        CreateAppointmentCommand command, byte[] fingerprint, int attempt, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
-        var now = clock.GetUtcNow().UtcDateTime;
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<BookingDbContext>();
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
-        // Same key → serialized until commit; then the second request sees the first one's record.
+        // 1. Same key → serialized until commit; a twin that committed first is answered as a replay or a conflict.
         await db.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({"idempotency:" + command.IdempotencyKey}, 0))", cancellationToken);
+
+        // 2. Schedule synchronization contract: shared lock; schedule writers take it exclusively (ClinicScheduleLock).
+        await db.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock_shared(hashtextextended({ClinicScheduleLock.KeyFor(command.DoctorId)}, 0))", cancellationToken);
+
+        await observer.OnLocksAcquiredAsync(attempt, cancellationToken);
+
+        // 3. Fresh clock, policy and proof for THIS attempt.
+        var nowOffset = clock.GetUtcNow();
+        var now = nowOffset.UtcDateTime;
+        var proofResult = await services.GetRequiredService<IPatientVerification>()
+            .AuthenticateProofForReplayAsync(command.VerificationToken, cancellationToken);
+        if (proofResult.Proof is not { } proof)
+        {
+            return (Fail(BookingFailure.VerificationRequired), null);
+        }
+
         var existing = await db.IdempotencyRecords.AsNoTracking().SingleOrDefaultAsync(r => r.Key == command.IdempotencyKey, cancellationToken);
         if (existing is not null)
         {
-            return Replay(existing, fingerprint, proof);
+            return (Replay(existing, fingerprint, proof.ProofId, now) ?? Fail(BookingFailure.IdempotencyKeyConflict), null);
         }
 
+        if (proof.IsExpired(now))
+        {
+            return (Fail(BookingFailure.VerificationRequired), null);
+        }
+
+        if (policies.Get().Policy is not { } policy)
+        {
+            return (Fail(BookingFailure.BookingUnavailable), null);
+        }
+
+        // 4. Fresh eligibility, schedule, closures, window, lead time, grid, duration + buffer and DST.
+        var startUtc = command.StartAtUtc;
+        var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(startUtc, policy.TimeZone));
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(nowOffset, policy.TimeZone).DateTime);
+        if (localDate < today)
+        {
+            return (Fail(BookingFailure.DateInPast), null);
+        }
+
+        if (localDate > today.AddDays(policy.MaximumDaysAhead))
+        {
+            return (Fail(BookingFailure.DateBeyondWindow), null);
+        }
+
+        var lookup = await services.GetRequiredService<IClinicScheduleReader>()
+            .GetDayScheduleAsync(command.DoctorId, command.ServiceId, localDate, cancellationToken);
+        switch (lookup.Status)
+        {
+            case ScheduleLookupStatus.DoctorNotFound: return (Fail(BookingFailure.DoctorNotFound), null);
+            case ScheduleLookupStatus.ServiceNotFound: return (Fail(BookingFailure.ServiceNotFound), null);
+            case ScheduleLookupStatus.ServiceNotOfferedByDoctor: return (Fail(BookingFailure.ServiceNotOffered), null);
+        }
+
+        var schedule = lookup.Schedule!;
+        var slot = AvailabilityCalculator.Calculate(schedule, policy, [], nowOffset).FirstOrDefault(s => s.StartAtUtc == startUtc);
+        if (slot is null)
+        {
+            return (Fail(BookingFailure.SlotNotBookable), null); // hours, closure, grid, buffer, lead time, window, DST
+        }
+
+        // 5. Writes. The exclusion constraint decides overlaps with every other active entry (23P01).
+        var timeZone = policy.TimeZone;
         var entry = new CalendarEntry(command.DoctorId, CalendarEntryKind.Appointment, slot.StartAtUtc, slot.EndAtUtc, now);
         var appointment = new Appointment(
             Guid.CreateVersion7(), BookingReference.Create(), proof.PatientId, proof.ProofId, command.DoctorId, command.ServiceId,
@@ -250,22 +307,36 @@ internal sealed partial class CreateAppointmentHandler(
         await transaction.CommitAsync(cancellationToken);
 
         LogBooked(logger, appointment.Id, appointment.DoctorId);
-        return new CreateAppointmentOutcome.Created(receipt);
+        return (new CreateAppointmentOutcome.Created(receipt), slot);
     }
 
-    /// <summary>Replay of a committed request, outside the transaction (fast path).</summary>
-    private async Task<CreateAppointmentOutcome?> ReplayAsync(string key, byte[] fingerprint, VerifiedProof proof, CancellationToken cancellationToken)
+    /// <summary>
+    /// Fast-path replay outside the transaction. Returns null when there is no usable record for the key (none, or
+    /// past its retention); returns Replayed only for the same fingerprint AND proof, otherwise a key conflict.
+    /// </summary>
+    private async Task<CreateAppointmentOutcome?> ReplayAsync(string key, byte[] fingerprint, Guid proofId, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
         var existing = await db.IdempotencyRecords.AsNoTracking().SingleOrDefaultAsync(r => r.Key == key, cancellationToken);
-        return existing is null ? null : Replay(existing, fingerprint, proof);
+        return existing is null ? null : Replay(existing, fingerprint, proofId, clock.GetUtcNow().UtcDateTime);
     }
 
-    private static CreateAppointmentOutcome Replay(IdempotencyRecord record, byte[] fingerprint, VerifiedProof proof) =>
-        record.VerificationProofId == proof.ProofId && CryptographicOperations.FixedTimeEquals(record.RequestFingerprint, fingerprint)
+    /// <summary>
+    /// Null when the record is past its retention (no replay is offered); Replayed for the identical request of the
+    /// same proof bearer; a key conflict for anything else. Knowing a key never reveals a receipt.
+    /// </summary>
+    private static CreateAppointmentOutcome? Replay(IdempotencyRecord record, byte[] fingerprint, Guid proofId, DateTime nowUtc)
+    {
+        if (record.ExpiresAtUtc <= nowUtc)
+        {
+            return null;
+        }
+
+        return record.VerificationProofId == proofId && CryptographicOperations.FixedTimeEquals(record.RequestFingerprint, fingerprint)
             ? new CreateAppointmentOutcome.Replayed(JsonSerializer.Deserialize<AppointmentReceipt>(record.ResponseBody, Json)!)
             : Fail(BookingFailure.IdempotencyKeyConflict);
+    }
 
     private async Task<bool> IsOccupiedAsync(Guid doctorId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken)
     {
@@ -320,7 +391,11 @@ public sealed class AppointmentOptions
 {
     public const string SectionName = "Booking:Appointments";
 
-    /// <summary>How long an idempotency key and its stored receipt are kept (1–168 hours). Replays also need a valid proof.</summary>
+    /// <summary>
+    /// How long an idempotency key and its stored receipt are kept (1–168 hours). Within this window the exact same
+    /// request from the same proof bearer is replayed even after the proof expired; nothing new is ever authorized
+    /// by an expired proof.
+    /// </summary>
     public int IdempotencyRetentionHours { get; set; } = 24;
 
     /// <summary>POST /api/appointments per client IP per minute (1–600).</summary>

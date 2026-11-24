@@ -39,15 +39,21 @@ internal sealed record OtpPolicy(
     TimeSpan ResendCooldown,
     int MaxSendsPerPhonePerHour,
     TimeSpan ProofLifetime,
-    int RequestsPerMinutePerClient);
+    int RequestsPerMinutePerClient,
+    OtpKeyRing KeyRing);
 
-internal sealed class OtpPolicyProvider(IOptionsMonitor<OtpOptions> options)
+/// <summary>
+/// Policy values (<see cref="OtpOptions"/>) plus server-side keys (<see cref="OtpSecretOptions"/>). Both are required:
+/// a missing or invalid key fails closed exactly like a missing policy value.
+/// </summary>
+internal sealed class OtpPolicyProvider(IOptionsMonitor<OtpOptions> options, IOptionsMonitor<OtpSecretOptions> secrets)
 {
-    public OtpPolicy? Current => Validate(options.CurrentValue, out _);
+    public OtpPolicy? Current => Validate(options.CurrentValue, secrets.CurrentValue, out _);
 
-    internal static OtpPolicy? Validate(OtpOptions value, out IReadOnlyList<string> errors)
+    internal static OtpPolicy? Validate(OtpOptions value, OtpSecretOptions secretValue, out IReadOnlyList<string> errors)
     {
         var list = new List<string>();
+        var keyRing = OtpKeyRing.Create(secretValue, list);
         var lifetime = Bounded(value.CodeLifetimeMinutes, nameof(OtpOptions.CodeLifetimeMinutes), 1, 30, list);
         var attempts = Bounded(value.MaxAttempts, nameof(OtpOptions.MaxAttempts), 1, 10, list);
         var cooldown = Bounded(value.ResendCooldownSeconds, nameof(OtpOptions.ResendCooldownSeconds), 10, 3600, list);
@@ -58,7 +64,7 @@ internal sealed class OtpPolicyProvider(IOptionsMonitor<OtpOptions> options)
         return list.Count > 0
             ? null
             : new OtpPolicy(
-                TimeSpan.FromMinutes(lifetime), attempts, TimeSpan.FromSeconds(cooldown), perHour, TimeSpan.FromMinutes(proof), perClient);
+                TimeSpan.FromMinutes(lifetime), attempts, TimeSpan.FromSeconds(cooldown), perHour, TimeSpan.FromMinutes(proof), perClient, keyRing!);
     }
 
     private static int Bounded(int? value, string name, int min, int max, List<string> errors)

@@ -49,13 +49,15 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
                 t.HasCheckConstraint("ck_otp_challenges_phone_e164", "phone_e164 " + E164Check);
                 t.HasCheckConstraint("ck_otp_challenges_expiry", "expires_at_utc > created_at_utc");
                 t.HasCheckConstraint("ck_otp_challenges_attempts", "attempt_count >= 0 AND attempt_count <= max_attempts AND max_attempts > 0");
-                t.HasCheckConstraint("ck_otp_challenges_hash_lengths", "octet_length(code_hash) = 32 AND octet_length(code_salt) = 16");
+                t.HasCheckConstraint("ck_otp_challenges_mac_lengths", "octet_length(code_mac) = 32 AND octet_length(code_salt) = 16");
+                t.HasCheckConstraint("ck_otp_challenges_key_id", "key_id ~ '^[A-Za-z0-9_-]{1,32}$'");
             });
             challenge.HasKey(c => c.Id);
             challenge.Property(c => c.Id).ValueGeneratedNever();
             challenge.Property(c => c.PhoneE164).HasMaxLength(16).IsRequired();
             challenge.Property(c => c.CodeSalt).IsRequired();
-            challenge.Property(c => c.CodeHash).IsRequired();
+            challenge.Property(c => c.CodeMac).IsRequired();
+            challenge.Property(c => c.KeyId).HasMaxLength(32).IsRequired();
             challenge.Property(c => c.CreatedAtUtc).HasColumnType("timestamp with time zone");
             challenge.Property(c => c.ExpiresAtUtc).HasColumnType("timestamp with time zone");
             challenge.Property(c => c.ConsumedAtUtc).HasColumnType("timestamp with time zone");

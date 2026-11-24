@@ -18,6 +18,14 @@ public interface IPatientVerification
     /// <see cref="VerifiedProof.ProofId"/> under a unique constraint).
     /// </summary>
     Task<VerifiedProofResult> ResolveProofAsync(string token, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <b>Replay-only.</b> Resolves an authentic token even if its proof has expired, so a consumer can return an
+    /// already committed result for that exact proof (Booking: identical idempotent request within the receipt
+    /// retention window). Callers must NEVER use an expired proof to authorize anything new; check
+    /// <see cref="VerifiedProof.IsExpired"/>.
+    /// </summary>
+    Task<VerifiedProofResult> AuthenticateProofForReplayAsync(string token, CancellationToken cancellationToken);
 }
 
 public enum VerifiedProofStatus
@@ -37,7 +45,10 @@ public sealed record VerifiedProofResult(VerifiedProofStatus Status, VerifiedPro
 }
 
 /// <summary>A verified phone, bound to one patient. Contains ids only (no name or phone).</summary>
-public sealed record VerifiedProof(Guid ProofId, Guid PatientId, DateTime ExpiresAtUtc);
+public sealed record VerifiedProof(Guid ProofId, Guid PatientId, DateTime ExpiresAtUtc)
+{
+    public bool IsExpired(DateTime nowUtc) => ExpiresAtUtc <= nowUtc;
+}
 
 /// <summary>
 /// Contact details for delivering a notification to a patient. Only the Notifications module uses this, at

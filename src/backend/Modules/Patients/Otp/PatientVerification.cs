@@ -21,20 +21,28 @@ internal sealed class PatientVerification(IServiceProvider services, OtpPolicyPr
 
     public async Task<VerifiedProofResult> ResolveProofAsync(string token, CancellationToken cancellationToken)
     {
+        var proof = await FindAsync(token, cancellationToken);
+        return proof is null || proof.IsExpired(clock.GetUtcNow().UtcDateTime) ? VerifiedProofResult.Invalid : VerifiedProofResult.Valid(proof);
+    }
+
+    public async Task<VerifiedProofResult> AuthenticateProofForReplayAsync(string token, CancellationToken cancellationToken)
+    {
+        var proof = await FindAsync(token, cancellationToken);
+        return proof is null ? VerifiedProofResult.Invalid : VerifiedProofResult.Valid(proof);
+    }
+
+    private async Task<VerifiedProof?> FindAsync(string token, CancellationToken cancellationToken)
+    {
         if (!IsEnabled || token is not { Length: TokenLength } || !token.All(IsBase64UrlChar))
         {
-            return VerifiedProofResult.Invalid;
+            return null;
         }
 
         var hash = OtpService.HashToken(token);
-        var now = clock.GetUtcNow().UtcDateTime;
-        var db = services.GetRequiredService<PatientsDbContext>();
-        var proof = await db.VerificationProofs.AsNoTracking()
-            .Where(p => p.TokenHash == hash && p.ExpiresAtUtc > now)
+        return await services.GetRequiredService<PatientsDbContext>().VerificationProofs.AsNoTracking()
+            .Where(p => p.TokenHash == hash)
             .Select(p => new VerifiedProof(p.Id, p.PatientId, p.ExpiresAtUtc))
             .SingleOrDefaultAsync(cancellationToken);
-
-        return proof is null ? VerifiedProofResult.Invalid : VerifiedProofResult.Valid(proof);
     }
 
     private static bool IsBase64UrlChar(char c) => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_';

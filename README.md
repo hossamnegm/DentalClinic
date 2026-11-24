@@ -159,8 +159,10 @@ and Mondays only, so other days return an empty `slots` list.
 
 ### Trying a real booking locally (development only)
 
-Booking needs a verified phone. Locally, a **test transport** stands in for SMS: it never sends anything and keeps
-the code in memory. It is off unless you opt in for the API process (Development environment only):
+Booking needs a verified phone, and OTP needs a **server-side HMAC key** that is never committed. Create a local key
+once in user-secrets; the commands are in [Patients README, "OTP server key"](src/backend/Modules/Patients/README.md).
+Locally, a **test transport** stands in for SMS: it never sends anything and keeps the code in memory. It is off
+unless you opt in for the API process (Development environment only):
 
 Bash:
 
@@ -242,6 +244,7 @@ No secrets are committed. Configuration follows standard ASP.NET Core precedence
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | `compose.yaml` via `.env` | Local database container. `POSTGRES_PASSWORD` is required. |
 | `Booking__Availability__TimeZoneId`, `…__SlotIncrementMinutes`, `…__MinimumLeadTimeMinutes`, `…__MaximumDaysAhead` | API | Availability policy (unapproved business values). **No defaults outside Development.** Missing or invalid means availability fails closed with 503. Development uses provisional placeholders from `appsettings.Development.json`. |
 | `Patients__Otp__*` (`CodeLifetimeMinutes`, `MaxAttempts`, `ResendCooldownSeconds`, `MaxSendsPerPhonePerHour`, `ProofLifetimeMinutes`, `RequestsPerMinutePerClient`) | API | OTP policy (unapproved). **No defaults outside Development.** Missing means OTP and booking fail closed (503). |
+| `Patients__OtpSecrets__CurrentKeyId`, `Patients__OtpSecrets__Keys__<id>` | API | **Required secret.** HMAC key(s) for stored OTP codes (base64, ≥ 32 random bytes). Never committed or stored in the database. Missing or invalid means OTP and booking fail closed (503). Rotation: see the Patients README. |
 | `Notifications__DevelopmentTransport__Enabled` | API | `true` enables the in-memory test transport and the loopback dev inbox, **in Development only**. Ignored elsewhere. Never committed. |
 | `Booking__Appointments__*`, `Booking__Outbox__*` | API | Technical settings with safe defaults (idempotency retention, per-client booking rate, outbox polling, backoff and leases). |
 | `DENTALCLINIC_TEST_POSTGRES` | backend tests | Optional connection string for a user allowed to `CREATE DATABASE`. Enables all real-PostgreSQL tests, which run in temporary `dc_test_<guid>` databases. Without it those tests are reported as skipped. |

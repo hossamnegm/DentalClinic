@@ -34,15 +34,22 @@ DEC-016 — Availability policy and DST handling. The clinic time zone (IANA id)
 
 DEC-017 — Patient verification and booking transaction design (MVP-004).
 
-- **OTP:** 6 random digits, stored as salted SHA-256; constant-time comparison; attempts counted under a row lock.
-  Cooldown and hourly limits are checked under a per-phone advisory lock.
+- **OTP:** 6 random digits, stored as **HMAC-SHA256 keyed by a server-side secret**. The secret lives outside the
+  database and Git; challenges record their key id, and rotation is supported. A missing key fails closed.
+  Comparison is constant-time and attempts are counted under a row lock. Cooldown and hourly limits are checked
+  under a per-phone advisory lock. (Revised after architect review: the earlier salted SHA-256 was brute-forceable
+  from a database copy.)
 - **Proof:** a 256-bit bearer token, stored hashed, with a short lifetime. A proof books one appointment, enforced
   by a unique `appointments.verification_proof_id`.
 - **Booking transaction:** calendar entry, appointment, idempotency record and outbox event are written in one
-  PostgreSQL transaction. The exclusion constraint is the final arbiter.
+  PostgreSQL transaction. **All validation runs inside each commit attempt**, after the idempotency-key lock and
+  a shared per-doctor schedule lock, with a fresh clock, policy, proof and schedule. Schedule writers must take
+  that lock exclusively (`ClinicScheduleLock`). The exclusion constraint is the final arbiter.
 - **Errors:** 23P01 is a slot conflict (409). 40P01 retries the whole transaction, bounded; after that it is 409
   only if a conflict is confirmed, otherwise 503.
-- **Idempotency:** a replay requires the same fingerprint and the same proof.
+- **Idempotency:** a replay requires the same fingerprint and the same proof. Within the receipt retention
+  window an authentic but **expired** proof may replay only that identical committed request; it never authorizes
+  anything new.
 - **Outbox:** at-least-once delivery, with leases, `SKIP LOCKED`, exponential backoff and a dead letter.
 - **Fail closed:** production stays unavailable until an approved provider and policies exist. A Development-only,
   explicitly opted-in, loopback-restricted test transport is the only way to exercise the flow.

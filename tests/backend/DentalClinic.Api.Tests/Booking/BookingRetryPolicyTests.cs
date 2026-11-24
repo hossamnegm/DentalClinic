@@ -57,7 +57,7 @@ public sealed class BookingRetryPolicyTests
             Failure(await Run(() => throw Postgres(PostgresErrorCodes.UniqueViolation, "ix_appointments_verification_proof_id"), occupied: false)));
 
         var replayed = await CreateAppointmentHandler.ExecuteWithRetryAsync(
-            () => throw Postgres(PostgresErrorCodes.UniqueViolation, "ix_idempotency_records_key"),
+            _ => throw Postgres(PostgresErrorCodes.UniqueViolation, "ix_idempotency_records_key"),
             () => Task.FromResult(false),
             () => Task.FromResult<CreateAppointmentOutcome?>(Success),
             _ => Task.CompletedTask);
@@ -94,7 +94,7 @@ public sealed class BookingRetryPolicyTests
 
     private static Task<CreateAppointmentOutcome> Run(Func<CreateAppointmentOutcome> attempt, bool occupied, List<TimeSpan>? delays = null) =>
         CreateAppointmentHandler.ExecuteWithRetryAsync(
-            () => Task.FromResult(attempt()),
+            _ => Task.FromResult(attempt()),
             () => Task.FromResult(occupied),
             () => Task.FromResult<CreateAppointmentOutcome?>(null),
             delay =>

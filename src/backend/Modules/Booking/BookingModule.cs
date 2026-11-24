@@ -49,6 +49,7 @@ public static class BookingModule
             .ValidateOnStart();
         services.AddScoped<CreateAppointmentHandler>();
         services.AddScoped<BookingReadiness>();
+        services.TryAddSingleton<IBookingAttemptObserver, NoOpBookingAttemptObserver>();
 
         services.AddOptions<OutboxOptions>()
             .Bind(configuration.GetSection(OutboxOptions.SectionName))

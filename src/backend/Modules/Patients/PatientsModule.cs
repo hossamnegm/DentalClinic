@@ -29,6 +29,7 @@ public static class PatientsModule
 
         services.AddModuleDbContext<PatientsDbContext>(PatientsDbContext.Schema);
         services.AddOptions<OtpOptions>().Bind(configuration.GetSection(OtpOptions.SectionName));
+        services.AddOptions<OtpSecretOptions>().Bind(configuration.GetSection(OtpSecretOptions.SectionName));
         services.AddSingleton<OtpPolicyProvider>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<OtpService>();

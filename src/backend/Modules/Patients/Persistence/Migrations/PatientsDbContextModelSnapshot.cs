@@ -33,10 +33,10 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("attempt_count");
 
-                    b.Property<byte[]>("CodeHash")
+                    b.Property<byte[]>("CodeMac")
                         .IsRequired()
                         .HasColumnType("bytea")
-                        .HasColumnName("code_hash");
+                        .HasColumnName("code_mac");
 
                     b.Property<byte[]>("CodeSalt")
                         .IsRequired()
@@ -54,6 +54,12 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                     b.Property<DateTime>("ExpiresAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at_utc");
+
+                    b.Property<string>("KeyId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("key_id");
 
                     b.Property<int>("MaxAttempts")
                         .HasColumnType("integer")
@@ -77,7 +83,9 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_otp_challenges_expiry", "expires_at_utc > created_at_utc");
 
-                            t.HasCheckConstraint("ck_otp_challenges_hash_lengths", "octet_length(code_hash) = 32 AND octet_length(code_salt) = 16");
+                            t.HasCheckConstraint("ck_otp_challenges_key_id", "key_id ~ '^[A-Za-z0-9_-]{1,32}$'");
+
+                            t.HasCheckConstraint("ck_otp_challenges_mac_lengths", "octet_length(code_mac) = 32 AND octet_length(code_salt) = 16");
 
                             t.HasCheckConstraint("ck_otp_challenges_phone_e164", "phone_e164 ~ '^\\+[1-9][0-9]{7,14}$'");
                         });

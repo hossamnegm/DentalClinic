@@ -18,6 +18,9 @@ public abstract class BookingFlowTestBase(PostgresDatabaseFixture database) : Da
 
     protected const string Sunday = "2030-01-06";
 
+    /// <summary>A random 256-bit OTP HMAC key generated per test run (never a fixed, committed key).</summary>
+    protected static readonly string TestOtpKey = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+
     protected static Dictionary<string, string?> DevSettings(params (string Key, string? Value)[] overrides)
     {
         var settings = new Dictionary<string, string?>
@@ -34,6 +37,8 @@ public abstract class BookingFlowTestBase(PostgresDatabaseFixture database) : Da
             ["Patients:Otp:MaxSendsPerPhonePerHour"] = "3",
             ["Patients:Otp:ProofLifetimeMinutes"] = "15",
             ["Patients:Otp:RequestsPerMinutePerClient"] = "200",
+            ["Patients:OtpSecrets:CurrentKeyId"] = "test-k1",
+            ["Patients:OtpSecrets:Keys:test-k1"] = TestOtpKey,
         };
         foreach (var (key, value) in overrides)
         {

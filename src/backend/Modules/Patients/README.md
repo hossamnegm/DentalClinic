@@ -21,7 +21,7 @@ There is no patient search, lookup, profile or admin endpoint.
 | Table | Key columns and constraints |
 | --- | --- |
 | `patients` | `id`, `full_name` (2–100 chars), `phone_e164` (**unique**, E.164 CHECK), `created_at_utc`, `updated_at_utc` |
-| `otp_challenges` | `id`, `phone_e164` (CHECK), `code_salt` (16 bytes), `code_hash` (32 bytes, SHA-256), `expires_at_utc` > `created_at_utc`, `attempt_count` ≤ `max_attempts`, `consumed_at_utc`; index `(phone_e164, created_at_utc)` |
+| `otp_challenges` | `id`, `phone_e164` (CHECK), `key_id` (which server key; CHECK), `code_salt` (16 bytes), `code_mac` (32 bytes, **HMAC-SHA256 with a server-side key**), `expires_at_utc` > `created_at_utc`, `attempt_count` ≤ `max_attempts`, `consumed_at_utc`; index `(phone_e164, created_at_utc)` |
 | `verification_proofs` | `id`, `token_hash` (32 bytes, **unique**), `patient_id` → patients, `challenge_id` → otp_challenges (**unique**: one proof per challenge), `expires_at_utc` |
 
 No raw OTP code or proof token is ever stored, logged or returned twice.
@@ -30,8 +30,9 @@ No raw OTP code or proof token is ever stored, logged or returned twice.
 1. **`POST /api/otp/send {phone}`**
    - The phone must be strict E.164 with Latin digits.
    - Under a **per-phone transaction advisory lock**, the service checks the resend cooldown and the hourly
-     limit, then stores a challenge holding a random 6-digit code (`RandomNumberGenerator`) as
-     SHA-256(salt ‖ challengeId ‖ code).
+     limit. It then stores a challenge holding a random 6-digit code (`RandomNumberGenerator`) as
+     **HMAC-SHA256(server key, domain ‖ salt ‖ challengeId ‖ code)**, together with the key id. The key is not in
+     the database, so a database copy alone cannot be used to test even one guess (tested).
    - After commit, the code goes to the `IOtpSender` transport.
    - It returns `202 {challengeId, expiresAtUtc, resendAfterSeconds, codeLength}`. The response is the same for
      every valid phone, so it never reveals whether someone is already a patient.
@@ -74,3 +75,51 @@ The endpoints answer 503 unless every value is set **and** a transport is config
 - **Retention:** retention and deletion of expired challenges and proofs, and patient data retention (PRD open question).
 - **Names:** name change policy. Currently the last verified name wins.
 - **Proxies:** forwarded-headers configuration behind a reverse proxy, so the rate limiter sees real client IPs.
+
+## OTP server key (`Patients:OtpSecrets`): required, never committed
+A 6-digit code has only 10^6 values. A plain or salted hash stored next to its salt can therefore be brute-forced
+offline in about a second. Codes are instead stored as an HMAC keyed by a **server-side secret that lives outside
+PostgreSQL and outside Git**.
+
+| Setting | Meaning |
+| --- | --- |
+| `Patients:OtpSecrets:CurrentKeyId` | Key id used for new challenges: 1–32 characters from `A-Z a-z 0-9 _ -`. |
+| `Patients:OtpSecrets:Keys:<id>` | Base64 of **at least 32 random bytes**. One entry per key id. |
+
+**There is no default key in any environment.** A missing current key, a short or non-base64 key, or an
+unknown current id means OTP and booking answer 503 (fail closed). Validation messages name the setting, never
+the value.
+
+**Local development** stores a key in user-secrets (outside the repository):
+
+Bash:
+
+```bash
+dotnet user-secrets --project src/backend/DentalClinic.Api set "Patients:OtpSecrets:Keys:dev1" "$(openssl rand -base64 32)"
+dotnet user-secrets --project src/backend/DentalClinic.Api set "Patients:OtpSecrets:CurrentKeyId" "dev1"
+```
+
+PowerShell:
+
+```powershell
+$bytes = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+dotnet user-secrets --project src/backend/DentalClinic.Api set "Patients:OtpSecrets:Keys:dev1" ([Convert]::ToBase64String($bytes))
+dotnet user-secrets --project src/backend/DentalClinic.Api set "Patients:OtpSecrets:CurrentKeyId" "dev1"
+```
+
+**Other environments** take the key from a secret store or environment variables, for example
+`Patients__OtpSecrets__CurrentKeyId=k2026a` and `Patients__OtpSecrets__Keys__k2026a=<base64>`. The key never goes
+in appsettings files, logs, the database or the repository.
+
+**Rotation (no downtime):**
+1. Add the new key `Keys:<new>` and set `CurrentKeyId=<new>`. New challenges use it.
+2. Keep the old key for at least `Patients:Otp:CodeLifetimeMinutes`, because each challenge remembers its key id.
+3. Remove the old key. Any challenge still using it becomes unusable, and the patient simply requests a new code.
+
+If a key may have leaked, remove it immediately. Its outstanding codes stop working, which is safe.
+
+**Legacy rows:** migration `KeyedOtpVerifier` renames `code_hash` to `code_mac`, tags pre-existing rows
+`key_id = 'legacy-sha256'` (never configured) and expires any that are still pending. No unkeyed code can be
+verified again (tested).
+
+Proof tokens are 256 random bits, so they stay unkeyed SHA-256: offline guessing is infeasible.

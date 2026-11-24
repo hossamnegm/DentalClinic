@@ -75,3 +75,29 @@ For one doctor, service and clinic-local date, it returns one of:
 
 Booking uses it to compute availability. It converts to UTC and handles DST; Clinic only provides wall-clock
 data. Other modules never read Clinic tables.
+
+## Schedule synchronization contract (for every future schedule writer)
+Booking validates a slot against Clinic data (working hours, closures, doctor and service activation,
+doctor-service links, service duration and buffer), then writes occupancy in its own transaction. To keep that
+validation true until the booking commits, both sides share one **transaction-scoped advisory lock per doctor**.
+The key is `ClinicScheduleLock.KeyFor(doctorId)` (Clinic.Contracts), hashed with `hashtextextended(key, 0)`:
+
+- **Booking** takes it in **shared** mode inside every commit attempt, before reading the schedule, and holds it
+  until commit.
+- **Every writer** that changes what can be booked for a doctor MUST take it in **exclusive** mode in the same
+  transaction, before writing. That includes a future admin API, a provisioning script, or a service change,
+  which must lock every doctor offering the service. The writer then waits for in-flight bookings, and later
+  bookings see the change.
+
+```sql
+BEGIN;
+SELECT pg_advisory_xact_lock(hashtextextended('clinic.doctor_schedule:' || '<doctor uuid>', 0));
+-- change working hours / closures / activation / links here
+COMMIT;
+```
+
+Both directions are tested with real concurrent transactions:
+- a writer waits for an in-flight booking;
+- a booking waits for an uncommitted writer and then validates against its change.
+
+The calendar exclusion constraint remains the final protection against overlapping occupancy.

@@ -38,7 +38,9 @@ internal abstract record OtpVerifyResult
 /// <summary>
 /// OTP issuing and verification. Security properties:
 /// <list type="bullet">
-/// <item>codes come from <see cref="RandomNumberGenerator"/> and only a salted SHA-256 hash is stored;</item>
+/// <item>codes come from <see cref="RandomNumberGenerator"/>; only an HMAC-SHA256 keyed by a server-side secret
+///   (<see cref="OtpSecretOptions"/>, never in the database or Git) is stored, so a database copy alone cannot be
+///   used to test guesses;</item>
 /// <item>comparison is constant-time (<see cref="CryptographicOperations.FixedTimeEquals"/>);</item>
 /// <item>cooldown and hourly limits are checked under a per-phone transaction advisory lock, so concurrent sends
 ///   for one phone cannot both pass;</item>
@@ -70,7 +72,9 @@ internal sealed partial class OtpService(
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
         var challengeId = Guid.CreateVersion7();
         var salt = RandomNumberGenerator.GetBytes(16);
-        var challenge = new OtpChallenge(challengeId, phoneE164, salt, HashCode(salt, challengeId, code), now, now + policy.CodeLifetime, policy.MaxAttempts);
+        var keyId = policy.KeyRing.CurrentKeyId;
+        var challenge = new OtpChallenge(
+            challengeId, phoneE164, keyId, salt, policy.KeyRing.Mac(keyId, salt, challengeId, code)!, now, now + policy.CodeLifetime, policy.MaxAttempts);
 
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
@@ -132,8 +136,16 @@ internal sealed partial class OtpService(
             return new OtpVerifyResult.ChallengeUnavailable();
         }
 
+        // A challenge whose key was rotated out can no longer be verified: the patient requests a new code.
+        if (!policy.KeyRing.HasKey(challenge.KeyId))
+        {
+            LogKeyRetired(logger, challenge.Id);
+            return new OtpVerifyResult.ChallengeUnavailable();
+        }
+
         challenge.RegisterAttempt();
-        var matches = CryptographicOperations.FixedTimeEquals(HashCode(challenge.CodeSalt, challenge.Id, code), challenge.CodeHash);
+        var expected = policy.KeyRing.Mac(challenge.KeyId, challenge.CodeSalt, challenge.Id, code)!;
+        var matches = CryptographicOperations.FixedTimeEquals(expected, challenge.CodeMac);
         if (!matches)
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -175,16 +187,10 @@ internal sealed partial class OtpService(
         return (Guid)(await command.ExecuteScalarAsync(cancellationToken))!;
     }
 
-    internal static byte[] HashCode(byte[] salt, Guid challengeId, string code)
-    {
-        var codeBytes = Encoding.UTF8.GetBytes(code);
-        var input = new byte[salt.Length + 16 + codeBytes.Length];
-        salt.CopyTo(input, 0);
-        challengeId.ToByteArray().CopyTo(input, salt.Length);
-        codeBytes.CopyTo(input, salt.Length + 16);
-        return SHA256.HashData(input);
-    }
-
+    /// <summary>
+    /// Proof tokens are 256 random bits, so an unkeyed SHA-256 is sufficient for them (offline guessing is infeasible);
+    /// only low-entropy OTP codes need the keyed MAC.
+    /// </summary>
     internal static byte[] HashToken(string token) => SHA256.HashData(Encoding.ASCII.GetBytes(token));
 
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -202,6 +208,9 @@ internal sealed partial class OtpService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "OTP challenge {ChallengeId}: incorrect code (attempt {Attempt}).")]
     private static partial void LogIncorrect(ILogger logger, Guid challengeId, int attempt);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "OTP challenge {ChallengeId} was created with a key that is no longer configured.")]
+    private static partial void LogKeyRetired(ILogger logger, Guid challengeId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "OTP challenge {ChallengeId} verified; proof {ProofId} issued.")]
     private static partial void LogVerified(ILogger logger, Guid challengeId, Guid proofId);
