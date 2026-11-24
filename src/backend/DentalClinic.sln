@@ -35,6 +35,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DentalClinic.Api.Tests", "..\..\tests\backend\DentalClinic.Api.Tests\DentalClinic.Api.Tests.csproj", "{6F77E1DB-0B09-4A73-A4DF-0EE7924D1760}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DentalClinic.Modules.Clinic.Contracts", "Modules\Clinic.Contracts\DentalClinic.Modules.Clinic.Contracts.csproj", "{B1BC0623-B96F-4BCD-8A62-8A4FB628E48E}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -141,6 +143,18 @@ Global
 		{6F77E1DB-0B09-4A73-A4DF-0EE7924D1760}.Release|x64.Build.0 = Release|Any CPU
 		{6F77E1DB-0B09-4A73-A4DF-0EE7924D1760}.Release|x86.ActiveCfg = Release|Any CPU
 		{6F77E1DB-0B09-4A73-A4DF-0EE7924D1760}.Release|x86.Build.0 = Release|Any CPU
+		{B1BC0623-B96F-4BCD-8A62-8A4FB628E48E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B1BC0623-B96F-4BCD-8A62-8A4FB628E48E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B1BC0623-B96F-4BCD-8A62-8A4FB628E48E}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B1BC0623-B96F-4BCD-8A62-8A4FB628E48E}.Debug|x64.Build.0 = Debug|Any CPU
+		{B1BC0623-B96F-4BCD-8A62-8A4FB628E48E}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{B1BC0623-B96F-4BCD-8A62-8A4FB628E48E}.Debug|x86.Build.0 = Debug|Any CPU
+		{B1BC0623-B96F-4BCD-8A62-8A4FB628E48E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B1BC0623-B96F-4BCD-8A62-8A4FB628E48E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B1BC0623-B96F-4BCD-8A62-8A4FB628E48E}.Release|x64.ActiveCfg = Release|Any CPU
+		{B1BC0623-B96F-4BCD-8A62-8A4FB628E48E}.Release|x64.Build.0 = Release|Any CPU
+		{B1BC0623-B96F-4BCD-8A62-8A4FB628E48E}.Release|x86.ActiveCfg = Release|Any CPU
+		{B1BC0623-B96F-4BCD-8A62-8A4FB628E48E}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -158,5 +172,6 @@ Global
 		{E4F07A3A-0D15-4D3A-4C13-E2BD6EBFF108} = {CA253913-39DE-BFD0-C9A3-4B7EC6FBDF17}
 		{0762D174-71FF-F3C2-79A8-001713354306} = {CA253913-39DE-BFD0-C9A3-4B7EC6FBDF17}
 		{6F77E1DB-0B09-4A73-A4DF-0EE7924D1760} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{B1BC0623-B96F-4BCD-8A62-8A4FB628E48E} = {401BB81F-A53E-369C-D9B9-369E27DABD14}
 	EndGlobalSection
 EndGlobal

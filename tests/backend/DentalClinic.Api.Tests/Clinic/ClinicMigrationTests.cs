@@ -1,3 +1,4 @@
+using DentalClinic.Api.Tests.Database;
 using System.Text.RegularExpressions;
 using DentalClinic.Modules.Clinic.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,7 @@ using Npgsql;
 namespace DentalClinic.Api.Tests.Clinic;
 
 /// <summary>Applies the real Clinic migrations to brand-new PostgreSQL databases.</summary>
-public sealed partial class ClinicMigrationTests(ClinicDatabaseFixture database) : ClinicDatabaseTestBase(database)
+public sealed partial class ClinicMigrationTests(PostgresDatabaseFixture database) : DatabaseTestBase(database)
 {
     private static readonly string[] ExpectedTables =
     [
@@ -26,7 +27,7 @@ public sealed partial class ClinicMigrationTests(ClinicDatabaseFixture database)
     {
         Database.SkipIfUnavailable();
         var connectionString = await Database.CreateDatabaseAsync();
-        await using var services = ClinicDatabaseFixture.BuildServices(connectionString);
+        await using var services = PostgresDatabaseFixture.BuildServices(connectionString);
         await using var scope = services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ClinicDbContext>();
 
@@ -70,7 +71,7 @@ public sealed partial class ClinicMigrationTests(ClinicDatabaseFixture database)
     {
         Database.SkipIfUnavailable();
         var connectionString = await Database.CreateDatabaseAsync();
-        await using var services = ClinicDatabaseFixture.BuildServices(connectionString);
+        await using var services = PostgresDatabaseFixture.BuildServices(connectionString);
         await using var scope = services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ClinicDbContext>();
         var migrator = context.GetService<IMigrator>();
@@ -87,19 +88,6 @@ public sealed partial class ClinicMigrationTests(ClinicDatabaseFixture database)
 
         await context.Database.MigrateAsync(Ct);
         Assert.Empty(await context.Database.GetPendingMigrationsAsync(Ct));
-    }
-
-    private static async Task<List<string>> QueryStringsAsync(NpgsqlConnection connection, string sql)
-    {
-        await using var command = new NpgsqlCommand(sql, connection);
-        await using var reader = await command.ExecuteReaderAsync(Ct);
-        var values = new List<string>();
-        while (await reader.ReadAsync(Ct))
-        {
-            values.Add(reader.GetString(0));
-        }
-
-        return values;
     }
 
     [GeneratedRegex("^[a-z][a-z0-9_]*$")]

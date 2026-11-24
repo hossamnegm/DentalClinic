@@ -6,7 +6,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../../app.routes';
 import { provideBrand } from '../../core/brand/provide-brand';
 
-/** Booking is not implemented yet: the pages must not pretend otherwise. */
+/** Home page presentation. The /book flow is covered by booking/booking-page.spec.ts. */
 describe('public pages', () => {
   let harness: RouterTestingHarness;
 
@@ -24,11 +24,11 @@ describe('public pages', () => {
       await harness.navigateByUrl('/');
     });
 
-    it('points the main call to action at the booking page and says booking is not live yet', () => {
+    it('points the main call to action at the booking page and says confirmation is not live yet', () => {
       const home = page('dc-home-page');
       const cta = home.querySelector('.hero .dc-btn--primary');
       expect(cta?.getAttribute('href')).toBe('/book');
-      expect(home.querySelector('.hero')?.textContent).toContain('الحجز الإلكتروني قيد الإعداد');
+      expect(home.querySelector('.hero')?.textContent).toContain('تأكيد الحجز الإلكتروني قيد الإعداد');
     });
 
     it('explains the four booking steps in order', () => {
@@ -38,46 +38,6 @@ describe('public pages', () => {
 
     it('keeps the decorative hero illustration out of the accessibility tree', () => {
       expect(page('.hero__visual').getAttribute('aria-hidden')).toBe('true');
-    });
-  });
-
-  describe('booking', () => {
-    beforeEach(async () => {
-      await harness.navigateByUrl('/book');
-    });
-
-    it('states clearly that online booking is not available yet', () => {
-      const text = page('dc-booking-page').textContent ?? '';
-      expect(text).toContain('غير متاح بعد');
-      expect(text).toContain('لا يمكن تسجيل أي موعد من هذه الصفحة');
-    });
-
-    it('has no form, and every control in the preview is disabled', () => {
-      const booking = page('dc-booking-page');
-      expect(booking.querySelector('form')).toBeNull();
-
-      const fieldset = booking.querySelector('fieldset')!;
-      expect(fieldset.disabled).toBe(true);
-      const controls = [...booking.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button')];
-      expect(controls.length).toBe(4);
-      for (const control of controls) {
-        expect(control.matches(':disabled')).toBe(true);
-      }
-    });
-
-    it('labels every preview control and keeps the phone field left-to-right', () => {
-      const booking = page('dc-booking-page');
-      for (const control of booking.querySelectorAll('input, select')) {
-        expect(booking.querySelector(`label[for="${control.id}"]`)).not.toBeNull();
-      }
-      const phone = booking.querySelector<HTMLInputElement>('input[type="tel"]')!;
-      expect(phone.classList).toContain('dc-ltr');
-    });
-
-    it('links back to home in a breadcrumb that marks the current page', () => {
-      const crumb = page('nav[aria-label="مسار التنقل"]');
-      expect(crumb.querySelector('a')?.getAttribute('href')).toBe('/');
-      expect(crumb.querySelector('[aria-current="page"]')?.textContent).toContain('حجز موعد');
     });
   });
 });

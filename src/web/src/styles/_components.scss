@@ -274,3 +274,101 @@
   direction: ltr;
   unicode-bidi: isolate;
 }
+
+// ---- Choice cards (radio inputs styled as selectable cards) -------------------------------------------
+// The native <input type="radio"> stays in the DOM (visually hidden), so arrow-key navigation within a
+// group, form semantics and screen-reader announcements all keep working.
+.dc-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-block-size: var(--dc-tap-target);
+  padding: var(--dc-space-3) var(--dc-space-4);
+  border: 1px solid var(--dc-color-border-control);
+  border-radius: var(--dc-radius-md);
+  background: var(--dc-color-surface);
+  color: var(--dc-color-text);
+  cursor: pointer;
+  transition:
+    border-color var(--dc-duration-fast) var(--dc-ease-standard),
+    background-color var(--dc-duration-fast) var(--dc-ease-standard);
+
+  > input {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: 0;
+    opacity: 0;
+  }
+
+  &:hover {
+    border-color: var(--dc-color-heading);
+  }
+
+  &:has(> input:focus-visible) {
+    outline: var(--dc-focus-ring-width) solid var(--dc-color-focus);
+    outline-offset: 2px;
+  }
+
+  &:has(> input:checked) {
+    border-color: var(--dc-color-primary);
+    background: var(--dc-color-surface-highlight);
+    box-shadow: inset 0 0 0 1px var(--dc-color-primary);
+    color: var(--dc-color-text-on-highlight);
+  }
+
+  &:has(> input:disabled) {
+    border-color: var(--dc-color-border);
+    background: var(--dc-color-disabled-surface);
+    color: var(--dc-color-disabled-text);
+    cursor: not-allowed;
+  }
+}
+
+.dc-choice--compact {
+  justify-content: center;
+  padding-inline: var(--dc-space-2);
+  text-align: center;
+}
+
+.dc-choice__body {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-space-1) var(--dc-space-3);
+}
+
+.dc-choice__title {
+  font-weight: var(--dc-weight-semibold);
+}
+
+.dc-choice__meta {
+  color: var(--dc-color-text-muted);
+  font-size: var(--dc-text-sm);
+}
+
+// ---- Loading skeleton ---------------------------------------------------------------------------------
+.dc-skeleton {
+  display: block;
+  min-block-size: var(--dc-tap-target);
+  border-radius: var(--dc-radius-md);
+  background: linear-gradient(
+      90deg,
+      var(--dc-color-surface-muted) 25%,
+      var(--dc-color-surface-highlight) 50%,
+      var(--dc-color-surface-muted) 75%
+    )
+    0 0 / 200% 100%;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: dc-skeleton 1.2s linear infinite;
+  }
+}
+
+@keyframes dc-skeleton {
+  to {
+    background-position: -200% 0;
+  }
+}

@@ -1,6 +1,8 @@
 using DentalClinic.BuildingBlocks.Persistence;
+using DentalClinic.Modules.Clinic.Contracts;
 using DentalClinic.Modules.Clinic.Features.ListDoctors;
 using DentalClinic.Modules.Clinic.Features.ListServices;
+using DentalClinic.Modules.Clinic.Features.Schedules;
 using DentalClinic.Modules.Clinic.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
@@ -20,6 +22,9 @@ public static class ClinicModule
         ArgumentNullException.ThrowIfNull(configuration);
 
         services.AddModuleDbContext<ClinicDbContext>(ClinicDbContext.Schema);
+
+        // Clinic-owned read contract for other modules (DentalClinic.Modules.Clinic.Contracts).
+        services.AddScoped<IClinicScheduleReader, ClinicScheduleReader>();
         return services;
     }
 

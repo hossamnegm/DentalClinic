@@ -1,4 +1,6 @@
 using DentalClinic.BuildingBlocks.Persistence;
+using DentalClinic.Modules.Booking;
+using DentalClinic.Modules.Booking.Persistence;
 using DentalClinic.Modules.Clinic;
 using DentalClinic.Modules.Clinic.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -6,25 +8,25 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-namespace DentalClinic.Api.Tests.Clinic;
+namespace DentalClinic.Api.Tests.Database;
 
 [CollectionDefinition(Name)]
-public sealed class ClinicDatabaseCollection : ICollectionFixture<ClinicDatabaseFixture>
+public sealed class PostgresDatabaseCollection : ICollectionFixture<PostgresDatabaseFixture>
 {
-    public const string Name = "Clinic PostgreSQL database";
+    public const string Name = "PostgreSQL database";
 }
 
 /// <summary>
-/// Real-PostgreSQL test databases for the Clinic module.
+/// Real-PostgreSQL test databases for the Clinic and Booking modules.
 /// </summary>
 /// <remarks>
 /// <para>Requires <c>DENTALCLINIC_TEST_POSTGRES</c>: a connection string whose user may <c>CREATE DATABASE</c>
 /// (the docker compose user can). Without it, every test using this fixture is reported as skipped.</para>
 /// <para>Isolation: each test run creates its own databases named <c>dc_test_&lt;guid&gt;</c>, applies the real
-/// EF migrations, and drops <b>only the databases it created</b> when the run ends. The database named in the
-/// connection string itself is only used to issue CREATE/DROP DATABASE and is never modified.</para>
+/// EF migrations of every module, and drops <b>only the databases it created</b> when the run ends. The database
+/// named in the connection string itself is only used to issue CREATE/DROP DATABASE and is never modified.</para>
 /// </remarks>
-public sealed class ClinicDatabaseFixture : IAsyncLifetime
+public sealed class PostgresDatabaseFixture : IAsyncLifetime
 {
     public const string EnvironmentVariable = "DENTALCLINIC_TEST_POSTGRES";
     private const string DatabasePrefix = "dc_test_";
@@ -49,6 +51,7 @@ public sealed class ClinicDatabaseFixture : IAsyncLifetime
         services = BuildServices(ConnectionString);
         await using var scope = services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<ClinicDbContext>().Database.MigrateAsync();
+        await scope.ServiceProvider.GetRequiredService<BookingDbContext>().Database.MigrateAsync();
     }
 
     public async ValueTask DisposeAsync()
@@ -66,7 +69,7 @@ public sealed class ClinicDatabaseFixture : IAsyncLifetime
     }
 
     public void SkipIfUnavailable() =>
-        Assert.SkipUnless(IsAvailable, $"{EnvironmentVariable} is not set; real-PostgreSQL Clinic tests skipped.");
+        Assert.SkipUnless(IsAvailable, $"{EnvironmentVariable} is not set; real-PostgreSQL tests skipped.");
 
     /// <summary>Creates an empty, unmigrated database owned by this test run and returns its connection string.</summary>
     public async Task<string> CreateDatabaseAsync()
@@ -77,31 +80,37 @@ public sealed class ClinicDatabaseFixture : IAsyncLifetime
         return new NpgsqlConnectionStringBuilder(adminConnectionString) { Database = name }.ConnectionString;
     }
 
-    /// <summary>Removes all Clinic rows from the shared database (schema and migrations stay).</summary>
+    /// <summary>Removes all Clinic and Booking rows from the shared database (schemas and migrations stay).</summary>
     public async Task ResetAsync()
     {
         await using var connection = new NpgsqlConnection(ConnectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(
-            "TRUNCATE clinic.doctor_schedule_exceptions, clinic.doctor_working_hours, clinic.doctor_services, clinic.services, clinic.doctors",
+            "TRUNCATE booking.calendar_entries, " +
+            "clinic.doctor_schedule_exceptions, clinic.doctor_working_hours, clinic.doctor_services, clinic.services, clinic.doctors",
             connection);
         await command.ExecuteNonQueryAsync();
     }
 
-    /// <summary>Production wiring (AddDentalClinicPostgres + AddClinicModule) pointed at the given database.</summary>
-    internal static ServiceProvider BuildServices(string connectionString)
+    /// <summary>Production module wiring (AddDentalClinicPostgres + Clinic + Booking) pointed at the given database.</summary>
+    internal static ServiceProvider BuildServices(string connectionString, IDictionary<string, string?>? settings = null)
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:DentalClinic"] = connectionString })
-            .Build();
+        var values = new Dictionary<string, string?> { ["ConnectionStrings:DentalClinic"] = connectionString };
+        foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
+        {
+            values[key] = value;
+        }
 
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
         var collection = new ServiceCollection();
+        collection.AddLogging();
         collection.AddDentalClinicPostgres(configuration);
         collection.AddClinicModule(configuration);
+        collection.AddBookingModule(configuration);
         return collection.BuildServiceProvider(validateScopes: true);
     }
 
-    /// <summary>A scope with its own ClinicDbContext on the shared database. Dispose the scope.</summary>
+    /// <summary>A scope with its own module DbContexts on the shared database. Dispose the scope.</summary>
     internal AsyncServiceScope CreateScope() =>
         (services ?? throw new InvalidOperationException("Fixture not initialized.")).CreateAsyncScope();
 

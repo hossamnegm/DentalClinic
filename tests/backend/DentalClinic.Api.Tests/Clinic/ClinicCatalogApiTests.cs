@@ -1,10 +1,11 @@
+using DentalClinic.Api.Tests.Database;
 using System.Net;
 using System.Text.Json;
 
 namespace DentalClinic.Api.Tests.Clinic;
 
 /// <summary>Public read-only catalog: GET /api/doctors and GET /api/services against real PostgreSQL.</summary>
-public sealed class ClinicCatalogApiTests(ClinicDatabaseFixture database) : ClinicDatabaseTestBase(database)
+public sealed class ClinicCatalogApiTests(PostgresDatabaseFixture database) : DatabaseTestBase(database)
 {
     [Fact]
     public async Task Doctors_lists_only_active_doctors_ordered_by_name_then_id_with_safe_fields()

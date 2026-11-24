@@ -1,5 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -28,6 +28,11 @@ describe('layouts', () => {
   describe('public layout', () => {
     beforeEach(async () => {
       await harness.navigateByUrl('/book');
+      // /book loads the public catalog; answer it so the app becomes stable.
+      TestBed.tick();
+      for (const request of TestBed.inject(HttpTestingController).match(() => true)) {
+        request.flush({ items: [] });
+      }
     });
 
     it('has header, labelled navigation, a focusable main and a footer', () => {

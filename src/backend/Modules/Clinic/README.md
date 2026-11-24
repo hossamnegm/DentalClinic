@@ -48,8 +48,6 @@ ClinicModule.cs    DI + endpoint composition
 ### Explicitly deferred (not assumed)
 - Schedule exception semantics beyond closures: special opening overrides, precedence between
   holidays/exceptions and weekly hours, and overlapping exceptions.
-- DST transitions. Wall-clock times are stored; conversion to UTC instants happens when availability is
-  computed, in a later issue.
 - Working intervals crossing midnight, which the start < end check rejects today.
 - Service price display and currency, service name uniqueness, and doctor display metadata such as title,
   photo or bio.
@@ -65,3 +63,15 @@ ClinicModule.cs    DI + endpoint composition
 - Responses are not paginated (small catalog). The `items` wrapper allows adding paging later without a
   breaking change.
 - Name ordering uses the database collation, with `id` as a deterministic tie-breaker.
+
+## Contract for other modules
+`DentalClinic.Modules.Clinic.Contracts` (no project or package references) defines `IClinicScheduleReader`.
+`Features/Schedules/ClinicScheduleReader.cs` implements it, and `AddClinicModule` registers it as scoped.
+For one doctor, service and clinic-local date, it returns one of:
+- `DoctorNotFound`: the doctor is unknown or inactive;
+- `ServiceNotFound`: the service is unknown or inactive;
+- `ServiceNotOfferedByDoctor`;
+- the schedule: duration and buffer, that weekday's working windows, the full-day flag and the partial closures.
+
+Booking uses it to compute availability. It converts to UTC and handles DST; Clinic only provides wall-clock
+data. Other modules never read Clinic tables.

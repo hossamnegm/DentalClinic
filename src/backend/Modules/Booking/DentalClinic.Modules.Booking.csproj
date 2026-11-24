@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Booking module. May reference DentalClinic.BuildingBlocks only; never another module or the API host. -->
+  <!--
+    Booking module. May reference DentalClinic.BuildingBlocks and other modules' *.Contracts projects only;
+    never another module's implementation or the API host (enforced by ModuleBoundaryTests).
+  -->
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
@@ -8,6 +11,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\DentalClinic.BuildingBlocks\DentalClinic.BuildingBlocks.csproj" />
+    <ProjectReference Include="..\Clinic.Contracts\DentalClinic.Modules.Clinic.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Entities, BookingDbContext and the calculator are internal; the test project exercises them directly. -->
+    <InternalsVisibleTo Include="DentalClinic.Api.Tests" />
   </ItemGroup>
 
 </Project>

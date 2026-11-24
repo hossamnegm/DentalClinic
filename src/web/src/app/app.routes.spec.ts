@@ -25,8 +25,13 @@ describe('app routes', () => {
   });
 
   afterEach(() => {
-    // No page in this issue may call the API (no booking, no admin data).
-    TestBed.inject(HttpTestingController).verify();
+    // Pages may only READ the public catalog/availability APIs: no writes, no booking, no admin data.
+    const requests = TestBed.inject(HttpTestingController).match(() => true);
+    for (const request of requests) {
+      expect(request.request.method).toBe('GET');
+      expect(request.request.url).toMatch(/^\/api\/(services|doctors|availability)$/);
+    }
+    expect(requests.every((r) => !r.request.url.includes('/admin'))).toBe(true);
   });
 
   const root = () => harness.fixture.nativeElement as HTMLElement;

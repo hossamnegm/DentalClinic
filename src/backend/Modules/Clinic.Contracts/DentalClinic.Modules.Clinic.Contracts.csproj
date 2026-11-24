@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Clinic-owned, read-only contracts that other modules (Booking) may depend on.
+    Interfaces and immutable records only: no persistence, no EF Core, no Clinic implementation types.
+    Must not reference any project (enforced by ModuleBoundaryTests).
+  -->
+
+</Project>

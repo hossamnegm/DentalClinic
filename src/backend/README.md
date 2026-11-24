@@ -12,6 +12,7 @@ src/backend/
     DentalClinic.BuildingBlocks/     technical plumbing only (PostgreSQL/EF Core wiring, DB health check)
   Modules/
     Clinic/                          DentalClinic.Modules.Clinic
+    Clinic.Contracts/                DentalClinic.Modules.Clinic.Contracts (read-only contract other modules may use)
     Booking/                         DentalClinic.Modules.Booking
     Patients/                        DentalClinic.Modules.Patients
     Notifications/                   DentalClinic.Modules.Notifications
@@ -24,16 +25,22 @@ tests/backend/
 
 ```
 DentalClinic.Api ──► Modules.* ──► BuildingBlocks
+        │               └────────► Modules.<Owner>.Contracts   (interfaces + records only)
         └─────────────────────────► BuildingBlocks
 ```
 
-- A module **never** references another module or the API host. `ModuleBoundaryTests` fails if a module's
-  project file references any project other than `BuildingBlocks`, or if a module assembly uses a type from
-  another module or the host.
+- A module **never** references another module's implementation or the API host. It may reference another
+  module's `*.Contracts` project. `ModuleBoundaryTests` fails if:
+  - a module's project file references anything other than `BuildingBlocks` or `*.Contracts`;
+  - a module assembly uses a type from another module's implementation or the host;
+  - a contracts project references any project or package, or contains anything but interfaces, records and
+    enums.
+- Contracts are owned and implemented by the owning module and registered through DI. The first one is
+  `IClinicScheduleReader` (Clinic → Booking, MVP-003). Domain entities never move into contracts.
 - `BuildingBlocks` holds no business rules and never references a module.
 - Each module owns its PostgreSQL schema and its own `DbContext`. No module reads another module's tables.
-  When a module needs another module's data, the owning module exposes an explicit contract (for example a
-  small public query interface) — this will be designed in the first feature that needs it.
+  When a module needs another module's data, the owning module exposes an explicit contract in its
+  `*.Contracts` project (see above).
 - No generic repository, mediator library, microservices or message broker (docs/ARCHITECTURE.md).
 
 ## Module entry point
@@ -80,7 +87,8 @@ Prefer plain classes injected by DI; add a shared abstraction only once two slic
 - Deletes of referenced rows are `ON DELETE RESTRICT` (SQLSTATE 23001). Deactivate instead of deleting.
 - Invariants EF cannot model, such as exclusion constraints, are added as reviewed raw SQL inside the
   migration, with a matching `Down`.
-- Modules with migrations today: **Clinic** (`InitialClinicSchema`). See `Modules/Clinic/README.md`.
+- Modules with migrations today: **Clinic** (`InitialClinicSchema`) and **Booking** (`InitialBookingSchema`).
+  Module migrations are independent and can be applied in any order. See each module's README.
 
 ### Applying migrations
 
@@ -88,9 +96,14 @@ The same command works in both shells. It uses the user-secrets connection strin
 
 ```
 dotnet ef database update --project src/backend/Modules/Clinic --startup-project src/backend/DentalClinic.Api --context ClinicDbContext
+dotnet ef database update --project src/backend/Modules/Booking --startup-project src/backend/DentalClinic.Api --context BookingDbContext
 ```
 
-Other useful commands (same in both shells):
+To roll a module back completely (development only), pass `0` as the target, for example
+`dotnet ef database update 0 --project src/backend/Modules/Booking --startup-project src/backend/DentalClinic.Api --context BookingDbContext`.
+
+Other useful commands (same in both shells; use `--project src/backend/Modules/Booking --context BookingDbContext`
+for Booking):
 
 ```
 dotnet ef migrations list --project src/backend/Modules/Clinic --startup-project src/backend/DentalClinic.Api --context ClinicDbContext
@@ -141,3 +154,5 @@ or `IdentityAccess`). The last command prints the migration SQL. Review it befor
 - OpenAPI document at `GET /openapi/v1.json`, **Development environment only**.
 - `TimeProvider` is registered as a singleton; use it instead of `DateTime.UtcNow` so time-dependent rules are
   testable.
+- Business-policy settings that are not approved yet (for example `Booking:Availability`) have no code
+  defaults. Features that need them fail closed with 503 and a stable `code` until they are configured.
