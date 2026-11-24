@@ -1,28 +1,62 @@
+using System.Threading.RateLimiting;
+using DentalClinic.BuildingBlocks.Persistence;
+using DentalClinic.Modules.Patients.Contracts;
+using DentalClinic.Modules.Patients.Otp;
+using DentalClinic.Modules.Patients.Persistence;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace DentalClinic.Modules.Patients;
 
 /// <summary>
 /// Composition entry point for the Patients module (patient contact and verified identity).
-/// Placeholder only: no features, tables or business rules are implemented yet.
+/// MVP-004: OTP phone verification and verification proofs. Other modules use
+/// <c>DentalClinic.Modules.Patients.Contracts</c> only. Requires the Notifications module (OTP transport) and the
+/// host's rate limiter middleware.
 /// </summary>
 public static class PatientsModule
 {
+    public const string OtpRateLimitPolicy = "otp";
+
     public static IServiceCollection AddPatientsModule(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
-        // Register this module's feature-slice handlers and (later) its DbContext here, e.g.
-        // services.AddModuleDbContext<PatientsDbContext>(schema: "patients");
+        services.AddModuleDbContext<PatientsDbContext>(PatientsDbContext.Schema);
+        services.AddOptions<OtpOptions>().Bind(configuration.GetSection(OtpOptions.SectionName));
+        services.AddOptions<OtpSecretOptions>().Bind(configuration.GetSection(OtpSecretOptions.SectionName));
+        services.AddSingleton<OtpPolicyProvider>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<OtpService>();
+        services.AddScoped<IPatientVerification, PatientVerification>();
+        services.AddScoped<IPatientContactReader, PatientContactReader>();
+
+        // Per-client fixed window (all OTP endpoints together). Unconfigured policy = endpoints answer 503 anyway.
+        services.AddRateLimiter(limiter => limiter.AddPolicy(OtpRateLimitPolicy, http =>
+        {
+            var policy = http.RequestServices.GetRequiredService<OtpPolicyProvider>().Current;
+            var client = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            return policy is null
+                ? RateLimitPartition.GetNoLimiter("unconfigured")
+                : RateLimitPartition.GetFixedWindowLimiter($"otp:{client}", _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = policy.RequestsPerMinutePerClient,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                });
+        }));
+
         return services;
     }
 
     public static IEndpointRouteBuilder MapPatientsEndpoints(this IEndpointRouteBuilder api)
     {
-        // Each feature slice maps its own endpoint(s) here. `api` is the host's "/api" route group;
-        // routes follow the API contract in docs/BOOKING_WORKFLOW.md (e.g. /api/services), not a module prefix.
+        OtpEndpoints.Map(api); // POST /api/otp/send, POST /api/otp/verify
         return api;
     }
 }

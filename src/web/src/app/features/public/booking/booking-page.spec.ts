@@ -36,6 +36,8 @@ describe('booking page', () => {
     await settle();
     http().expectOne('/api/services').flush({ items: services });
     http().expectOne('/api/doctors').flush({ items: doctors });
+    // Online booking disabled on the server: the summary must not ask for patient data.
+    for (const request of http().match('/api/booking/capabilities')) request.flush({ onlineBooking: false });
     await settle();
   }
 
@@ -118,7 +120,7 @@ describe('booking page', () => {
     expect(availabilityRequest().request.params.get('doctorId')).toBe('d-b');
   });
 
-  it('shows slots grouped by time of day; choosing one fills the summary but confirmation stays disabled', async () => {
+  it('shows slots grouped by time of day; with online booking disabled on the server, confirmation stays disabled', async () => {
     await open();
     await choose('service', 's-1');
     availabilityRequest().flush(response(TODAY, ['09:00', '10:30', '17:00']));
@@ -138,7 +140,7 @@ describe('booking page', () => {
     expect(summary.textContent).toContain('Checkup');
     expect(summary.textContent).toContain('Doctor A');
     expect(summary.querySelector('.dc-ltr')?.textContent?.trim()).toBe('17:00');
-    expect(summary.textContent).toContain('تأكيد الحجز غير متاح بعد');
+    expect(summary.textContent).toContain('تأكيد الحجز الإلكتروني غير متاح حاليًا');
     expect(summary.textContent).toContain('لم يُحجز أي موعد');
     const confirm = summary.querySelector<HTMLButtonElement>('button')!;
     expect(confirm.disabled).toBe(true);
@@ -247,6 +249,7 @@ describe('booking page', () => {
     await settle();
     http().expectOne('/api/services').error(new ProgressEvent('error'));
     http().expectOne('/api/doctors').flush({ items: [] });
+    for (const request of http().match('/api/booking/capabilities')) request.flush({ onlineBooking: false });
     await settle();
 
     expect(text()).toContain('تعذّر تحميل الخدمات');

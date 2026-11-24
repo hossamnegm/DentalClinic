@@ -5,7 +5,9 @@ using DentalClinic.Modules.Clinic;
 using DentalClinic.Modules.Clinic.Contracts;
 using DentalClinic.Modules.IdentityAccess;
 using DentalClinic.Modules.Notifications;
+using DentalClinic.Modules.Notifications.Contracts;
 using DentalClinic.Modules.Patients;
+using DentalClinic.Modules.Patients.Contracts;
 
 namespace DentalClinic.Api.Tests;
 
@@ -37,6 +39,8 @@ public sealed class ModuleBoundaryTests
     private static readonly Assembly[] ContractAssemblies =
     [
         typeof(IClinicScheduleReader).Assembly,
+        typeof(IPatientVerification).Assembly,
+        typeof(IOtpSender).Assembly,
     ];
 
     public static TheoryData<string> ModuleNames() => new(ModuleAssemblies.Select(a => a.GetName().Name!));
@@ -66,7 +70,7 @@ public sealed class ModuleBoundaryTests
     }
 
     [Fact]
-    public void Contracts_reference_nothing_of_ours_and_contain_only_interfaces_records_and_enums()
+    public void Contracts_reference_nothing_of_ours_and_contain_only_interfaces_records_enums_exceptions_and_stateless_helpers()
     {
         foreach (var contracts in ContractAssemblies)
         {
@@ -78,9 +82,24 @@ public sealed class ModuleBoundaryTests
             foreach (var type in contracts.GetExportedTypes())
             {
                 var isRecord = type.GetMethod("<Clone>$") is not null || (type.IsValueType && type.GetMethod("PrintMembers", BindingFlags.Instance | BindingFlags.NonPublic) is not null);
-                Assert.True(type.IsInterface || type.IsEnum || isRecord, $"{type.FullName} must be an interface, record or enum.");
+                var isException = typeof(Exception).IsAssignableFrom(type);
+                var isStaticHelper = type is { IsAbstract: true, IsSealed: true } // static class: pure constants/functions only
+                                     && type.GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public).All(f => f.IsLiteral || f.IsInitOnly);
+                Assert.True(type.IsInterface || type.IsEnum || isRecord || isException || isStaticHelper,
+                    $"{type.FullName} must be an interface, record, enum, exception or stateless static class.");
             }
         }
+    }
+
+    [Fact]
+    public void Booking_reaches_Patients_and_Notifications_only_through_their_contracts()
+    {
+        var references = typeof(BookingModule).Assembly.GetReferencedAssemblies().Select(a => a.Name!).ToList();
+
+        Assert.Contains("DentalClinic.Modules.Patients.Contracts", references);
+        Assert.Contains("DentalClinic.Modules.Notifications.Contracts", references);
+        Assert.DoesNotContain("DentalClinic.Modules.Patients", references);
+        Assert.DoesNotContain("DentalClinic.Modules.Notifications", references);
     }
 
     [Fact]

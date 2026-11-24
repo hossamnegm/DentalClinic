@@ -25,11 +25,11 @@ describe('app routes', () => {
   });
 
   afterEach(() => {
-    // Pages may only READ the public catalog/availability APIs: no writes, no booking, no admin data.
+    // Rendering a page only READS public APIs: no writes, no booking request, no admin data.
     const requests = TestBed.inject(HttpTestingController).match(() => true);
     for (const request of requests) {
       expect(request.request.method).toBe('GET');
-      expect(request.request.url).toMatch(/^\/api\/(services|doctors|availability)$/);
+      expect(request.request.url).toMatch(/^\/api\/(services|doctors|availability|booking\/capabilities)$/);
     }
     expect(requests.every((r) => !r.request.url.includes('/admin'))).toBe(true);
   });

@@ -2,15 +2,18 @@
 
 **Owns:** availability and appointment lifecycle, idempotency and calendar allocation (see [docs/ARCHITECTURE.md](../../../../docs/ARCHITECTURE.md#module-boundaries)).
 
-**Status (MVP-003):**
-- calendar occupancy persistence (`booking.calendar_entries`) with a database-level non-overlap invariant
-- the read-only `GET /api/availability` endpoint
+**Status (MVP-004):**
+- calendar occupancy with a database-level non-overlap invariant (MVP-003);
+- read-only availability (MVP-003);
+- the transactional booking command `POST /api/appointments`, with idempotency records;
+- the transactional outbox and its dispatcher;
+- `GET /api/booking/capabilities`.
 
-Not here yet: appointment creation, OTP, idempotency, the outbox, cancellation, and any write endpoint.
+Not here yet: cancellation, rescheduling, check-in, booking lookup and admin APIs.
 
 ## Rules
-- References `DentalClinic.BuildingBlocks` and `DentalClinic.Modules.Clinic.Contracts` only. Never the Clinic
-  implementation, `ClinicDbContext`, Clinic tables or the API host (`ModuleBoundaryTests`).
+- References `DentalClinic.BuildingBlocks` and the `Clinic`, `Patients` and `Notifications` `*.Contracts` projects
+  only. It never uses another module's implementation, DbContext or tables, or the API host (`ModuleBoundaryTests`).
 - Reads Clinic data only through `IClinicScheduleReader`, which the Clinic module implements and registers.
   The host must call `AddClinicModule` as well as `AddBookingModule`.
 - Owns the PostgreSQL schema `booking` and `BookingDbContext`; no other module touches its tables.
@@ -131,3 +134,108 @@ the official .NET images include `tzdata`.
   handle both: retry the transaction once, then 409.
 - **Admin:** block and calendar management APIs, which need DEC-007 admin authentication first.
 - **Slot holds:** none exist. A shown slot can be taken before confirmation.
+
+## Booking command (MVP-004): `POST /api/appointments`
+**Request:** header `Idempotency-Key` (16–100 characters from `A-Z a-z 0-9 _ -`, e.g. a UUID) and body
+`{doctorId, serviceId, startAtUtc (ISO 8601 with Z), verificationToken}`. The token from `POST /api/otp/verify`
+travels in the body, never the URL. The request contains no patient data; the patient comes from the proof.
+
+**Responses:**
+- `201` on first commit, `200` with the identical body on an exact replay;
+- the receipt is `{reference, status:"confirmed", doctorId, serviceId, startAtUtc, endAtUtc (occupied),
+  startLocal, appointmentEndLocal, durationMinutes, timeZone}`, ids and times only.
+
+**Steps (`CreateAppointmentHandler`).** Steps 1–3 are a **preflight** that decides nothing about the slot.
+Steps 4–5 run **inside every commit attempt**:
+1. **Fail closed** unless the availability policy, patient verification (policy + OTP transport) and a
+   notification transport are all configured: 503 `booking.booking_unavailable`.
+   `GET /api/booking/capabilities` → `{onlineBooking}` lets the UI avoid asking for patient data when it is off.
+2. **Proof:** authenticate it (`AuthenticateProofForReplayAsync`). Unknown or malformed: 401
+   `booking.verification_required`.
+3. **Replay:** if a record exists for the key and is within its retention, it is replayed only when **both** the
+   request fingerprint (SHA-256 of doctor|service|start) **and** the proof id match. Anything else is 409
+   `booking.idempotency_key_conflict`; knowing a key is not enough to read a receipt.
+   **An expired proof may only replay. It never creates anything:** with no replay, an expired proof gets 401.
+4. **Revalidation inside the commit attempt,** after the idempotency-key lock and the **shared doctor schedule
+   lock** (`ClinicScheduleLock`; see the Clinic README). It uses a **fresh** clock, policy, proof (expiry),
+   eligibility, schedule and closures, and the same calculator as availability. A deadlock retry therefore never
+   reuses stale data:
+   - date checks: `booking.date_in_past`, `booking.date_beyond_booking_window` (422);
+   - catalog checks: doctor or service not found (404), `booking.service_not_offered_by_doctor` (422);
+   - **not a schedule slot** (hours, closures, grid, duration + buffer fit, lead time, DST): 422 `booking.slot_not_bookable`;
+   - an overlapping active entry exists: 409 `booking.slot_unavailable`, decided by the exclusion constraint on insert.
+5. **One PostgreSQL transaction** (new scope, DbContext and transaction per attempt):
+   1. `pg_advisory_xact_lock(hashtextextended('idempotency:' || key))`, which serializes same-key requests;
+   2. `pg_advisory_xact_lock_shared(hashtextextended(ClinicScheduleLock.KeyFor(doctor)))`: schedule writers wait
+      for this booking, and this booking waits for an uncommitted schedule writer;
+   3. fresh proof, then re-check the idempotency record (a concurrent twin may have committed): replay or 409; then
+      the step-4 validation;
+   3. INSERT `calendar_entries`, where **`ex_calendar_entries_doctor_no_overlap` is the final arbiter** (23P01);
+   4. INSERT `appointments` (status `confirmed`; duration and buffer copied; unique reference; **unique
+      `verification_proof_id`**, so a proof books once);
+   5. INSERT `idempotency_records` (the exact receipt JSON);
+   6. INSERT `outbox_messages` (event `booking.appointment_confirmed.v1`, **unique** `appointment_confirmed:{id}`).
+
+   COMMIT. All four rows exist together, or none do: a test injects an outbox failure with a trigger.
+
+**PostgreSQL error classification** (`ExecuteWithRetryAsync`; SQLSTATE **and** constraint name, never a broad mapping):
+
+| Error | Result |
+| --- | --- |
+| 23P01 `ex_calendar_entries_doctor_no_overlap` | 409 `booking.slot_unavailable` (no retry) |
+| 23505 `ix_appointments_verification_proof_id` | 409 `booking.verification_already_used` |
+| 23505 `ix_idempotency_records_key` | answered as a replay check (defensive; the advisory lock prevents it) |
+| 23505 `ix_appointments_reference` | new attempt with a new random reference |
+| 40P01 deadlock | **retry the whole transaction** (up to 3 attempts, backoff 25/50 ms + jitter). After the last attempt: 409 only if an overlapping active entry really exists, otherwise 503 `booking.temporarily_unavailable` (retrying with the same key is safe). |
+| anything else | propagates as a 500 problem without details |
+
+**Booking references:** `DC-XXXXX-XXXXX` in Crockford base32, 10 characters from `RandomNumberGenerator`
+(50 bits), with a unique index. They are not sequential and reveal no PII. There is no lookup endpoint, so a
+guessed reference reveals nothing.
+
+**Idempotency retention:** `Booking:Appointments:IdempotencyRetentionHours` (default 24, range 1–168); the
+outbox worker purges expired records. Within the retention window, the **exact** same request from the **same
+proof bearer** is replayed even after the proof expired. This is the recovery path after an uncertain network
+outcome. An expired proof never authorizes a new appointment, and after the retention window a retry gets 401
+(all tested).
+
+## Transactional outbox
+`booking.outbox_messages` rows are written in the booking transaction. `OutboxDispatcher`, run by the
+`OutboxWorker` background service, does the following:
+- **Claims** a batch with `UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED) RETURNING`: status becomes
+  `processing`, with a lease (`locked_until_utc`, `locked_by`) and `attempts + 1`.
+  - Concurrent instances never claim the same row.
+  - A crashed worker's expired lease is reclaimed.
+- **Delivers** through `IAppointmentNotificationSender` (Notifications).
+- **Records the result,** fenced by `locked_by`:
+  - success → `sent`;
+  - failure → `pending` with exponential backoff (base·2^(n-1), capped, plus 10% jitter);
+  - after `MaxAttempts` → `failed` (dead letter, visible to operators, never retried automatically).
+
+  Only the exception **type** is stored, because messages may contain PII.
+- **Does nothing while unconfigured:** with no transport, nothing is claimed and messages stay `pending`.
+- **Is at-least-once:** a crash after sending but before marking can send again; `MessageId` is the provider
+  idempotency key.
+- **Never touches appointments:** a notification failure cannot undo a committed booking (tested).
+
+`Booking:Outbox` settings (technical, with defaults):
+
+| Setting | Default |
+| --- | --- |
+| `WorkerEnabled` | `true` |
+| `PollIntervalSeconds` | 5 |
+| `BatchSize` | 20 |
+| `MaxAttempts` | 8 |
+| `BaseBackoffSeconds` | 30 |
+| `MaxBackoffSeconds` | 3600 |
+| `LeaseSeconds` | 60 |
+
+## Data added by `AddAppointmentsIdempotencyOutbox`
+| Table | Constraints |
+| --- | --- |
+| `appointments` | PK; FK `calendar_entry_id` → `calendar_entries` (RESTRICT, unique); unique `reference` (format CHECK); unique `verification_proof_id`; CHECK status `confirmed`, `end > start`, duration > 0, buffer ≥ 0; indexes `(doctor_id, start_at_utc)`, `(patient_id, created_at_utc)` |
+| `idempotency_records` | unique `key` (format CHECK), unique `appointment_id` (FK, RESTRICT), 32-byte fingerprint CHECK, `expires_at_utc > created_at_utc`, index on `expires_at_utc` |
+| `outbox_messages` | unique `deduplication_key`; CHECK status ∈ `pending, processing, sent, failed`; CHECK `attempts ≥ 0`; index `(status, next_attempt_at_utc)` |
+
+`doctor_id`, `service_id` and `patient_id` have no cross-schema foreign keys, because modules own their
+schemas. Rolling back to `InitialBookingSchema` drops only these three tables and keeps calendar entries (tested).

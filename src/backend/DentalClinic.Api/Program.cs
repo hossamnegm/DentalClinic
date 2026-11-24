@@ -5,6 +5,7 @@ using DentalClinic.Modules.Clinic;
 using DentalClinic.Modules.IdentityAccess;
 using DentalClinic.Modules.Notifications;
 using DentalClinic.Modules.Patients;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,6 +15,27 @@ builder.Services.AddOpenApi();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHealthChecks().AddLivenessCheck();
 
+// Rate limiting (built into ASP.NET Core). Modules add named policies; rejections are RFC 9457 problems.
+// Partitions use the connection's remote IP: behind a reverse proxy, configure forwarded headers first.
+builder.Services.AddRateLimiter(limiter =>
+{
+    limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    limiter.OnRejected = async (context, cancellationToken) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        await TypedResults.Problem(
+                statusCode: StatusCodes.Status429TooManyRequests,
+                title: "Too many requests.",
+                detail: "Too many requests from this client. Please wait and try again.",
+                extensions: new Dictionary<string, object?> { ["code"] = "rate_limit.exceeded" })
+            .ExecuteAsync(context.HttpContext);
+    };
+});
+
 // Persistence: one shared PostgreSQL data source; each module registers its own DbContext.
 builder.Services.AddDentalClinicPostgres(builder.Configuration);
 
@@ -22,7 +44,7 @@ builder.Services
     .AddClinicModule(builder.Configuration)
     .AddBookingModule(builder.Configuration)
     .AddPatientsModule(builder.Configuration)
-    .AddNotificationsModule(builder.Configuration)
+    .AddNotificationsModule(builder.Configuration, builder.Environment)
     .AddIdentityAccessModule(builder.Configuration);
 
 var app = builder.Build();
@@ -31,6 +53,7 @@ var app = builder.Build();
 // responses. Exception details are never written to the response body.
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseRateLimiter();
 
 if (app.Environment.IsDevelopment())
 {
@@ -38,6 +61,9 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapHealthEndpoints();
+
+// LOCAL DEVELOPMENT ONLY test OTP inbox (Development + explicit opt-in + loopback); never mapped otherwise.
+app.MapNotificationsDevelopmentEndpoints(app.Configuration, app.Environment);
 
 var api = app.MapGroup("/api");
 api.MapClinicEndpoints()

@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Notifications module. May reference DentalClinic.BuildingBlocks only; never another module or the API host. -->
+  <!--
+    Notifications module. May reference DentalClinic.BuildingBlocks and other modules' *.Contracts projects only;
+    never another module's implementation or the API host (enforced by ModuleBoundaryTests).
+  -->
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
@@ -8,6 +11,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\DentalClinic.BuildingBlocks\DentalClinic.BuildingBlocks.csproj" />
+    <ProjectReference Include="..\Notifications.Contracts\DentalClinic.Modules.Notifications.Contracts.csproj" />
+    <ProjectReference Include="..\Patients.Contracts\DentalClinic.Modules.Patients.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DentalClinic.Api.Tests" />
   </ItemGroup>
 
 </Project>
