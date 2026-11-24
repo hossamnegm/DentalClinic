@@ -125,7 +125,9 @@ the official .NET images include `tzdata`.
 - **Policy values:** the real grid increment, lead time, booking horizon and clinic time zone are owner
   decisions (PRD "unresolved product decisions").
 - **Schedule exceptions:** `open` or override semantics, and precedence beyond `closed` closures.
-- **Booking command:** OTP, the transactional `POST /api/appointments`, idempotency, the outbox and mapping
-  23P01 to 409.
+- **Booking command:** OTP, the transactional `POST /api/appointments`, idempotency, the outbox, and mapping
+  conflicts to 409. When several writers race for the same interval, PostgreSQL rejects losers with `23P01`
+  **or** aborts one with a deadlock (`40P01`), which was observed in the 12-way race test. The command must
+  handle both: retry the transaction once, then 409.
 - **Admin:** block and calendar management APIs, which need DEC-007 admin authentication first.
 - **Slot holds:** none exist. A shown slot can be taken before confirmation.

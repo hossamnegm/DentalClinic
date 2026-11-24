@@ -152,9 +152,9 @@ public sealed class WorkingHoursOverlapTests(PostgresDatabaseFixture database) :
                 await db.SaveChangesAsync(Ct);
                 return (string?)null;
             }
-            catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg)
+            catch (Exception ex) when (FindPostgresException(ex) is { } pg)
             {
-                return $"{pg.SqlState}:{pg.ConstraintName}";
+                return RaceLoserOutcome(pg);
             }
         })).ToList();
 
@@ -163,7 +163,8 @@ public sealed class WorkingHoursOverlapTests(PostgresDatabaseFixture database) :
         var outcomes = await Task.WhenAll(tasks);
 
         Assert.Equal(1, outcomes.Count(o => o is null));
-        Assert.All(outcomes.Where(o => o is not null), o => Assert.Equal($"{PostgresErrorCodes.ExclusionViolation}:{NoOverlap}", o));
+        // Every loser is refused (23P01) or deadlock-aborted (40P01); none of them committed.
+        Assert.All(outcomes.Where(o => o is not null), o => Assert.Contains(o, new[] { $"{PostgresErrorCodes.ExclusionViolation}:{NoOverlap}", PostgresErrorCodes.DeadlockDetected }));
         Assert.Equal(1, await CountAsync("doctor_working_hours"));
     }
 

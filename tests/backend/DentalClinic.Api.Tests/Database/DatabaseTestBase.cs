@@ -145,11 +145,33 @@ public abstract class DatabaseTestBase(PostgresDatabaseFixture database)
         return values;
     }
 
+    /// <summary>The PostgreSQL error anywhere in an exception chain (EF and its execution strategy wrap it).</summary>
+    protected static PostgresException? FindPostgresException(Exception? exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException postgres)
+            {
+                return postgres;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Outcome label of one racing insert that lost. A loser is refused by the exclusion constraint (23P01) or,
+    /// when several waiters on the same GiST index entries collide, aborted by PostgreSQL's deadlock detector
+    /// (40P01). Either way it did not commit, so the invariant holds; callers that write must handle both.
+    /// </summary>
+    protected static string RaceLoserOutcome(PostgresException postgres) =>
+        postgres.SqlState == PostgresErrorCodes.DeadlockDetected ? postgres.SqlState : $"{postgres.SqlState}:{postgres.ConstraintName}";
+
     /// <summary>Asserts that <paramref name="act"/> fails with the given PostgreSQL SQLSTATE and constraint name.</summary>
     protected static async Task<PostgresException> AssertRejectedAsync(string sqlState, string constraintName, Func<Task> act)
     {
         var exception = await Record.ExceptionAsync(act);
-        var postgres = exception as PostgresException ?? exception?.InnerException as PostgresException;
+        var postgres = FindPostgresException(exception);
         Assert.True(postgres is not null, $"Expected PostgreSQL error {sqlState} ({constraintName}) but got: {exception?.GetType().Name ?? "no exception"}");
         Assert.Equal(sqlState, postgres.SqlState);
         Assert.Equal(constraintName, postgres.ConstraintName);
