@@ -2,12 +2,12 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, sig
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { BRAND } from '../../core/brand/brand.config';
+import { AdminAuth } from '../../features/admin/auth/admin-auth';
 import { BrandLogo } from '../../shared/ui/brand-logo/brand-logo';
 import { Icon, IconName } from '../../shared/ui/icon/icon';
 
-/** Admin areas planned in docs/PRD.md. Shown as disabled until admin authentication exists (DEC-007). */
+/** Admin areas planned in docs/PRD.md that do not exist yet. Shown as disabled, never as links. */
 export const UPCOMING_ADMIN_SECTIONS: readonly { readonly icon: IconName; readonly label: string }[] = [
-  { icon: 'calendar', label: 'المواعيد' },
   { icon: 'clipboard', label: 'الأطباء والخدمات' },
   { icon: 'clock', label: 'ساعات العمل' },
   { icon: 'bell', label: 'الإشعارات' },
@@ -15,8 +15,9 @@ export const UPCOMING_ADMIN_SECTIONS: readonly { readonly icon: IconName; readon
 ];
 
 /**
- * Shell for the clinic administration portal. It is a data-free preview: there is no login, no route guard
- * and no admin API yet, so it must never load admin data (DEC-007).
+ * Shell for the signed-in clinic administration portal (behind adminAuthGuard; the server authorizes every admin
+ * API call regardless). Shows who is signed in and offers sign-out, which revokes the server session and clears
+ * private data from memory.
  */
 @Component({
   selector: 'dc-admin-layout',
@@ -30,6 +31,8 @@ export class AdminLayout {
   protected readonly brand = inject(BRAND);
   protected readonly upcomingSections = UPCOMING_ADMIN_SECTIONS;
   protected readonly menuOpen = signal(false);
+  protected readonly auth = inject(AdminAuth);
+  protected readonly signingOut = signal(false);
 
   private readonly main = viewChild.required<ElementRef<HTMLElement>>('main');
   private readonly menuToggle = viewChild.required<ElementRef<HTMLButtonElement>>('menuToggle');
@@ -49,6 +52,12 @@ export class AdminLayout {
     if (!this.menuOpen()) return;
     this.menuOpen.set(false);
     if (returnFocus) this.menuToggle().nativeElement.focus();
+  }
+
+  protected async signOut(): Promise<void> {
+    if (this.signingOut()) return;
+    this.signingOut.set(true);
+    await this.auth.logout();
   }
 
   /** Focuses <main> without changing the URL (see PublicLayout.skipToContent). */

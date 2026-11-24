@@ -3,6 +3,8 @@ using DentalClinic.Modules.Booking;
 using DentalClinic.Modules.Booking.Persistence;
 using DentalClinic.Modules.Clinic;
 using DentalClinic.Modules.Clinic.Persistence;
+using DentalClinic.Modules.IdentityAccess;
+using DentalClinic.Modules.IdentityAccess.Persistence;
 using DentalClinic.Modules.Notifications;
 using DentalClinic.Modules.Patients;
 using DentalClinic.Modules.Patients.Persistence;
@@ -22,7 +24,7 @@ public sealed class PostgresDatabaseCollection : ICollectionFixture<PostgresData
 }
 
 /// <summary>
-/// Real-PostgreSQL test databases for the Clinic, Booking and Patients modules.
+/// Real-PostgreSQL test databases for the Clinic, Booking, Patients and IdentityAccess modules.
 /// </summary>
 /// <remarks>
 /// <para>Requires <c>DENTALCLINIC_TEST_POSTGRES</c>: a connection string whose user may <c>CREATE DATABASE</c>
@@ -58,6 +60,7 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         await scope.ServiceProvider.GetRequiredService<ClinicDbContext>().Database.MigrateAsync();
         await scope.ServiceProvider.GetRequiredService<BookingDbContext>().Database.MigrateAsync();
         await scope.ServiceProvider.GetRequiredService<PatientsDbContext>().Database.MigrateAsync();
+        await scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>().Database.MigrateAsync();
     }
 
     public async ValueTask DisposeAsync()
@@ -94,7 +97,8 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         await using var command = new NpgsqlCommand(
             "TRUNCATE booking.outbox_messages, booking.idempotency_records, booking.appointments, booking.calendar_entries, " +
             "patients.verification_proofs, patients.otp_challenges, patients.patients, " +
-            "clinic.doctor_schedule_exceptions, clinic.doctor_working_hours, clinic.doctor_services, clinic.services, clinic.doctors",
+            "clinic.doctor_schedule_exceptions, clinic.doctor_working_hours, clinic.doctor_services, clinic.services, clinic.doctors, " +
+            "identity_access.security_audit_events, identity_access.staff_sessions, identity_access.staff_accounts",
             connection);
         await command.ExecuteNonQueryAsync();
     }
@@ -125,6 +129,7 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         collection.AddBookingModule(configuration);
         collection.AddPatientsModule(configuration);
         collection.AddNotificationsModule(configuration, hostEnvironment);
+        collection.AddIdentityAccessModule(configuration);
         configure?.Invoke(collection);
         return collection.BuildServiceProvider(validateScopes: true);
     }

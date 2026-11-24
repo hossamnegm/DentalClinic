@@ -51,12 +51,20 @@ public sealed record VerifiedProof(Guid ProofId, Guid PatientId, DateTime Expire
 }
 
 /// <summary>
-/// Contact details for delivering a notification to a patient. Only the Notifications module uses this, at
-/// dispatch time, so outbox payloads never need to carry PII.
+/// Patient contact details. Used by Notifications at dispatch time (so outbox payloads carry no PII) and by Booking's
+/// admin appointment list behind admin authorization. Never exposed to anonymous callers.
 /// </summary>
 public interface IPatientContactReader
 {
     Task<PatientContact?> GetContactAsync(Guid patientId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Batched lookup for authorized staff views (Booking's admin appointment list): one call per page, never per row.
+    /// At most <see cref="MaxIdsPerCall"/> ids; unknown ids are absent. Callers must only use it behind admin authorization.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, PatientContact>> GetContactsAsync(IReadOnlyCollection<Guid> patientIds, CancellationToken cancellationToken);
+
+    const int MaxIdsPerCall = 500;
 }
 
 public sealed record PatientContact(Guid PatientId, string FullName, string PhoneE164)

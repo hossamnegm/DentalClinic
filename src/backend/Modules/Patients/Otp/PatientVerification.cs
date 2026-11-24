@@ -57,4 +57,19 @@ internal sealed class PatientContactReader(IServiceProvider services) : IPatient
             .Where(p => p.Id == patientId)
             .Select(p => new PatientContact(p.Id, p.FullName, p.PhoneE164))
             .SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyDictionary<Guid, PatientContact>> GetContactsAsync(IReadOnlyCollection<Guid> patientIds, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(patientIds.Count, IPatientContactReader.MaxIdsPerCall);
+        if (patientIds.Count == 0)
+        {
+            return new Dictionary<Guid, PatientContact>();
+        }
+
+        var ids = patientIds.Distinct().ToArray();
+        return await services.GetRequiredService<PatientsDbContext>().Patients.AsNoTracking()
+            .Where(p => ids.Contains(p.Id))
+            .Select(p => new PatientContact(p.Id, p.FullName, p.PhoneE164))
+            .ToDictionaryAsync(c => c.PatientId, cancellationToken);
+    }
 }

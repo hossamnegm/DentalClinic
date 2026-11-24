@@ -76,7 +76,7 @@ internal sealed partial class AvailabilityPolicyProvider(IOptionsMonitor<Availab
             : new AvailabilityPolicyResult(null, errors);
     }
 
-    private static TimeZoneInfo? ResolveTimeZone(string? id, List<string> errors)
+    internal static TimeZoneInfo? ResolveTimeZone(string? id, List<string> errors)
     {
         const string key = AvailabilityOptions.SectionName + ":" + nameof(AvailabilityOptions.TimeZoneId);
         if (string.IsNullOrWhiteSpace(id))
@@ -121,4 +121,13 @@ internal sealed partial class AvailabilityPolicyProvider(IOptionsMonitor<Availab
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Availability is not configured; returning 503. {Errors}")]
     private static partial void LogNotConfigured(ILogger logger, string errors);
+}
+
+/// <summary>
+/// The configured clinic time zone alone (<c>Booking:Availability:TimeZoneId</c>, IANA), for staff views that need
+/// clinic-local dates even when the public booking policy is not complete. Null when missing or invalid.
+/// </summary>
+internal sealed class ClinicTimeZoneProvider(IOptionsMonitor<AvailabilityOptions> options)
+{
+    public TimeZoneInfo? Current => AvailabilityPolicyProvider.ResolveTimeZone(options.CurrentValue.TimeZoneId, []);
 }

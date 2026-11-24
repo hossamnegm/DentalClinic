@@ -25,6 +25,7 @@ public static class ClinicModule
 
         // Clinic-owned read contract for other modules (DentalClinic.Modules.Clinic.Contracts).
         services.AddScoped<IClinicScheduleReader, ClinicScheduleReader>();
+        services.AddScoped<IClinicDirectory, ClinicDirectory>();
         return services;
     }
 

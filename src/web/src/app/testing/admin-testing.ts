@@ -1,0 +1,72 @@
+import { HttpTestingController, TestRequest } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { AdminAppointment, AdminAppointmentPage } from '../features/admin/appointments/admin-appointments-api';
+import { AdminSession } from '../features/admin/auth/admin-auth';
+
+/** Fictional test data only. */
+export const TEST_SESSION: AdminSession = {
+  username: 'owner.test',
+  displayName: 'Test Owner',
+  roles: ['clinic_admin'],
+  sessionExpiresAtUtc: '2030-01-05T18:00:00Z',
+};
+
+export async function settle(): Promise<void> {
+  TestBed.tick();
+  await new Promise((resolve) => setTimeout(resolve));
+  TestBed.tick();
+}
+
+/** Waits (lazy routes, guards) until a matching request is pending, then returns it. */
+export async function nextRequest(match: (r: TestRequest) => boolean, description: string): Promise<TestRequest> {
+  const http = TestBed.inject(HttpTestingController);
+  for (let i = 0; i < 50; i++) {
+    const found = http.match(() => true).filter(match);
+    for (const extra of found.slice(1)) extra.flush({});
+    if (found[0]) return found[0];
+    await settle();
+  }
+  throw new Error(`No pending request: ${description}`);
+}
+
+export const unauthorized = { status: 401, statusText: 'Unauthorized' };
+
+export function respondMe(request: TestRequest, session: AdminSession | null): void {
+  if (session) request.flush(session);
+  else request.flush({ code: 'auth.unauthenticated' }, unauthorized);
+}
+
+/** Navigates and answers the guard's GET /api/admin/auth/me (signed in or not). */
+export async function navigateAs(harness: RouterTestingHarness, url: string, session: AdminSession | null): Promise<void> {
+  const navigation = harness.navigateByUrl(url);
+  const me = await nextRequest((r) => r.request.url === '/api/admin/auth/me', 'GET /api/admin/auth/me');
+  respondMe(me, session);
+  await navigation;
+  await settle();
+}
+
+export function appointment(overrides: Partial<AdminAppointment> & { startLocal: string }): AdminAppointment {
+  const start = overrides.startLocal;
+  const hour = Number(start.slice(11, 13));
+  const endLocal = `${start.slice(0, 11)}${String(hour).padStart(2, '0')}:30:00+02:00`;
+  return {
+    id: overrides.id ?? `id-${start}`,
+    reference: overrides.reference ?? 'DC-AAAAA-BBBBB',
+    status: 'confirmed',
+    startAtUtc: overrides.startAtUtc ?? `${start.slice(0, 11)}${String(hour - 2).padStart(2, '0')}:00:00Z`,
+    appointmentEndLocal: overrides.appointmentEndLocal ?? endLocal,
+    durationMinutes: 30,
+    bufferMinutes: 15,
+    occupiedUntilUtc: `${start.slice(0, 11)}${String(hour - 2).padStart(2, '0')}:45:00Z`,
+    doctor: { id: 'd-1', name: 'Dr. Alpha' },
+    service: { id: 's-1', name: 'Checkup' },
+    patient: { id: 'p-1', fullName: 'Patient One', phoneE164: '+15550100001' },
+    createdAtUtc: '2030-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+export function page(items: AdminAppointment[], overrides: Partial<AdminAppointmentPage> = {}): AdminAppointmentPage {
+  return { from: '2030-01-05', to: '2030-01-11', timeZone: 'Africa/Cairo', items, nextCursor: null, ...overrides };
+}

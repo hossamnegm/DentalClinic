@@ -1,0 +1,294 @@
+using System.Globalization;
+using System.Text;
+using DentalClinic.Modules.Booking.Availability;
+using DentalClinic.Modules.Booking.Domain;
+using DentalClinic.Modules.Booking.Persistence;
+using DentalClinic.Modules.Clinic.Contracts;
+using DentalClinic.Modules.Patients.Contracts;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+
+namespace DentalClinic.Modules.Booking.Features.AdminAppointments;
+
+public sealed record AdminNamedRef(Guid Id, string? Name);
+
+/// <summary>Patient contact for authorized staff only. Phone is E.164 (display LTR).</summary>
+public sealed record AdminPatientRef(Guid Id, string? FullName, string? PhoneE164);
+
+/// <param name="StartLocal">Clinic-local start with its UTC offset.</param>
+/// <param name="AppointmentEndLocal">Start + service duration: the patient-facing end (buffer excluded).</param>
+/// <param name="OccupiedUntilUtc">End of the occupied calendar interval: duration + buffer (staff/cleanup time is NOT treatment time).</param>
+public sealed record AdminAppointmentDto(
+    Guid Id,
+    string Reference,
+    string Status,
+    DateTime StartAtUtc,
+    DateTimeOffset StartLocal,
+    DateTimeOffset AppointmentEndLocal,
+    int DurationMinutes,
+    int BufferMinutes,
+    DateTime OccupiedUntilUtc,
+    AdminNamedRef Doctor,
+    AdminNamedRef Service,
+    AdminPatientRef Patient,
+    DateTime CreatedAtUtc);
+
+public sealed record AdminAppointmentPage(
+    DateOnly From,
+    DateOnly To,
+    string TimeZone,
+    IReadOnlyList<AdminAppointmentDto> Items,
+    string? NextCursor);
+
+/// <summary>
+/// Read-only staff views of appointments (MVP-005). Mapped on the host's <c>/api/admin</c> group, which requires the
+/// <c>clinic_admin</c> policy; responses are <c>no-store</c>. There is NO admin write route for appointments here:
+/// cancellation, rescheduling and status changes are out of scope.
+/// <list type="bullet">
+/// <item><c>GET /api/admin/appointments?from=&amp;to=&amp;doctorId=&amp;status=&amp;reference=&amp;limit=&amp;cursor=</c>:
+///   clinic-local inclusive date range (default today … today+6, at most 31 days), ordered by start then id, keyset
+///   pagination (<c>limit</c> 1–100, default 50).</item>
+/// <item><c>GET /api/admin/appointments/{reference}</c>: one appointment.</item>
+/// </list>
+/// Doctor/service labels and patient contacts are loaded through Clinic/Patients contracts in ONE batched call each
+/// per response (no per-row queries, no cross-schema joins).
+/// </summary>
+internal static class AdminAppointmentsEndpoint
+{
+    public const int MaxRangeDays = 31;
+    public const int DefaultLimit = 50;
+    public const int MaxLimit = 100;
+
+    public static void Map(IEndpointRouteBuilder admin)
+    {
+        admin.MapGet("/appointments", ListAsync).WithTags("Admin appointments");
+        admin.MapGet("/appointments/{reference}", GetAsync).WithTags("Admin appointments");
+    }
+
+    internal static async Task<Results<Ok<AdminAppointmentPage>, ProblemHttpResult>> ListAsync(
+        string? from, string? to, string? doctorId, string? status, string? reference, int? limit, string? cursor,
+        BookingDbContext db, ClinicTimeZoneProvider timeZones, IClinicDirectory clinic, IPatientContactReader patients,
+        TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (timeZones.Current is not { } timeZone)
+        {
+            return TimeZoneNotConfigured();
+        }
+
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), timeZone).DateTime);
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var fromDate = ParseDate(from, "from", today, errors);
+        var toDate = ParseDate(to, "to", fromDate.AddDays(6), errors);
+        if (errors.Count == 0 && (toDate < fromDate || toDate.DayNumber - fromDate.DayNumber >= MaxRangeDays))
+        {
+            errors["to"] = [$"'to' must be on or after 'from' and the range at most {MaxRangeDays} days."];
+        }
+
+        Guid? doctor = null;
+        if (doctorId is not null)
+        {
+            if (Guid.TryParseExact(doctorId, "D", out var parsed) && parsed != Guid.Empty)
+            {
+                doctor = parsed;
+            }
+            else
+            {
+                errors["doctorId"] = ["doctorId must be a UUID."];
+            }
+        }
+
+        if (status is not null && status != "confirmed")
+        {
+            errors["status"] = ["status must be 'confirmed' (the only status that exists so far)."];
+        }
+
+        if (reference is not null && !IsReference(reference))
+        {
+            errors["reference"] = ["reference must look like DC-XXXXX-XXXXX."];
+        }
+
+        var size = limit ?? DefaultLimit;
+        if (size is < 1 or > MaxLimit)
+        {
+            errors["limit"] = [$"limit must be 1-{MaxLimit}."];
+        }
+
+        (DateTime StartUtc, Guid Id)? after = null;
+        if (cursor is not null)
+        {
+            if (DecodeCursor(cursor) is { } decoded)
+            {
+                after = decoded;
+            }
+            else
+            {
+                errors["cursor"] = ["cursor is invalid."];
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            return InvalidQuery(errors);
+        }
+
+        var fromUtc = StartOfLocalDayUtc(fromDate, timeZone);
+        var toUtc = StartOfLocalDayUtc(toDate.AddDays(1), timeZone);
+        var query = db.Appointments.AsNoTracking().Where(a => a.StartAtUtc >= fromUtc && a.StartAtUtc < toUtc);
+        if (doctor is { } d)
+        {
+            query = query.Where(a => a.DoctorId == d);
+        }
+
+        if (reference is not null)
+        {
+            query = query.Where(a => a.Reference == reference);
+        }
+
+        if (status is not null)
+        {
+            query = query.Where(a => a.Status == AppointmentStatus.Confirmed);
+        }
+
+        if (after is { } c)
+        {
+            query = query.Where(a => a.StartAtUtc > c.StartUtc || (a.StartAtUtc == c.StartUtc && a.Id.CompareTo(c.Id) > 0));
+        }
+
+        var rows = await query.OrderBy(a => a.StartAtUtc).ThenBy(a => a.Id).Take(size + 1).ToListAsync(cancellationToken);
+        var page = rows.Take(size).ToList();
+        var next = rows.Count > size ? EncodeCursor(page[^1].StartAtUtc, page[^1].Id) : null;
+
+        var items = await ProjectAsync(page, timeZone, clinic, patients, cancellationToken);
+        return TypedResults.Ok(new AdminAppointmentPage(fromDate, toDate, timeZone.Id, items, next));
+    }
+
+    internal static async Task<Results<Ok<AdminAppointmentDto>, ProblemHttpResult>> GetAsync(
+        string reference, BookingDbContext db, ClinicTimeZoneProvider timeZones, IClinicDirectory clinic, IPatientContactReader patients,
+        CancellationToken cancellationToken)
+    {
+        if (timeZones.Current is not { } timeZone)
+        {
+            return TimeZoneNotConfigured();
+        }
+
+        var appointment = IsReference(reference)
+            ? await db.Appointments.AsNoTracking().SingleOrDefaultAsync(a => a.Reference == reference, cancellationToken)
+            : null;
+        if (appointment is null)
+        {
+            return Problem(StatusCodes.Status404NotFound, "admin.appointment_not_found", "Appointment not found.", "No appointment has this reference.");
+        }
+
+        return TypedResults.Ok((await ProjectAsync([appointment], timeZone, clinic, patients, cancellationToken))[0]);
+    }
+
+    /// <summary>One Clinic call and one Patients call for the whole page.</summary>
+    private static async Task<List<AdminAppointmentDto>> ProjectAsync(
+        List<Appointment> page, TimeZoneInfo timeZone, IClinicDirectory clinic, IPatientContactReader patients, CancellationToken cancellationToken)
+    {
+        if (page.Count == 0)
+        {
+            return [];
+        }
+
+        var labels = await clinic.GetLabelsAsync(
+            [.. page.Select(a => a.DoctorId).Distinct()], [.. page.Select(a => a.ServiceId).Distinct()], cancellationToken);
+        var contacts = await patients.GetContactsAsync([.. page.Select(a => a.PatientId).Distinct()], cancellationToken);
+
+        return [.. page.Select(a =>
+        {
+            contacts.TryGetValue(a.PatientId, out var contact);
+            return new AdminAppointmentDto(
+                a.Id,
+                a.Reference,
+                StatusName(a.Status),
+                a.StartAtUtc,
+                TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc, TimeSpan.Zero), timeZone),
+                TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc.AddMinutes(a.DurationMinutes), TimeSpan.Zero), timeZone),
+                a.DurationMinutes,
+                a.BufferMinutes,
+                a.EndAtUtc,
+                new AdminNamedRef(a.DoctorId, labels.DoctorNames.GetValueOrDefault(a.DoctorId)),
+                new AdminNamedRef(a.ServiceId, labels.ServiceNames.GetValueOrDefault(a.ServiceId)),
+                new AdminPatientRef(a.PatientId, contact?.FullName, contact?.PhoneE164),
+                a.CreatedAtUtc);
+        })];
+    }
+
+    /// <summary>
+    /// The first instant of a clinic-local date in UTC. If local midnight does not exist (spring-forward at 00:00) the
+    /// day starts at the first valid minute; if it occurs twice, the earlier occurrence is used.
+    /// </summary>
+    internal static DateTime StartOfLocalDayUtc(DateOnly date, TimeZoneInfo timeZone)
+    {
+        var local = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+        while (timeZone.IsInvalidTime(local))
+        {
+            local = local.AddMinutes(1);
+        }
+
+        var offset = timeZone.IsAmbiguousTime(local) ? timeZone.GetAmbiguousTimeOffsets(local).Max() : timeZone.GetUtcOffset(local);
+        return DateTime.SpecifyKind(local - offset, DateTimeKind.Utc);
+    }
+
+    private static DateOnly ParseDate(string? value, string name, DateOnly fallback, Dictionary<string, string[]> errors)
+    {
+        if (value is null)
+        {
+            return fallback;
+        }
+
+        if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+        {
+            return date;
+        }
+
+        errors[name] = [$"{name} must be a clinic-local date (yyyy-MM-dd)."];
+        return fallback;
+    }
+
+    private static bool IsReference(string value) => System.Text.RegularExpressions.Regex.IsMatch(value, BookingReference.DatabasePattern);
+
+    internal static string EncodeCursor(DateTime startUtc, Guid id) =>
+        Convert.ToBase64String(Encoding.ASCII.GetBytes($"{startUtc.Ticks}:{id:N}")).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    internal static (DateTime StartUtc, Guid Id)? DecodeCursor(string cursor)
+    {
+        try
+        {
+            var padded = cursor.Replace('-', '+').Replace('_', '/');
+            padded += new string('=', (4 - (padded.Length % 4)) % 4);
+            var parts = Encoding.ASCII.GetString(Convert.FromBase64String(padded)).Split(':');
+            return parts.Length == 2 && long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks)
+                   && ticks is > 0 && ticks <= DateTime.MaxValue.Ticks && Guid.TryParseExact(parts[1], "N", out var id)
+                ? (new DateTime(ticks, DateTimeKind.Utc), id)
+                : null;
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
+    internal static string StatusName(AppointmentStatus status) => status switch
+    {
+        AppointmentStatus.Confirmed => "confirmed",
+        _ => throw new InvalidOperationException($"Unmapped appointment status {status}."),
+    };
+
+    private static ProblemHttpResult InvalidQuery(Dictionary<string, string[]> errors) =>
+        TypedResults.Problem(detail: "One or more query parameters are invalid.", statusCode: StatusCodes.Status400BadRequest,
+            title: "Invalid appointment query.",
+            extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = "admin.invalid_appointment_query", ["errors"] = errors });
+
+    private static ProblemHttpResult TimeZoneNotConfigured() =>
+        Problem(StatusCodes.Status503ServiceUnavailable, "admin.clinic_timezone_not_configured", "Clinic time zone not configured.",
+            "Set Booking:Availability:TimeZoneId to the clinic's IANA time zone.");
+
+    private static ProblemHttpResult Problem(int status, string code, string title, string detail) =>
+        TypedResults.Problem(detail: detail, statusCode: status, title: title,
+            extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = code });
+}

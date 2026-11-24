@@ -6,14 +6,15 @@ using Microsoft.Extensions.DependencyInjection;
 namespace DentalClinic.Api.Tests;
 
 /// <summary>
-/// Pins the public API surface. Until admin authentication/authorization exists (DEC-007) there is no admin or
-/// catalog write endpoint and no public patient search or booking lookup. The only writes are the patient OTP
-/// endpoints and the verified, idempotent booking command (MVP-004). Any new endpoint has to be added here deliberately.
+/// Pins the API surface. There is no catalog write endpoint and no public patient search or booking lookup. The only
+/// public writes are the patient OTP endpoints and the verified, idempotent booking command (MVP-004). The admin API
+/// (MVP-005) is authentication plus READ-ONLY appointments: no admin mutation, no registration, no role assignment.
+/// Any new endpoint has to be added here deliberately.
 /// </summary>
 public sealed class ApiSurfaceTests
 {
     [Fact]
-    public void Api_exposes_only_the_catalog_availability_otp_and_booking_endpoints()
+    public void Api_exposes_only_the_catalog_availability_otp_booking_and_read_only_admin_endpoints()
     {
         using var factory = new ApiFactory("Production");
         _ = factory.Server; // build the host
@@ -27,10 +28,16 @@ public sealed class ApiSurfaceTests
 
         Assert.Equal(
             [
+                "GET /api/admin/appointments",
+                "GET /api/admin/appointments/{reference}",
+                "GET /api/admin/auth/csrf",
+                "GET /api/admin/auth/me",
                 "GET /api/availability",
                 "GET /api/booking/capabilities",
                 "GET /api/doctors",
                 "GET /api/services",
+                "POST /api/admin/auth/login",
+                "POST /api/admin/auth/logout",
                 "POST /api/appointments",
                 "POST /api/otp/send",
                 "POST /api/otp/verify",

@@ -23,6 +23,17 @@ public sealed class ApiFactory(
     public const string ThrowingPath = "/__test/throw";
     public const string SensitiveExceptionMessage = "sensitive-detail-must-not-leak";
 
+    /// <summary>
+    /// Clients talk HTTPS (as production does) so <c>Secure</c> / <c>__Host-</c> cookies are stored and sent back.
+    /// </summary>
+    public static readonly Uri BaseAddress = new("https://localhost");
+
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.BaseAddress = BaseAddress;
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
