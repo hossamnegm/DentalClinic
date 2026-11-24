@@ -22,7 +22,8 @@ export async function settle(): Promise<void> {
 export async function nextRequest(match: (r: TestRequest) => boolean, description: string): Promise<TestRequest> {
   const http = TestBed.inject(HttpTestingController);
   for (let i = 0; i < 50; i++) {
-    const found = http.match(() => true).filter(match);
+    // match() removes what it returns from the queue, so only take the requests this caller is waiting for.
+    const found = http.match((request) => match({ request } as TestRequest));
     for (const extra of found.slice(1)) extra.flush({});
     if (found[0]) return found[0];
     await settle();
@@ -63,6 +64,11 @@ export function appointment(overrides: Partial<AdminAppointment> & { startLocal:
     service: { id: 's-1', name: 'Checkup' },
     patient: { id: 'p-1', fullName: 'Patient One', phoneE164: '+15550100001' },
     createdAtUtc: '2030-01-01T00:00:00Z',
+    version: 1,
+    timeZone: 'Africa/Cairo',
+    calendarDate: start.slice(0, 10),
+    calendarStartLocal: start,
+    calendarEndLocal: overrides.appointmentEndLocal ?? endLocal,
     ...overrides,
   };
 }

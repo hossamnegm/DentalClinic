@@ -93,11 +93,18 @@ internal sealed partial class OutboxDispatcher(
     }
 
     /// <summary>Deletes idempotency records past their retention. Returns the number deleted.</summary>
-    public Task<int> PurgeExpiredIdempotencyRecordsAsync(CancellationToken cancellationToken)
+    public async Task<int> PurgeExpiredIdempotencyRecordsAsync(CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow().UtcDateTime;
-        return db.IdempotencyRecords.Where(r => r.ExpiresAtUtc <= now).ExecuteDeleteAsync(cancellationToken);
+        return await db.IdempotencyRecords.Where(r => r.ExpiresAtUtc <= now).ExecuteDeleteAsync(cancellationToken)
+               + await db.AdminOperations.Where(o => o.ExpiresAtUtc <= now).ExecuteDeleteAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// Types this dispatcher can deliver today. Staff-change events (MVP-006) are recorded but stay <c>pending</c>,
+    /// untouched (no attempts, never dead-lettered), until a Notifications contract and policy support them.
+    /// </summary>
+    internal static readonly string[] SupportedTypes = [OutboxMessage.AppointmentConfirmedType];
 
     private async Task<List<ClaimedMessage>> ClaimAsync(string workerId, OutboxOptions settings, CancellationToken cancellationToken)
     {
@@ -113,8 +120,9 @@ internal sealed partial class OutboxDispatcher(
                 SET status = 'processing', locked_until_utc = @lease, locked_by = @worker, attempts = m.attempts + 1
                 WHERE m.id IN (
                     SELECT id FROM booking.outbox_messages
-                    WHERE (status = 'pending' AND next_attempt_at_utc <= @now)
-                       OR (status = 'processing' AND locked_until_utc < @now)
+                    WHERE type = ANY(@types)
+                      AND ((status = 'pending' AND next_attempt_at_utc <= @now)
+                       OR (status = 'processing' AND locked_until_utc < @now))
                     ORDER BY next_attempt_at_utc, occurred_at_utc
                     LIMIT @batch
                     FOR UPDATE SKIP LOCKED)
@@ -124,6 +132,7 @@ internal sealed partial class OutboxDispatcher(
             command.Parameters.AddWithValue("worker", workerId);
             command.Parameters.AddWithValue("now", now);
             command.Parameters.AddWithValue("batch", settings.BatchSize);
+            command.Parameters.AddWithValue("types", SupportedTypes);
 
             var claimed = new List<ClaimedMessage>();
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);

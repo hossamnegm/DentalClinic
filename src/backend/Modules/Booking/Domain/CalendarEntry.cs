@@ -73,6 +73,22 @@ internal sealed class CalendarEntry
         UpdatedAtUtc = nowUtc;
     }
 
+    /// <summary>Moves the active interval (reschedule). The exclusion constraint re-checks overlaps on UPDATE.</summary>
+    public void Move(DateTime startAtUtc, DateTime endAtUtc, DateTime nowUtc)
+    {
+        RequireUtc(startAtUtc, nameof(startAtUtc));
+        RequireUtc(endAtUtc, nameof(endAtUtc));
+        RequireUtc(nowUtc, nameof(nowUtc));
+        if (!IsActive || endAtUtc <= startAtUtc)
+        {
+            throw new InvalidOperationException("Only an active entry can move, to a non-empty interval.");
+        }
+
+        StartAtUtc = startAtUtc;
+        EndAtUtc = endAtUtc;
+        UpdatedAtUtc = nowUtc;
+    }
+
     private static void RequireUtc(DateTime value, string parameterName)
     {
         if (value.Kind != DateTimeKind.Utc)

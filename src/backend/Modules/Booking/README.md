@@ -269,3 +269,35 @@ cancel, reschedule or status change yet.
   - `503 admin.clinic_timezone_not_configured`
 
 `GET /api/admin/appointments/{reference}` returns one item, or `404 admin.appointment_not_found`.
+
+## Staff appointment commands (MVP-006, DEC-019)
+These run on the protected `/api/admin` group: `clinic_admin`, CSRF/origin checks and `no-store`. Every POST needs
+an `Idempotency-Key` header and the body field `expectedVersion`.
+
+| Route | Body | Notes |
+|---|---|---|
+| `POST /appointments/{reference}/status` | `{ status: checked_in\|in_progress\|completed, expectedVersion, reason? }` | Forward-only transitions; occupancy kept |
+| `POST /appointments/{reference}/cancel` | `{ expectedVersion, reason }` | Reason required; frees the calendar interval atomically |
+| `POST /appointments/{reference}/reschedule` | `{ startAtUtc, expectedVersion, reason }` | Confirmed and not started; fresh eligibility; same duration and buffer |
+| `GET /appointments/{reference}/reschedule-options?date=` | | Free starts for this appointment, not counting its own interval |
+
+**Success:** `200 { reference, status, version, startAtUtc, occupiedUntilUtc, startLocal, appointmentEndLocal, historyId }`.
+
+**Errors:**
+
+| Status | Codes |
+|---|---|
+| 400 | `admin.invalid_appointment_command`, `booking.idempotency_key_required` |
+| 404 | `admin.appointment_not_found` |
+| 409 | `booking.invalid_state_transition`, `booking.appointment_not_reschedulable`, `booking.reschedule_unchanged`, `booking.service_duration_changed`, `booking.slot_unavailable`, `booking.idempotency_key_conflict` |
+| 412 | `booking.appointment_version_mismatch` |
+| 422 | `booking.slot_not_bookable`, `booking.date_in_past`, `booking.date_beyond_booking_window` |
+| 503 | `booking.temporarily_unavailable`, `booking.availability_not_configured` |
+
+`GET /appointments/{reference}` now also returns `version`, `history` (oldest first) and `allowedActions`.
+
+**Time zones:**
+- Every item has `timeZone`: the appointment's stored zone, i.e. the zone its current interval was validated in.
+- Its local times, the command receipts and the events all use that zone.
+- History entries carry `fromTimeZone` and `toTimeZone`. The list
+`status` filter accepts every status.

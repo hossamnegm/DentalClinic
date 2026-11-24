@@ -53,6 +53,14 @@ public static class BookingModule
         services.AddScoped<BookingReadiness>();
         services.TryAddSingleton<IBookingAttemptObserver, NoOpBookingAttemptObserver>();
 
+        // MVP-006 staff appointment commands (DEC-019).
+        services.AddOptions<AdminOperationOptions>()
+            .Bind(configuration.GetSection(AdminOperationOptions.SectionName))
+            .Validate(o => o.IdempotencyRetentionHours is >= 1 and <= 168, "Booking:AdminOperations:IdempotencyRetentionHours must be 1-168.")
+            .ValidateOnStart();
+        services.AddScoped<AppointmentLifecycleHandler>();
+        services.TryAddSingleton<ILifecycleAttemptObserver, NoOpLifecycleAttemptObserver>();
+
         services.AddOptions<OutboxOptions>()
             .Bind(configuration.GetSection(OutboxOptions.SectionName))
             .Validate(o => o.PollIntervalSeconds is >= 1 and <= 300 && o.BatchSize is >= 1 and <= 500

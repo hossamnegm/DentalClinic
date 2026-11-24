@@ -85,6 +85,34 @@ describe('admin appointments page', () => {
     expect(text()).toContain('DC-AAAAA-11111');
   });
 
+  it('groups by the server calendar date: a cross-midnight snapshot lands in exactly one column, with calendar times', async () => {
+    // Booked in Cairo at Sun 23:00 (+02:00); the clinic calendar is now Riyadh, where that is Mon 00:00 (+03:00).
+    const crossMidnight = appointment({
+      id: 'x1',
+      reference: 'DC-XXXXX-00001',
+      startLocal: '2030-01-06T23:00:00+02:00',
+      appointmentEndLocal: '2030-01-06T23:30:00+02:00',
+      startAtUtc: '2030-01-06T21:00:00Z',
+      timeZone: 'Africa/Cairo',
+      calendarDate: '2030-01-07',
+      calendarStartLocal: '2030-01-07T00:00:00+03:00',
+      calendarEndLocal: '2030-01-07T00:30:00+03:00',
+    });
+    await answer(await list(), page([TODAY, crossMidnight], { timeZone: 'Asia/Riyadh' }));
+
+    const days = all('ol.week > li');
+    const columnsWith = (ref: string) => days.filter((d) => d.textContent?.includes(ref) || d.querySelector(`[aria-label*="${ref}"]`));
+    const monday = days[2]; // Sat 5, Sun 6, Mon 7
+    expect(monday.querySelectorAll('dc-appointment-item').length).toBe(1);
+    expect(days[1].querySelectorAll('dc-appointment-item').length).toBe(0); // no phantom on the snapshot's date
+    expect(monday.textContent).toContain('00:00');
+    expect(monday.textContent).not.toContain('23:00');
+    const total = days.reduce((n, d) => n + d.querySelectorAll('dc-appointment-item').length, 0);
+    expect(total).toBe(2); // every returned item is shown exactly once
+    expect(columnsWith('DC-XXXXX-00001').length).toBeLessThanOrEqual(1);
+    expect(text()).toContain('Asia/Riyadh');
+  });
+
   it('moves week by week and switches to a single-day list with explicit clinic dates', async () => {
     await answer(await list(), page([TODAY]));
 

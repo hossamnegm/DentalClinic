@@ -21,7 +21,13 @@ public sealed record AdminPatientRef(Guid Id, string? FullName, string? PhoneE16
 /// <param name="StartLocal">Clinic-local start with its UTC offset.</param>
 /// <param name="AppointmentEndLocal">Start + service duration: the patient-facing end (buffer excluded).</param>
 /// <param name="OccupiedUntilUtc">End of the occupied calendar interval: duration + buffer (staff/cleanup time is NOT treatment time).</param>
-public sealed record AdminAppointmentDto(
+/// <param name="TimeZone">The appointment's stored zone (the zone its current interval was validated in); <c>StartLocal</c> and
+/// <c>AppointmentEndLocal</c> are in this zone and match command receipts, events and history (DEC-019 snapshot).</param>
+/// <param name="CalendarDate">The clinic-local date in the CURRENTLY configured clinic zone (the page's <c>timeZone</c>): the
+/// same date the <c>from</c>/<c>to</c> filter used. Calendars group by this, so every returned item is in exactly one column.</param>
+/// <param name="CalendarStartLocal">Start in the configured clinic zone (calendar display).</param>
+/// <param name="CalendarEndLocal">Start + duration in the configured clinic zone (calendar display).</param>
+public record AdminAppointmentDto(
     Guid Id,
     string Reference,
     string Status,
@@ -34,7 +40,46 @@ public sealed record AdminAppointmentDto(
     AdminNamedRef Doctor,
     AdminNamedRef Service,
     AdminPatientRef Patient,
-    DateTime CreatedAtUtc);
+    DateTime CreatedAtUtc,
+    int Version,
+    string TimeZone,
+    DateOnly CalendarDate,
+    DateTimeOffset CalendarStartLocal,
+    DateTimeOffset CalendarEndLocal);
+
+/// <summary>One committed staff change. Times are clinic-local; the reason is staff-entered text (admin-only).</summary>
+public sealed record AdminAppointmentHistoryDto(
+    Guid Id,
+    string Action,
+    string FromStatus,
+    string ToStatus,
+    DateTimeOffset FromStartLocal,
+    DateTimeOffset ToStartLocal,
+    string FromTimeZone,
+    string ToTimeZone,
+    string? Reason,
+    Guid StaffAccountId,
+    int VersionAfter,
+    DateTime OccurredAtUtc);
+
+/// <summary>
+/// Detail view: the list item plus its append-only history (oldest first) and the actions the CURRENT state allows
+/// (<c>checked_in</c>, <c>in_progress</c>, <c>completed</c>, <c>cancel</c>, <c>reschedule</c>). The server re-checks
+/// everything on each command; this list only drives the UI.
+/// </summary>
+public sealed record AdminAppointmentDetailDto : AdminAppointmentDto
+{
+    public AdminAppointmentDetailDto(AdminAppointmentDto source, IReadOnlyList<AdminAppointmentHistoryDto> history, IReadOnlyList<string> allowedActions)
+        : base(source)
+    {
+        History = history;
+        AllowedActions = allowedActions;
+    }
+
+    public IReadOnlyList<AdminAppointmentHistoryDto> History { get; }
+
+    public IReadOnlyList<string> AllowedActions { get; }
+}
 
 public sealed record AdminAppointmentPage(
     DateOnly From,
@@ -74,6 +119,7 @@ internal static class AdminAppointmentsEndpoint
     {
         admin.MapGet("/appointments", ListAsync).WithTags("Admin appointments");
         admin.MapGet("/appointments/{reference}", GetAsync).WithTags("Admin appointments");
+        AppointmentCommandEndpoints.Map(admin); // MVP-006: status / cancel / reschedule (+ reschedule-options)
     }
 
     internal static async Task<Results<Ok<AdminAppointmentPage>, ProblemHttpResult>> ListAsync(
@@ -125,9 +171,10 @@ internal static class AdminAppointmentsEndpoint
             }
         }
 
-        if (status is not null && status != "confirmed")
+        var statusFilter = AppointmentTransitions.FromApi(status);
+        if (status is not null && statusFilter is null)
         {
-            errors["status"] = ["status must be 'confirmed' (the only status that exists so far)."];
+            errors["status"] = ["status must be one of confirmed, checked_in, in_progress, completed, cancelled."];
         }
 
         if (reference is not null && !IsReference(reference))
@@ -174,7 +221,7 @@ internal static class AdminAppointmentsEndpoint
 
         if (status is not null)
         {
-            query = query.Where(a => a.Status == AppointmentStatus.Confirmed);
+            query = query.Where(a => a.Status == statusFilter);
         }
 
         if (after is { } c)
@@ -190,9 +237,9 @@ internal static class AdminAppointmentsEndpoint
         return TypedResults.Ok(new AdminAppointmentPage(fromDate, toDate, timeZone.Id, items, next));
     }
 
-    internal static async Task<Results<Ok<AdminAppointmentDto>, ProblemHttpResult>> GetAsync(
+    internal static async Task<Results<Ok<AdminAppointmentDetailDto>, ProblemHttpResult>> GetAsync(
         string reference, BookingDbContext db, ClinicTimeZoneProvider timeZones, IClinicDirectory clinic, IPatientContactReader patients,
-        CancellationToken cancellationToken)
+        TimeProvider clock, CancellationToken cancellationToken)
     {
         if (timeZones.Current is not { } timeZone)
         {
@@ -207,7 +254,34 @@ internal static class AdminAppointmentsEndpoint
             return Problem(StatusCodes.Status404NotFound, "admin.appointment_not_found", "Appointment not found.", "No appointment has this reference.");
         }
 
-        return TypedResults.Ok((await ProjectAsync([appointment], timeZone, clinic, patients, cancellationToken))[0]);
+        var item = (await ProjectAsync([appointment], timeZone, clinic, patients, cancellationToken))[0];
+        var history = await db.AppointmentHistory.AsNoTracking()
+            .Where(h => h.AppointmentId == appointment.Id)
+            .OrderBy(h => h.VersionAfter)
+            .ToListAsync(cancellationToken);
+        static DateTimeOffset Local(DateTime utc, string zone) =>
+            TimeZoneInfo.ConvertTime(new DateTimeOffset(utc, TimeSpan.Zero), TimeZoneInfo.FindSystemTimeZoneById(zone));
+        return TypedResults.Ok(new AdminAppointmentDetailDto(
+            item,
+            [.. history.Select(h => new AdminAppointmentHistoryDto(
+                h.Id, BookingDbContext.ActionToDatabase(h.Action), StatusName(h.FromStatus), StatusName(h.ToStatus),
+                Local(h.FromStartAtUtc, h.FromTimeZoneId), Local(h.ToStartAtUtc, h.ToTimeZoneId), h.FromTimeZoneId, h.ToTimeZoneId,
+                h.Reason, h.StaffAccountId, h.VersionAfter, h.OccurredAtUtc))],
+            AllowedActions(appointment, clock.GetUtcNow().UtcDateTime)));
+    }
+
+    /// <summary>UI hints derived from the transition table (DEC-019); commands re-validate on the server.</summary>
+    internal static IReadOnlyList<string> AllowedActions(Appointment appointment, DateTime nowUtc)
+    {
+        var actions = AppointmentTransitions.From(appointment.Status)
+            .Select(t => t == AppointmentStatus.Cancelled ? "cancel" : StatusName(t))
+            .ToList();
+        if (appointment.Status == AppointmentStatus.Confirmed && appointment.StartAtUtc > nowUtc)
+        {
+            actions.Add("reschedule");
+        }
+
+        return actions;
     }
 
     /// <summary>One Clinic call and one Patients call for the whole page.</summary>
@@ -226,20 +300,29 @@ internal static class AdminAppointmentsEndpoint
         return [.. page.Select(a =>
         {
             contacts.TryGetValue(a.PatientId, out var contact);
+            // Local times use the appointment's OWN stored zone (the zone its current interval was validated in), so
+            // list, detail, command receipts and events agree even after the clinic zone setting changes (DEC-019).
+            var zone = TimeZoneInfo.FindSystemTimeZoneById(a.TimeZoneId);
+            var calendarStart = TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc, TimeSpan.Zero), timeZone);
             return new AdminAppointmentDto(
                 a.Id,
                 a.Reference,
                 StatusName(a.Status),
                 a.StartAtUtc,
-                TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc, TimeSpan.Zero), timeZone),
-                TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc.AddMinutes(a.DurationMinutes), TimeSpan.Zero), timeZone),
+                TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc, TimeSpan.Zero), zone),
+                TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc.AddMinutes(a.DurationMinutes), TimeSpan.Zero), zone),
                 a.DurationMinutes,
                 a.BufferMinutes,
                 a.EndAtUtc,
                 new AdminNamedRef(a.DoctorId, labels.DoctorNames.GetValueOrDefault(a.DoctorId)),
                 new AdminNamedRef(a.ServiceId, labels.ServiceNames.GetValueOrDefault(a.ServiceId)),
                 new AdminPatientRef(a.PatientId, contact?.FullName, contact?.PhoneE164),
-                a.CreatedAtUtc);
+                a.CreatedAtUtc,
+                a.Version,
+                zone.Id,
+                DateOnly.FromDateTime(calendarStart.DateTime),
+                calendarStart,
+                TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc.AddMinutes(a.DurationMinutes), TimeSpan.Zero), timeZone));
         })];
     }
 
@@ -275,7 +358,7 @@ internal static class AdminAppointmentsEndpoint
         return null;
     }
 
-    private static bool IsReference(string value) => System.Text.RegularExpressions.Regex.IsMatch(value, BookingReference.DatabasePattern);
+    internal static bool IsReference(string value) => System.Text.RegularExpressions.Regex.IsMatch(value, BookingReference.DatabasePattern);
 
     internal static string EncodeCursor(DateTime startUtc, Guid id) =>
         Convert.ToBase64String(Encoding.ASCII.GetBytes($"{startUtc.Ticks}:{id:N}")).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -298,11 +381,7 @@ internal static class AdminAppointmentsEndpoint
         }
     }
 
-    internal static string StatusName(AppointmentStatus status) => status switch
-    {
-        AppointmentStatus.Confirmed => "confirmed",
-        _ => throw new InvalidOperationException($"Unmapped appointment status {status}."),
-    };
+    internal static string StatusName(AppointmentStatus status) => AppointmentTransitions.ToApi(status);
 
     private static ProblemHttpResult InvalidQuery(Dictionary<string, string[]> errors) =>
         TypedResults.Problem(detail: "One or more query parameters are invalid.", statusCode: StatusCodes.Status400BadRequest,

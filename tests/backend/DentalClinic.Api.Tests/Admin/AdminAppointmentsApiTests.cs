@@ -82,7 +82,7 @@ public sealed class AdminAppointmentsApiTests(PostgresDatabaseFixture database) 
 
         var first = items.Single(i => i.GetProperty("reference").GetString() == seeded.A11);
         Assert.Equal(
-            ["appointmentEndLocal", "bufferMinutes", "createdAtUtc", "doctor", "durationMinutes", "id", "occupiedUntilUtc", "patient", "reference", "service", "startAtUtc", "startLocal", "status"],
+            ["appointmentEndLocal", "bufferMinutes", "calendarDate", "calendarEndLocal", "calendarStartLocal", "createdAtUtc", "doctor", "durationMinutes", "id", "occupiedUntilUtc", "patient", "reference", "service", "startAtUtc", "startLocal", "status", "timeZone", "version"],
             first.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal("confirmed", first.GetProperty("status").GetString());
         Assert.Equal("2030-01-06T11:00:00+02:00", first.GetProperty("startLocal").GetString());
@@ -166,7 +166,7 @@ public sealed class AdminAppointmentsApiTests(PostgresDatabaseFixture database) 
     [InlineData("to=tomorrow", "to")]
     [InlineData("doctorId=not-a-guid", "doctorId")]
     [InlineData("doctorId=00000000-0000-0000-0000-000000000000", "doctorId")]
-    [InlineData("status=cancelled", "status")]
+    [InlineData("status=no_show", "status")] // NoShow is reserved (DEC-019)
     [InlineData("reference=DROP", "reference")]
     [InlineData("limit=0", "limit")]
     [InlineData("limit=101", "limit")]

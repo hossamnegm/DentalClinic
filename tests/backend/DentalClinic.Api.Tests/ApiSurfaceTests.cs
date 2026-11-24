@@ -8,7 +8,8 @@ namespace DentalClinic.Api.Tests;
 /// <summary>
 /// Pins the API surface. There is no catalog write endpoint and no public patient search or booking lookup. The only
 /// public writes are the patient OTP endpoints and the verified, idempotent booking command (MVP-004). The admin API
-/// (MVP-005) is authentication plus READ-ONLY appointments: no admin mutation, no registration, no role assignment.
+/// (MVP-005/006) is authentication, appointment reads and the staff status/cancel/reschedule commands (DEC-019): no
+/// catalog or schedule mutation, no registration, no role assignment.
 /// Any new endpoint has to be added here deliberately.
 /// </summary>
 public sealed class ApiSurfaceTests
@@ -30,12 +31,16 @@ public sealed class ApiSurfaceTests
             [
                 "GET /api/admin/appointments",
                 "GET /api/admin/appointments/{reference}",
+                "GET /api/admin/appointments/{reference}/reschedule-options",
                 "GET /api/admin/auth/csrf",
                 "GET /api/admin/auth/me",
                 "GET /api/availability",
                 "GET /api/booking/capabilities",
                 "GET /api/doctors",
                 "GET /api/services",
+                "POST /api/admin/appointments/{reference}/cancel",
+                "POST /api/admin/appointments/{reference}/reschedule",
+                "POST /api/admin/appointments/{reference}/status",
                 "POST /api/admin/auth/login",
                 "POST /api/admin/auth/logout",
                 "POST /api/appointments",
