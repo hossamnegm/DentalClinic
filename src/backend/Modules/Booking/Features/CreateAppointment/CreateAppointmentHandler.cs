@@ -83,8 +83,6 @@ internal sealed partial class CreateAppointmentHandler(
     internal const int MaxAttempts = 3;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public bool IsBookingEnabled => policies.IsConfigured && verification.IsEnabled && notifications.IsConfigured;
-
     public async Task<CreateAppointmentOutcome> HandleAsync(CreateAppointmentCommand command, CancellationToken cancellationToken)
     {
         if (policies.Get().Policy is not { } policy || !verification.IsEnabled || !notifications.IsConfigured)
@@ -304,6 +302,17 @@ internal sealed partial class CreateAppointmentHandler(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Booking transaction deadlocked (attempt {Attempt}); retrying the whole transaction.")]
     private static partial void LogDeadlock(ILogger logger, int attempt);
+}
+
+/// <summary>
+/// Whether online booking may be offered: availability policy, patient verification and a notification transport
+/// are all configured. Pure configuration check: it never touches the database (the capabilities endpoint must
+/// answer even without one).
+/// </summary>
+internal sealed class BookingReadiness(
+    AvailabilityPolicyProvider policies, IPatientVerification verification, IAppointmentNotificationSender notifications)
+{
+    public bool IsEnabled => policies.IsConfigured && verification.IsEnabled && notifications.IsConfigured;
 }
 
 /// <summary>Configuration section <c>Booking:Appointments</c> (technical settings with safe defaults).</summary>

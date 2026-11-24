@@ -2,11 +2,16 @@ using DentalClinic.Modules.Notifications.Contracts;
 using DentalClinic.Modules.Patients.Contracts;
 using DentalClinic.Modules.Patients.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DentalClinic.Modules.Patients.Otp;
 
 /// <summary>Patients' implementation of <see cref="IPatientVerification"/> (registered by <see cref="PatientsModule"/>).</summary>
-internal sealed class PatientVerification(PatientsDbContext db, OtpPolicyProvider policies, IOtpSender sender, TimeProvider clock)
+/// <remarks>
+/// The DbContext is resolved lazily, only when a proof is actually resolved: <see cref="IsEnabled"/> is a pure
+/// configuration check and must work even when no database is configured (e.g. for the capabilities endpoint).
+/// </remarks>
+internal sealed class PatientVerification(IServiceProvider services, OtpPolicyProvider policies, IOtpSender sender, TimeProvider clock)
     : IPatientVerification
 {
     /// <summary>Base64url of 32 bytes, no padding.</summary>
@@ -23,6 +28,7 @@ internal sealed class PatientVerification(PatientsDbContext db, OtpPolicyProvide
 
         var hash = OtpService.HashToken(token);
         var now = clock.GetUtcNow().UtcDateTime;
+        var db = services.GetRequiredService<PatientsDbContext>();
         var proof = await db.VerificationProofs.AsNoTracking()
             .Where(p => p.TokenHash == hash && p.ExpiresAtUtc > now)
             .Select(p => new VerifiedProof(p.Id, p.PatientId, p.ExpiresAtUtc))
@@ -35,10 +41,11 @@ internal sealed class PatientVerification(PatientsDbContext db, OtpPolicyProvide
 }
 
 /// <summary>Patients' implementation of <see cref="IPatientContactReader"/>; used only by Notifications at dispatch time.</summary>
-internal sealed class PatientContactReader(PatientsDbContext db) : IPatientContactReader
+/// <remarks>DbContext resolved lazily (see <see cref="PatientVerification"/>).</remarks>
+internal sealed class PatientContactReader(IServiceProvider services) : IPatientContactReader
 {
     public Task<PatientContact?> GetContactAsync(Guid patientId, CancellationToken cancellationToken) =>
-        db.Patients.AsNoTracking()
+        services.GetRequiredService<PatientsDbContext>().Patients.AsNoTracking()
             .Where(p => p.Id == patientId)
             .Select(p => new PatientContact(p.Id, p.FullName, p.PhoneE164))
             .SingleOrDefaultAsync(cancellationToken);

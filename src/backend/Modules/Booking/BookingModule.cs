@@ -48,6 +48,7 @@ public static class BookingModule
             .Validate(o => o.RequestsPerMinutePerClient is >= 1 and <= 600, "Booking:Appointments:RequestsPerMinutePerClient must be 1-600.")
             .ValidateOnStart();
         services.AddScoped<CreateAppointmentHandler>();
+        services.AddScoped<BookingReadiness>();
 
         services.AddOptions<OutboxOptions>()
             .Bind(configuration.GetSection(OutboxOptions.SectionName))
