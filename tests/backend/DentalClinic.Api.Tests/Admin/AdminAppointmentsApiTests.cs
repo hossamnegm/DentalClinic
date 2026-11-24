@@ -172,6 +172,14 @@ public sealed class AdminAppointmentsApiTests(PostgresDatabaseFixture database) 
     [InlineData("limit=101", "limit")]
     [InlineData("cursor=bm90LWEtY3Vyc29y", "cursor")]
     [InlineData("cursor=%25%25%25", "cursor")]
+    [InlineData("from=9999-12-31&to=9999-12-31", "from")] // upper boundary: no DateOnly/DateTime overflow (was 500)
+    [InlineData("from=9999-12-31", "from")]               // implicit to = from + 6 must not be computed
+    [InlineData("to=9999-12-31", "to")]
+    [InlineData("from=0001-01-01&to=0001-01-01", "from")] // lower boundary: no underflow with a positive UTC offset
+    [InlineData("from=0001-01-01", "from")]
+    [InlineData("from=9999-12-30&to=9999-12-31", "to")]
+    [InlineData("from=10000-01-01", "from")]
+    [InlineData("from=2030-02-30", "from")]
     public async Task Invalid_or_unbounded_queries_are_400_with_a_stable_code(string query, string field)
     {
         await ArrangeEmptyDatabaseAsync();
@@ -186,17 +194,47 @@ public sealed class AdminAppointmentsApiTests(PostgresDatabaseFixture database) 
         Assert.True(response.Body.RootElement.GetProperty("errors").TryGetProperty(field, out _), $"expected an error for '{field}'");
     }
 
-    [Fact]
-    public async Task The_maximum_31_day_range_is_accepted()
+    [Theory]
+    [InlineData("from=2030-01-01&to=2030-01-31", "2030-01-01", "2030-01-31")] // the maximum 31-day range
+    [InlineData("from=2030-03-15&to=2030-04-14", "2030-03-15", "2030-04-14")] // 31 days across a month end
+    [InlineData("from=2030-12-20&to=2031-01-19", "2030-12-20", "2031-01-19")] // 31 days across a year end
+    [InlineData("from=2030-01-06", "2030-01-06", "2030-01-12")]               // implicit to = from + 6
+    [InlineData("from=9999-12-30&to=9999-12-30", "9999-12-30", "9999-12-30")] // last supported day
+    [InlineData("from=9999-12-28", "9999-12-28", "9999-12-30")]               // default range clipped, no overflow
+    [InlineData("from=0001-01-02&to=0001-01-02", "0001-01-02", "0001-01-02")] // first supported day
+    public async Task Valid_ranges_including_the_supported_boundaries_are_200(string query, string from, string to)
     {
         await ArrangeEmptyDatabaseAsync();
         await using var factory = DevFactory();
         await ProvisionAsync(factory);
         using var admin = await SignedInAsync(factory);
 
-        var response = await admin.GetAsync("/api/admin/appointments?from=2030-01-01&to=2030-01-31&limit=100");
+        var response = await admin.GetAsync("/api/admin/appointments?limit=100&" + query);
 
         Assert.Equal(HttpStatusCode.OK, response.Status);
+        Assert.Equal(from, response.Body.RootElement.GetProperty("from").GetString());
+        Assert.Equal(to, response.Body.RootElement.GetProperty("to").GetString());
+    }
+
+    [Theory]
+    [InlineData("Pacific/Kiritimati")] // UTC+14
+    [InlineData("Etc/GMT+12")]         // UTC-12
+    public async Task Boundary_dates_never_fail_in_extreme_time_zones(string zone)
+    {
+        await ArrangeEmptyDatabaseAsync();
+        await using var factory = DevFactory(settings: DevSettings(("Booking:Availability:TimeZoneId", zone)));
+        await ProvisionAsync(factory);
+        using var admin = await SignedInAsync(factory);
+
+        foreach (var query in new[] { "from=0001-01-02&to=0001-01-02", "from=9999-12-30&to=9999-12-30", "from=9999-12-31", "from=0001-01-01" })
+        {
+            var response = await admin.GetAsync("/api/admin/appointments?" + query);
+            Assert.True(response.Status is HttpStatusCode.OK or HttpStatusCode.BadRequest, $"{query} in {zone}: {(int)response.Status}");
+            if (response.Status == HttpStatusCode.BadRequest)
+            {
+                Assert.Equal("admin.invalid_appointment_query", response.Code);
+            }
+        }
     }
 
     [Fact]

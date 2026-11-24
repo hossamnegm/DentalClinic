@@ -59,6 +59,14 @@ public sealed record AdminAppointmentPage(
 internal static class AdminAppointmentsEndpoint
 {
     public const int MaxRangeDays = 31;
+
+    /// <summary>
+    /// Representable bounds: a local day's start/end converted with any UTC offset (±14 h) must stay inside
+    /// <see cref="DateTime"/>'s range, so the first and last calendar days are excluded. Not a business rule.
+    /// </summary>
+    public static readonly DateOnly MinSupportedDate = DateOnly.MinValue.AddDays(1);
+
+    public static readonly DateOnly MaxSupportedDate = DateOnly.MaxValue.AddDays(-1);
     public const int DefaultLimit = 50;
     public const int MaxLimit = 100;
 
@@ -80,11 +88,28 @@ internal static class AdminAppointmentsEndpoint
 
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), timeZone).DateTime);
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
-        var fromDate = ParseDate(from, "from", today, errors);
-        var toDate = ParseDate(to, "to", fromDate.AddDays(6), errors);
-        if (errors.Count == 0 && (toDate < fromDate || toDate.DayNumber - fromDate.DayNumber >= MaxRangeDays))
+        // Validate first, compute second: no DateOnly/DateTime arithmetic happens on an unchecked date.
+        var fromDate = ParseDate(from, "from", errors) ?? today;
+        var parsedTo = ParseDate(to, "to", errors);
+        DateOnly toDate = default;
+        if (!errors.ContainsKey("from") && (fromDate < MinSupportedDate || fromDate > MaxSupportedDate))
         {
-            errors["to"] = [$"'to' must be on or after 'from' and the range at most {MaxRangeDays} days."];
+            errors["from"] = [$"'from' must be between {MinSupportedDate:yyyy-MM-dd} and {MaxSupportedDate:yyyy-MM-dd}."];
+        }
+
+        if (!errors.ContainsKey("to") && parsedTo is { } explicitTo && (explicitTo < MinSupportedDate || explicitTo > MaxSupportedDate))
+        {
+            errors["to"] = [$"'to' must be between {MinSupportedDate:yyyy-MM-dd} and {MaxSupportedDate:yyyy-MM-dd}."];
+        }
+
+        if (errors.Count == 0)
+        {
+            // Default range: from … from+6, clipped to the supported maximum (never overflows).
+            toDate = parsedTo ?? DateOnly.FromDayNumber(Math.Min(fromDate.DayNumber + 6, MaxSupportedDate.DayNumber));
+            if (toDate < fromDate || toDate.DayNumber - fromDate.DayNumber >= MaxRangeDays)
+            {
+                errors["to"] = [$"'to' must be on or after 'from' and the range at most {MaxRangeDays} days."];
+            }
         }
 
         Guid? doctor = null;
@@ -234,11 +259,11 @@ internal static class AdminAppointmentsEndpoint
         return DateTime.SpecifyKind(local - offset, DateTimeKind.Utc);
     }
 
-    private static DateOnly ParseDate(string? value, string name, DateOnly fallback, Dictionary<string, string[]> errors)
+    private static DateOnly? ParseDate(string? value, string name, Dictionary<string, string[]> errors)
     {
         if (value is null)
         {
-            return fallback;
+            return null;
         }
 
         if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
@@ -247,7 +272,7 @@ internal static class AdminAppointmentsEndpoint
         }
 
         errors[name] = [$"{name} must be a clinic-local date (yyyy-MM-dd)."];
-        return fallback;
+        return null;
     }
 
     private static bool IsReference(string value) => System.Text.RegularExpressions.Regex.IsMatch(value, BookingReference.DatabasePattern);

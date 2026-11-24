@@ -188,12 +188,11 @@ internal sealed partial class AdminSessionValidator(
 
         if (!valid)
         {
-            if (found is not null)
+            // Only an ACTIVE session is revoked and audited, exactly once. Replays of an already revoked cookie (after
+            // logout, expiry, disable, …) are rejected without any database write.
+            if (found is not null && found.Session.RevokedAtUtc is null)
             {
-                found.Session.Revoke("invalid_or_expired", now);
-                db.SecurityAuditEvents.Add(new SecurityAuditEvent(AuditEvents.SessionRejected, found.Account.Id, found.Session.Id, now));
-                await db.SaveChangesAsync(context.HttpContext.RequestAborted);
-                LogRejected(logger, found.Session.Id);
+                await RevokeOnceAsync(found.Session.Id, found.Account.Id, now, context.HttpContext.RequestAborted);
             }
 
             context.RejectPrincipal();
@@ -208,6 +207,33 @@ internal sealed partial class AdminSessionValidator(
         }
 
         context.HttpContext.Items[typeof(StaffSession)] = found.Session;
+    }
+
+    /// <summary>
+    /// Active → revoked transition as ONE conditional UPDATE (<c>WHERE revoked_at_utc IS NULL</c>) plus its audit row, in
+    /// one transaction. Concurrent requests with the same invalid cookie race on the row lock; PostgreSQL re-checks the
+    /// condition for the waiter, so exactly one of them updates a row and writes the <c>session_rejected</c> event.
+    /// </summary>
+    private async Task RevokeOnceAsync(Guid sessionId, Guid accountId, DateTime now, CancellationToken cancellationToken)
+    {
+        db.ChangeTracker.Clear();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var revoked = await db.StaffSessions
+            .Where(s => s.Id == sessionId && s.RevokedAtUtc == null)
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(s => s.RevokedAtUtc, now).SetProperty(s => s.RevokedReason, "invalid_or_expired"),
+                cancellationToken);
+        if (revoked == 1)
+        {
+            db.SecurityAuditEvents.Add(new SecurityAuditEvent(AuditEvents.SessionRejected, accountId, sessionId, now));
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        if (revoked == 1)
+        {
+            LogRejected(logger, sessionId);
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Admin session {SessionId} rejected (revoked, expired, disabled or stale).")]

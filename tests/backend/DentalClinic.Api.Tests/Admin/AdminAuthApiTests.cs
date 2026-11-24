@@ -235,6 +235,166 @@ public sealed class AdminAuthApiTests(PostgresDatabaseFixture database) : AdminT
         Assert.Equal(command == "disable" ? HttpStatusCode.Unauthorized : HttpStatusCode.OK, again.Status);
     }
 
+    /// <summary>Sends the SAME captured cookies every time (a real browser would drop them after the first 401).</summary>
+    private static async Task<HttpStatusCode> ReplayAsync(AdminBrowser browser, IReadOnlyDictionary<string, string> cookies)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/admin/auth/me");
+        request.Headers.Add("Cookie", string.Join("; ", cookies.Select(c => $"{c.Key}={c.Value}")));
+        using var response = await browser.Client.SendAsync(request, Ct);
+        return response.StatusCode;
+    }
+
+    private async Task<string> AuditSnapshotAsync()
+    {
+        await using var connection = await OpenConnectionAsync();
+        return string.Join(",", await QueryStringsAsync(connection,
+            "SELECT event_type || ':' || count(*) FROM identity_access.security_audit_events GROUP BY event_type ORDER BY event_type"));
+    }
+
+    [Fact]
+    public async Task Replaying_a_logged_out_cookie_many_times_writes_nothing_and_stays_unauthorized()
+    {
+        await ArrangeEmptyDatabaseAsync();
+        await using var factory = DevFactory();
+        await ProvisionAsync(factory);
+        using var browser = await SignedInAsync(factory);
+        var stolen = new Dictionary<string, string>(browser.Cookies, StringComparer.Ordinal);
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.LogoutAsync()).Status);
+        var auditAfterLogout = await AuditSnapshotAsync();
+        var sessionAfterLogout = await QueryStringsAsync(await OpenConnectionAsync(), "SELECT revoked_reason || '|' || revoked_at_utc::text FROM identity_access.staff_sessions");
+
+        var sequential = new List<HttpStatusCode>();
+        for (var i = 0; i < 12; i++)
+        {
+            sequential.Add(await ReplayAsync(browser, stolen));
+        }
+
+        var concurrent = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => ReplayAsync(browser, stolen)));
+
+        Assert.All(sequential.Concat(concurrent), s => Assert.Equal(HttpStatusCode.Unauthorized, s));
+        Assert.Equal(auditAfterLogout, await AuditSnapshotAsync()); // no new audit rows
+        Assert.Equal(0, await ScalarAsync("SELECT count(*) FROM identity_access.security_audit_events WHERE event_type = 'session_rejected'"));
+        Assert.Equal(sessionAfterLogout, await QueryStringsAsync(await OpenConnectionAsync(), "SELECT revoked_reason || '|' || revoked_at_utc::text FROM identity_access.staff_sessions"));
+    }
+
+    [Fact]
+    public async Task An_expired_session_replayed_sequentially_and_concurrently_is_revoked_and_audited_exactly_once()
+    {
+        await ArrangeEmptyDatabaseAsync();
+        var clock = new ManualTimeProvider(Now);
+        await using var factory = DevFactory(clock);
+        await ProvisionAsync(factory);
+        using var browser = await SignedInAsync(factory);
+        var cookies = new Dictionary<string, string>(browser.Cookies, StringComparer.Ordinal);
+        clock.Advance(TimeSpan.FromMinutes(31)); // idle timeout passed; the row is still "active" until first seen
+
+        // First wave concurrently (they race for the active → revoked transition), then sequential replays.
+        var concurrent = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => ReplayAsync(browser, cookies)));
+        var sequential = new List<HttpStatusCode>();
+        for (var i = 0; i < 10; i++)
+        {
+            sequential.Add(await ReplayAsync(browser, cookies));
+        }
+
+        Assert.All(concurrent.Concat(sequential), s => Assert.Equal(HttpStatusCode.Unauthorized, s));
+        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM identity_access.security_audit_events WHERE event_type = 'session_rejected'"));
+        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM identity_access.staff_sessions WHERE revoked_reason = 'invalid_or_expired' AND revoked_at_utc IS NOT NULL"));
+        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM identity_access.security_audit_events e JOIN identity_access.staff_sessions s ON s.id = e.session_id WHERE e.event_type = 'session_rejected'"));
+    }
+
+    /// <summary>Waits until at least <paramref name="count"/> backends of the test database wait on a row lock.</summary>
+    private async Task<long> WaitForLockWaitersAsync(int count)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        long waiting = 0;
+        while (DateTime.UtcNow < deadline)
+        {
+            waiting = await ScalarAsync("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
+            if (waiting >= count)
+            {
+                break;
+            }
+
+            await Task.Delay(25, Ct);
+        }
+
+        return waiting;
+    }
+
+    [Fact]
+    public async Task Concurrent_requests_that_all_saw_an_expired_session_as_active_revoke_and_audit_it_exactly_once()
+    {
+        await ArrangeEmptyDatabaseAsync();
+        var clock = new ManualTimeProvider(Now);
+        await using var factory = DevFactory(clock);
+        await ProvisionAsync(factory);
+        using var browser = await SignedInAsync(factory);
+        var cookies = new Dictionary<string, string>(browser.Cookies, StringComparer.Ordinal);
+        clock.Advance(TimeSpan.FromMinutes(31));
+
+        // Hold the session row lock: every request reads the row as NOT revoked (plain reads are not blocked) and
+        // then queues on its revoking UPDATE. Releasing the lock lets them race; only one may win the transition.
+        await using var holder = await OpenConnectionAsync();
+        await using var transaction = await holder.BeginTransactionAsync(Ct);
+        await using (var lockRow = new Npgsql.NpgsqlCommand("SELECT id FROM identity_access.staff_sessions FOR UPDATE", holder, transaction))
+        {
+            await lockRow.ExecuteScalarAsync(Ct);
+        }
+
+        var requests = Enumerable.Range(0, 10).Select(_ => ReplayAsync(browser, cookies)).ToList();
+        var blocked = await WaitForLockWaitersAsync(10);
+        await transaction.CommitAsync(Ct);
+        var results = await Task.WhenAll(requests);
+
+        Assert.True(blocked >= 10, $"only {blocked} requests were blocked on the session row");
+        Assert.All(results, s => Assert.Equal(HttpStatusCode.Unauthorized, s));
+        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM identity_access.security_audit_events WHERE event_type = 'session_rejected'"));
+        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM identity_access.staff_sessions WHERE revoked_reason = 'invalid_or_expired'"));
+    }
+
+    [Fact]
+    public async Task An_already_revoked_session_is_rejected_without_writing_or_waiting_on_the_session_row()
+    {
+        await ArrangeEmptyDatabaseAsync();
+        await using var factory = DevFactory();
+        await ProvisionAsync(factory);
+        using var browser = await SignedInAsync(factory);
+        var stolen = new Dictionary<string, string>(browser.Cookies, StringComparer.Ordinal);
+        await browser.LogoutAsync();
+
+        // A replay must never modify (and so never lock) a revoked row: it answers at once even while the row is locked.
+        await using var holder = await OpenConnectionAsync();
+        await using var transaction = await holder.BeginTransactionAsync(Ct);
+        await using (var lockRow = new Npgsql.NpgsqlCommand("SELECT id FROM identity_access.staff_sessions FOR UPDATE", holder, transaction))
+        {
+            await lockRow.ExecuteScalarAsync(Ct);
+        }
+
+        var replay = ReplayAsync(browser, stolen);
+        var finished = await Task.WhenAny(replay, Task.Delay(TimeSpan.FromSeconds(5), Ct));
+        await transaction.RollbackAsync(Ct);
+
+        Assert.Same(replay, finished);
+        Assert.Equal(HttpStatusCode.Unauthorized, await replay);
+    }
+
+    [Fact]
+    public async Task A_disabled_accounts_already_revoked_sessions_are_not_audited_again_on_replay()
+    {
+        await ArrangeEmptyDatabaseAsync();
+        await using var factory = DevFactory();
+        await ProvisionAsync(factory);
+        using var browser = await SignedInAsync(factory);
+        var cookies = new Dictionary<string, string>(browser.Cookies, StringComparer.Ordinal);
+        await RunCliAsync(factory, new QueuedSecrets(), "disable", "--username", AdminUser); // revokes every session row
+        var before = await AuditSnapshotAsync();
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => ReplayAsync(browser, cookies)));
+
+        Assert.All(results, s => Assert.Equal(HttpStatusCode.Unauthorized, s));
+        Assert.Equal(before, await AuditSnapshotAsync());
+    }
+
     [Fact]
     public async Task A_rotated_security_stamp_alone_invalidates_sessions_whose_rows_are_not_revoked()
     {
