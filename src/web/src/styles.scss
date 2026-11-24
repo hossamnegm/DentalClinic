@@ -1,89 +1,10 @@
-/*
- * Global style foundations.
- * - Arabic-first, RTL by default (see index.html). Use CSS logical properties
- *   (margin-inline-start, padding-inline, inset-inline-end, text-align: start) — never left/right —
- *   so an English LTR variant needs no redesign.
- * - Mobile-first: base styles target small screens; widen with min-width media queries.
- * - Design tokens below are neutral placeholders until a visual identity is approved.
- */
+// Global styles entry point. See src/styles/ and src/web/README.md ("Design system").
+//   _tokens.scss      brand palette + semantic design tokens (the one place to re-skin)
+//   _base.scss        element defaults, focus, reduced motion
+//   _layout.scss      container, section, skip link, utilities
+//   _components.scss  buttons, links, badges, cards, notices, form controls
 
-:root {
-  --dc-font-family: 'Segoe UI', Tahoma, 'Noto Sans Arabic', 'Noto Sans', Arial, sans-serif;
-  --dc-font-size-base: 1rem;
-  --dc-line-height: 1.7; // Arabic script needs more vertical room than Latin.
-
-  --dc-color-bg: #ffffff;
-  --dc-color-surface: #f5f7f9;
-  --dc-color-text: #1d2733;
-  --dc-color-text-muted: #5b6876;
-  --dc-color-primary: #0b6e8a;
-  --dc-color-primary-contrast: #ffffff;
-  --dc-color-border: #d9e0e6;
-
-  --dc-space-1: 0.25rem;
-  --dc-space-2: 0.5rem;
-  --dc-space-3: 1rem;
-  --dc-space-4: 1.5rem;
-  --dc-space-5: 2rem;
-
-  --dc-radius: 0.5rem;
-  --dc-container-max: 72rem;
-  --dc-tap-target: 2.75rem; // 44px minimum touch target.
-}
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-html {
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
-}
-
-body {
-  margin: 0;
-  min-block-size: 100dvh;
-  font-family: var(--dc-font-family);
-  font-size: var(--dc-font-size-base);
-  line-height: var(--dc-line-height);
-  color: var(--dc-color-text);
-  background: var(--dc-color-bg);
-  text-align: start;
-}
-
-img,
-svg {
-  max-inline-size: 100%;
-  block-size: auto;
-}
-
-a {
-  color: var(--dc-color-primary);
-}
-
-:focus-visible {
-  outline: 3px solid var(--dc-color-primary);
-  outline-offset: 2px;
-}
-
-.dc-container {
-  inline-size: 100%;
-  max-inline-size: var(--dc-container-max);
-  margin-inline: auto;
-  padding-inline: var(--dc-space-3);
-
-  @media (min-width: 48rem) {
-    padding-inline: var(--dc-space-5);
-  }
-}
-
-.dc-visually-hidden {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
+@use 'styles/tokens';
+@use 'styles/base';
+@use 'styles/layout';
+@use 'styles/components';

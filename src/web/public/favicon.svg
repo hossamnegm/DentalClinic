@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <!-- TEMPORARY placeholder mark. Keep in sync with src/app/shared/ui/brand-mark/brand-mark.ts. -->
+  <rect width="48" height="48" rx="14" fill="#087E83"/>
+  <path fill="#FFFFFF" d="M17.5 11C13.6 11 11 14 11 18.2c0 4.6 2.5 7.1 3.3 11.2c.7 3.7 1.6 7.6 3.9 7.6c2.6 0 2.9-5.3 4.1-7.7c.7-1.3 2.7-1.3 3.4 0c1.2 2.4 1.5 7.7 4.1 7.7c2.3 0 3.2-3.9 3.9-7.6c.8-4.1 3.3-6.6 3.3-11.2C37 14 34.4 11 30.5 11c-2.7 0-4 1.4-6.5 1.4S20.2 11 17.5 11Z"/>
+  <path fill="none" stroke="#087E83" stroke-width="2.2" stroke-linecap="round" d="M16 19.5c.4-2.6 2-4.2 4.6-4.4"/>
+  <circle cx="36.5" cy="11.5" r="2.5" fill="#CEAA71"/>
+</svg>

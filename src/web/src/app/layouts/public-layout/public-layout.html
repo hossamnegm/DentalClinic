@@ -1,20 +1,79 @@
-<a class="dc-skip-link" href="#main-content">تخطَّ إلى المحتوى</a>
+<a class="dc-skip-link" href="#main-content" (click)="skipToContent($event)">تخطَّ إلى المحتوى</a>
 
-<header class="dc-public-header">
-  <div class="dc-container dc-public-header__inner">
-    <a class="dc-brand" routerLink="/">عيادة الأسنان</a>
+<header class="header" #header>
+  <div class="dc-container header__inner">
+    <a class="header__brand" routerLink="/" [attr.aria-label]="brand.name + ' - الصفحة الرئيسية'">
+      <dc-brand-logo />
+    </a>
 
-    <nav class="dc-public-nav" aria-label="القائمة الرئيسية">
-      <a routerLink="/" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }">الرئيسية</a>
-      <a class="dc-public-nav__cta" routerLink="/book" routerLinkActive="is-active">احجز موعدًا</a>
+    <button
+      type="button"
+      class="dc-btn dc-btn--ghost header__menu-toggle"
+      #menuToggle
+      aria-controls="public-nav"
+      [attr.aria-expanded]="menuOpen()"
+      (click)="toggleMenu()"
+    >
+      <dc-icon [name]="menuOpen() ? 'close' : 'menu'" />
+      <span class="dc-visually-hidden">{{ menuOpen() ? 'إغلاق القائمة' : 'فتح القائمة' }}</span>
+    </button>
+
+    <nav id="public-nav" class="nav" [class.is-open]="menuOpen()" aria-label="القائمة الرئيسية">
+      <ul class="nav__list">
+        <li>
+          <a
+            class="nav__link"
+            routerLink="/"
+            routerLinkActive="is-active"
+            ariaCurrentWhenActive="page"
+            [routerLinkActiveOptions]="{ exact: true }"
+            >الرئيسية</a
+          >
+        </li>
+        <li><a class="nav__link" routerLink="/" fragment="how-it-works">كيف يعمل الحجز</a></li>
+        <li><a class="nav__link" routerLink="/" fragment="clinic-info">معلومات العيادة</a></li>
+      </ul>
+      <a class="dc-btn dc-btn--primary nav__cta" routerLink="/book" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+        <dc-icon name="calendar" [size]="20" />
+        احجز موعدًا
+      </a>
     </nav>
   </div>
 </header>
 
-<main id="main-content" class="dc-container dc-public-main" tabindex="-1">
+<main id="main-content" class="main" tabindex="-1" #main>
   <router-outlet />
 </main>
 
-<footer class="dc-public-footer">
-  <div class="dc-container">© {{ currentYear }} عيادة الأسنان</div>
+<footer class="footer">
+  <div class="dc-container footer__grid">
+    <div class="footer__about">
+      <dc-brand-logo [inverse]="true" />
+      <p>{{ brand.description }}</p>
+    </div>
+
+    <nav class="footer__col" aria-label="روابط الموقع">
+      <h2 class="footer__heading">روابط</h2>
+      <ul>
+        <li><a routerLink="/">الرئيسية</a></li>
+        <li><a routerLink="/book">حجز موعد</a></li>
+      </ul>
+    </nav>
+
+    <div class="footer__col">
+      <h2 class="footer__heading">التواصل</h2>
+      @if (phoneUri) {
+        <a class="footer__phone" [href]="phoneUri">
+          <dc-icon name="phone" [size]="20" />
+          <span class="dc-ltr">{{ brand.phoneE164 }}</span>
+        </a>
+      } @else {
+        <p class="footer__muted">ستُنشر بيانات التواصل مع العيادة هنا بعد اعتمادها.</p>
+      }
+    </div>
+  </div>
+
+  <div class="dc-container footer__bottom">
+    <p>© <span class="dc-ltr">{{ currentYear }}</span> {{ brand.name }}</p>
+  </div>
 </footer>

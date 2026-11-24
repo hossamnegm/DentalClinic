@@ -1,0 +1,111 @@
+// Mobile-first; logical properties only.
+
+.page-head {
+  padding-block: var(--dc-space-6) var(--dc-space-7);
+  border-block-end: 1px solid var(--dc-color-border);
+  background:
+    radial-gradient(50rem 20rem at 50% -20%, var(--dc-color-surface-highlight), transparent 70%),
+    var(--dc-color-page);
+}
+
+.page-head__inner {
+  display: grid;
+  gap: var(--dc-space-4);
+}
+
+.breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-space-2);
+  color: var(--dc-color-text-muted);
+  font-size: var(--dc-text-sm);
+  list-style: none;
+
+  li + li::before {
+    content: '/';
+    margin-inline-end: var(--dc-space-2);
+    color: var(--dc-color-border-control);
+  }
+
+  a {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--dc-tap-target);
+  }
+}
+
+.booking {
+  display: grid;
+  gap: var(--dc-space-6);
+  padding-block: var(--dc-space-7) var(--dc-section-space);
+
+  @media (min-width: 64rem) {
+    grid-template-columns: minmax(0, 1fr) 22rem;
+    align-items: start;
+  }
+}
+
+.booking__main {
+  display: grid;
+  gap: var(--dc-space-6);
+  min-inline-size: 0;
+}
+
+.status {
+  display: grid;
+  justify-items: start;
+  gap: var(--dc-space-3);
+  border-inline-start: 4px solid var(--dc-color-warning-border);
+
+  p {
+    color: var(--dc-color-text-muted);
+  }
+}
+
+.status__title,
+.steps__title {
+  font-size: var(--dc-text-xl);
+}
+
+.steps {
+  display: grid;
+  gap: var(--dc-space-4);
+}
+
+.booking__aside {
+  @media (min-width: 64rem) {
+    position: sticky;
+    inset-block-start: calc(var(--dc-header-height) + var(--dc-space-5));
+  }
+}
+
+.preview {
+  display: grid;
+  gap: var(--dc-space-4);
+}
+
+.preview__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-space-2);
+}
+
+.preview__title {
+  font-size: var(--dc-text-xl);
+}
+
+.preview__fields {
+  display: grid;
+  gap: var(--dc-space-4);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  .dc-label {
+    color: var(--dc-color-text-muted);
+  }
+}

@@ -1,16 +1,70 @@
-<header class="dc-admin-header">
-  <div class="dc-admin-header__inner">
-    <a class="dc-admin-brand" routerLink="/admin">لوحة الإدارة</a>
-    <a class="dc-admin-header__site-link" routerLink="/">الموقع العام</a>
-  </div>
-</header>
+<a class="dc-skip-link" href="#admin-main" (click)="skipToContent($event)">تخطَّ إلى المحتوى</a>
 
-<div class="dc-admin-body">
-  <nav class="dc-admin-nav" aria-label="أقسام الإدارة">
-    <a routerLink="/admin" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }">الرئيسية</a>
+<div class="shell">
+  <header class="topbar">
+    <a class="topbar__brand" routerLink="/admin" [attr.aria-label]="brand.name + ' - لوحة الإدارة'">
+      <dc-brand-logo [markSize]="36" caption="لوحة الإدارة" />
+    </a>
+    <span class="dc-badge dc-badge--warning topbar__preview">معاينة غير إنتاجية</span>
+    <button
+      type="button"
+      class="dc-btn dc-btn--ghost topbar__menu-toggle"
+      #menuToggle
+      aria-controls="admin-nav"
+      [attr.aria-expanded]="menuOpen()"
+      (click)="toggleMenu()"
+    >
+      <dc-icon [name]="menuOpen() ? 'close' : 'menu'" />
+      <span class="dc-visually-hidden">{{ menuOpen() ? 'إغلاق قائمة الإدارة' : 'فتح قائمة الإدارة' }}</span>
+    </button>
+  </header>
+
+  <nav id="admin-nav" class="sidebar" [class.is-open]="menuOpen()" aria-label="أقسام الإدارة">
+    <ul class="sidebar__list">
+      <li>
+        <a
+          class="sidebar__item"
+          routerLink="/admin"
+          routerLinkActive="is-active"
+          ariaCurrentWhenActive="page"
+          [routerLinkActiveOptions]="{ exact: true }"
+        >
+          <dc-icon name="grid" [size]="20" />
+          نظرة عامة
+        </a>
+      </li>
+    </ul>
+
+    <p class="sidebar__group" id="admin-upcoming">أقسام قادمة</p>
+    <ul class="sidebar__list" aria-labelledby="admin-upcoming">
+      @for (section of upcomingSections; track section.label) {
+        <li>
+          <span class="sidebar__item is-disabled" aria-disabled="true">
+            <dc-icon [name]="section.icon" [size]="20" />
+            {{ section.label }}
+            <span class="dc-badge dc-badge--neutral sidebar__soon">قريبًا</span>
+          </span>
+        </li>
+      }
+    </ul>
+
+    <a class="sidebar__item sidebar__site" routerLink="/">
+      <dc-icon name="external" [size]="20" />
+      الموقع العام
+    </a>
   </nav>
 
-  <main class="dc-admin-main">
-    <router-outlet />
-  </main>
+  <div class="content">
+    <p class="dc-notice dc-notice--warning content__banner" role="note">
+      <dc-icon name="lock" [size]="20" />
+      <span>
+        <strong>واجهة معاينة فقط.</strong>
+        تسجيل دخول الإدارة والصلاحيات لم يُفعَّلا بعد، لذلك لا تُعرض هنا أي بيانات للعيادة أو للمرضى.
+      </span>
+    </p>
+
+    <main id="admin-main" class="content__main" tabindex="-1" #main>
+      <router-outlet />
+    </main>
+  </div>
 </div>
