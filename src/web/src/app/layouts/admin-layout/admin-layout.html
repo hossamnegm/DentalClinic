@@ -5,7 +5,17 @@
     <a class="topbar__brand" routerLink="/admin" [attr.aria-label]="brand.name + ' - لوحة الإدارة'">
       <dc-brand-logo [markSize]="36" caption="لوحة الإدارة" />
     </a>
-    <span class="dc-badge dc-badge--warning topbar__preview">معاينة غير إنتاجية</span>
+    @if (auth.session(); as session) {
+      <div class="topbar__account">
+        <span class="topbar__user">
+          <dc-icon name="user" [size]="20" />
+          <span>{{ session.displayName }}</span>
+        </span>
+        <button type="button" class="dc-btn dc-btn--secondary topbar__logout" (click)="signOut()" [disabled]="signingOut()">
+          {{ signingOut() ? 'جارٍ الخروج…' : 'تسجيل الخروج' }}
+        </button>
+      </div>
+    }
     <button
       type="button"
       class="dc-btn dc-btn--ghost topbar__menu-toggle"
@@ -33,6 +43,12 @@
           نظرة عامة
         </a>
       </li>
+      <li>
+        <a class="sidebar__item" routerLink="/admin/appointments" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+          <dc-icon name="calendar" [size]="20" />
+          المواعيد
+        </a>
+      </li>
     </ul>
 
     <p class="sidebar__group" id="admin-upcoming">أقسام قادمة</p>
@@ -55,14 +71,6 @@
   </nav>
 
   <div class="content">
-    <p class="dc-notice dc-notice--warning content__banner" role="note">
-      <dc-icon name="lock" [size]="20" />
-      <span>
-        <strong>واجهة معاينة فقط.</strong>
-        تسجيل دخول الإدارة والصلاحيات لم يُفعَّلا بعد، لذلك لا تُعرض هنا أي بيانات للعيادة أو للمرضى.
-      </span>
-    </p>
-
     <main id="admin-main" class="content__main" tabindex="-1" #main>
       <router-outlet />
     </main>

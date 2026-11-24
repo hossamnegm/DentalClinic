@@ -1,21 +1,34 @@
 import { Routes } from '@angular/router';
 import { AdminLayout } from '../../layouts/admin-layout/admin-layout';
+import { adminAuthGuard, adminLoginGuard } from './auth/admin-auth';
 
 /**
- * Clinic administration portal. Placeholder pages only.
- * Admin authentication/authorization (DEC-007) is not implemented yet: add a route guard here
- * before any admin page loads real data.
+ * Clinic administration portal (MVP-005, DEC-018). Everything except /admin/login is behind adminAuthGuard. The guard
+ * is only a UX convenience: every /api/admin endpoint is authorized on the server (default-deny).
  */
 export const ADMIN_ROUTES: Routes = [
   {
+    path: 'login',
+    title: 'تسجيل دخول الإدارة',
+    canActivate: [adminLoginGuard],
+    loadComponent: () => import('./login/admin-login-page').then((m) => m.AdminLoginPage),
+  },
+  {
     path: '',
     component: AdminLayout,
+    canActivate: [adminAuthGuard],
+    canActivateChild: [adminAuthGuard],
     children: [
       {
         path: '',
         pathMatch: 'full',
         title: 'لوحة الإدارة',
         loadComponent: () => import('./dashboard/admin-dashboard-page').then((m) => m.AdminDashboardPage),
+      },
+      {
+        path: 'appointments',
+        title: 'المواعيد',
+        loadComponent: () => import('./appointments/admin-appointments-page').then((m) => m.AdminAppointmentsPage),
       },
       {
         path: '**',

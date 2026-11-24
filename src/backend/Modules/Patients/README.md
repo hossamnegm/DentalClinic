@@ -14,7 +14,8 @@ There is no patient search, lookup, profile or admin endpoint.
   `DentalClinic.Modules.Notifications.Contracts` (the OTP transport). No other module's implementation.
 - Other modules use `Patients.Contracts` only:
   - `IPatientVerification` resolves a proof token to ids (Booking);
-  - `IPatientContactReader` gives a patient's name and phone at notification time (Notifications).
+  - `IPatientContactReader` gives a patient's name and phone at notification time (Notifications), and in one
+    batched call (`GetContactsAsync`, at most 500 ids) for the authorized staff appointment list (Booking, MVP-005).
 - Requires the host's rate limiter middleware (policy `otp`).
 
 ## Data: schema `patients`

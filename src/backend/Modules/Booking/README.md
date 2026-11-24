@@ -239,3 +239,33 @@ outcome. An expired proof never authorizes a new appointment, and after the rete
 
 `doctor_id`, `service_id` and `patient_id` have no cross-schema foreign keys, because modules own their
 schemas. Rolling back to `InitialBookingSchema` drops only these three tables and keeps calendar entries (tested).
+
+## Staff read API (MVP-005, DEC-018)
+Mapped onto the host's protected `/api/admin` group (`clinic_admin` policy, `no-store`). Read-only: there is no admin
+cancel, reschedule or status change yet.
+
+`GET /api/admin/appointments` takes these query parameters:
+
+| Parameter | Meaning |
+|---|---|
+| `from`, `to` | Clinic-local `yyyy-MM-dd`, inclusive. Default: clinic today … +6. At most 31 days. |
+| `doctorId` | UUID |
+| `status` | `confirmed` |
+| `reference` | `DC-XXXXX-XXXXX` |
+| `limit` | 1–100, default 50 |
+| `cursor` | The previous page's `nextCursor` |
+
+- **Ordering:** `start_at_utc`, then `id`, with keyset pagination, so every appointment appears exactly once.
+- **Response:** `{ from, to, timeZone, items, nextCursor }`. Each item has:
+  - `reference`, `status`, `startAtUtc`;
+  - `startLocal` and `appointmentEndLocal`: clinic-local, **start + duration**, excluding the buffer;
+  - `durationMinutes`, `bufferMinutes`;
+  - `occupiedUntilUtc`: the calendar end, **start + duration + buffer**;
+  - `doctor{id,name}`, `service{id,name}`, `patient{id,fullName,phoneE164}`, `createdAtUtc`.
+- **Labels and contacts:** loaded with one `IClinicDirectory.GetLabelsAsync` call and one
+  `IPatientContactReader.GetContactsAsync` call per page. There is no per-row query.
+- **Errors:**
+  - `400 admin.invalid_appointment_query` (with `errors`)
+  - `503 admin.clinic_timezone_not_configured`
+
+`GET /api/admin/appointments/{reference}` returns one item, or `404 admin.appointment_not_found`.

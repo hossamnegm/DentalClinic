@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using DentalClinic.BuildingBlocks.Persistence;
 using DentalClinic.Modules.Booking.Availability;
+using DentalClinic.Modules.Booking.Features.AdminAppointments;
 using DentalClinic.Modules.Booking.Features.CreateAppointment;
 using DentalClinic.Modules.Booking.Features.GetAvailability;
 using DentalClinic.Modules.Booking.Outbox;
@@ -40,6 +41,7 @@ public static class BookingModule
         // and never defaulted (availability and booking fail closed with 503 when incomplete).
         services.AddOptions<AvailabilityOptions>().Bind(configuration.GetSection(AvailabilityOptions.SectionName));
         services.AddSingleton<AvailabilityPolicyProvider>();
+        services.AddSingleton<ClinicTimeZoneProvider>();
         services.TryAddSingleton(TimeProvider.System);
 
         services.AddOptions<AppointmentOptions>()
@@ -81,5 +83,15 @@ public static class BookingModule
         GetAvailabilityEndpoint.Map(api);   // GET /api/availability
         CreateAppointmentEndpoint.Map(api); // POST /api/appointments, GET /api/booking/capabilities
         return api;
+    }
+
+    /// <summary>
+    /// Maps read-only staff endpoints onto the host's protected <c>/api/admin</c> group (clinic_admin policy, no-store,
+    /// CSRF-checked writes). Booking itself does not know the policy: protection is the host group's default.
+    /// </summary>
+    public static IEndpointRouteBuilder MapBookingAdminEndpoints(this IEndpointRouteBuilder admin)
+    {
+        AdminAppointmentsEndpoint.Map(admin); // GET /api/admin/appointments, GET /api/admin/appointments/{reference}
+        return admin;
     }
 }

@@ -5,6 +5,7 @@ import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../app.routes';
 import { provideBrand } from '../core/brand/provide-brand';
+import { TEST_SESSION, navigateAs } from '../testing/admin-testing';
 
 /** Landmarks, skip link and keyboard behaviour of the public and admin shells. */
 describe('layouts', () => {
@@ -89,23 +90,29 @@ describe('layouts', () => {
 
   describe('admin layout', () => {
     beforeEach(async () => {
-      await harness.navigateByUrl('/admin');
+      await navigateAs(harness, '/admin', TEST_SESSION);
+      for (const request of TestBed.inject(HttpTestingController).match('/api/admin/appointments?limit=100')) {
+        request.flush({ from: '2030-01-05', to: '2030-01-11', timeZone: 'Africa/Cairo', items: [], nextCursor: null });
+      }
+      await settle();
     });
 
-    it('labels itself as a non-production, data-free preview', () => {
-      const banner = query('[role="note"]');
-      expect(banner?.textContent).toContain('واجهة معاينة فقط');
-      expect(banner?.textContent).toContain('لا تُعرض هنا أي بيانات');
-      expect(query('.topbar')?.textContent).toContain('معاينة غير إنتاجية');
+    it('is the real, signed-in portal: no preview banner, the user and a sign-out button in the top bar', () => {
+      expect(query('[role="note"]')).toBeNull();
+      expect(root().textContent).not.toContain('معاينة');
+      expect(query('.topbar')?.textContent).toContain('Test Owner');
+      expect(query('.topbar button.topbar__logout')?.textContent).toContain('تسجيل الخروج');
+      expect(query('main#admin-main')?.getAttribute('tabindex')).toBe('-1');
     });
 
-    it('links only to the dashboard and the public site; upcoming sections are disabled, not links', () => {
+    it('links to the dashboard, appointments and the public site; upcoming sections are disabled, not links', () => {
       const nav = query('nav#admin-nav')!;
       const hrefs = [...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'));
-      expect(hrefs).toEqual(['/admin', '/']);
+      expect(hrefs).toEqual(['/admin', '/admin/appointments', '/']);
+      expect(nav.querySelector('[aria-current="page"]')?.getAttribute('href')).toBe('/admin');
 
       const disabled = [...nav.querySelectorAll('[aria-disabled="true"]')];
-      expect(disabled.length).toBe(5);
+      expect(disabled.length).toBe(4);
       for (const item of disabled) {
         expect(item.tagName).not.toBe('A');
         expect(item.hasAttribute('tabindex')).toBe(false);

@@ -3,6 +3,8 @@ using DentalClinic.BuildingBlocks.Persistence;
 using DentalClinic.Modules.Booking;
 using DentalClinic.Modules.Clinic;
 using DentalClinic.Modules.IdentityAccess;
+using DentalClinic.Modules.IdentityAccess.Auth;
+using DentalClinic.Modules.IdentityAccess.Cli;
 using DentalClinic.Modules.Notifications;
 using DentalClinic.Modules.Patients;
 using System.Threading.RateLimiting;
@@ -49,10 +51,29 @@ builder.Services
 
 var app = builder.Build();
 
+// Owner-run, offline admin commands (`dotnet run --project src/backend/DentalClinic.Api -- admin provision ...`):
+// they use the configured database and exit WITHOUT starting the web server or any hosted service. See the
+// IdentityAccess README. There is no HTTP endpoint for account provisioning.
+if (AdminCli.IsAdminCommand(args))
+{
+    return await AdminCli.RunAsync(args, app.Services, new ConsoleSecretReader(), Console.Out, CancellationToken.None);
+}
+
 // Unhandled exceptions and bare error status codes (404, 405, ...) become RFC 9457 problem+json
 // responses. Exception details are never written to the response body.
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+
+if (!app.Environment.IsDevelopment())
+{
+    // HTTPS outside local development. Behind a TLS-terminating proxy, configure forwarded headers first (README).
+    app.UseHsts();
+    app.UseHttpsRedirection();
+}
+
+app.UseAuthentication();
+app.UseAdminRequestProtection(); // /api/admin: no-store, same-origin + antiforgery on every state-changing request
+app.UseAuthorization();
 app.UseRateLimiter();
 
 if (app.Environment.IsDevelopment())
@@ -72,7 +93,14 @@ api.MapClinicEndpoints()
    .MapNotificationsEndpoints()
    .MapIdentityAccessEndpoints();
 
-app.Run();
+// Private staff API: DEFAULT-DENY. Every endpoint mapped here requires the clinic_admin policy unless it explicitly
+// opts out (only /api/admin/auth/csrf and /api/admin/auth/login do). Tests enumerate this group to enforce it.
+var admin = api.MapGroup("/admin").RequireAuthorization(AdminAuthentication.PolicyName);
+admin.MapIdentityAccessAdminEndpoints()
+     .MapBookingAdminEndpoints();
+
+await app.RunAsync();
+return 0;
 
 /// <summary>Entry point; public so integration tests can host the app with WebApplicationFactory.</summary>
 public partial class Program;

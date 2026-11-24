@@ -1,0 +1,147 @@
+<div class="page">
+  <dc-section-heading
+    [level]="1"
+    eyebrow="الإدارة"
+    title="المواعيد"
+    lead="المواعيد المؤكَّدة من الحجز الإلكتروني، بتوقيت العيادة. هذه الصفحة للعرض فقط؛ اختر يومًا لعرض أرقام الهواتف والتفاصيل."
+  />
+
+  <p class="dc-visually-hidden" aria-live="polite">{{ status() }}</p>
+
+  <section class="toolbar dc-card" aria-label="أدوات عرض المواعيد">
+    <div class="toolbar__row">
+      <div class="segmented" role="group" aria-label="طريقة العرض">
+        <button type="button" class="dc-btn" [class.is-selected]="view() === 'week'" [attr.aria-pressed]="view() === 'week'" (click)="setView('week')">
+          <dc-icon name="calendar" [size]="18" /> أسبوع
+        </button>
+        <button type="button" class="dc-btn" [class.is-selected]="view() === 'day'" [attr.aria-pressed]="view() === 'day'" (click)="setView('day')">
+          <dc-icon name="clock" [size]="18" /> يوم
+        </button>
+      </div>
+
+      <div class="period" role="group" aria-label="التنقل بين الفترات">
+        <button type="button" class="dc-btn dc-btn--secondary" (click)="move(-1)" [disabled]="loading() || !page()">
+          {{ view() === 'week' ? 'الأسبوع السابق' : 'اليوم السابق' }}
+        </button>
+        <button type="button" class="dc-btn dc-btn--ghost" (click)="goToToday()" [disabled]="loading()">اليوم</button>
+        <button type="button" class="dc-btn dc-btn--secondary" (click)="move(1)" [disabled]="loading() || !page()">
+          {{ view() === 'week' ? 'الأسبوع التالي' : 'اليوم التالي' }}
+        </button>
+      </div>
+    </div>
+
+    <div class="toolbar__filters">
+      <div class="dc-field">
+        <label class="dc-label" for="appointments-date">{{ view() === 'week' ? 'بداية الأسبوع' : 'التاريخ' }}</label>
+        <input
+          id="appointments-date"
+          class="dc-input"
+          type="date"
+          [value]="anchor() ?? page()?.from ?? ''"
+          (change)="pickDate($any($event.target).value)"
+        />
+      </div>
+      <div class="dc-field">
+        <label class="dc-label" for="appointments-doctor">الطبيب</label>
+        <select id="appointments-doctor" class="dc-select" [value]="doctorId()" (change)="selectDoctor($any($event.target).value)">
+          <option value="">كل الأطباء</option>
+          @for (doctor of doctors(); track doctor.id) {
+            <option [value]="doctor.id">{{ doctor.name }}</option>
+          }
+        </select>
+      </div>
+      <div class="dc-field toolbar__search">
+        <label class="dc-label" for="appointments-search">بحث</label>
+        <input
+          id="appointments-search"
+          class="dc-input"
+          type="search"
+          autocomplete="off"
+          aria-describedby="appointments-search-hint"
+          [value]="search()"
+          (input)="onSearch($any($event.target).value)"
+        />
+        <span class="dc-hint" id="appointments-search-hint">اسم المريض أو رقم الهاتف أو الخدمة، أو رقم الحجز كاملًا (DC-…).</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="results" aria-labelledby="results-title" [attr.aria-busy]="loading()">
+    <header class="results__header">
+      <h2 id="results-title" class="results__title">{{ rangeLabel() || 'المواعيد' }}</h2>
+      @if (page(); as current) {
+        <p class="results__tz">الأوقات بتوقيت العيادة (<bdi class="dc-ltr" dir="ltr">{{ current.timeZone }}</bdi>)</p>
+      }
+    </header>
+
+    @if (loading()) {
+      <div class="skeletons" aria-hidden="true">
+        <span class="dc-skeleton"></span>
+        <span class="dc-skeleton"></span>
+        <span class="dc-skeleton"></span>
+      </div>
+    } @else if (error()) {
+      <div class="dc-notice dc-notice--warning" role="alert">
+        <dc-icon name="info" [size]="20" />
+        <div class="error">
+          <p>{{ errorText() }}</p>
+          @if (error() !== 'timezone' && error() !== 'forbidden') {
+            <button type="button" class="dc-btn dc-btn--secondary" (click)="retry()">إعادة المحاولة</button>
+          }
+        </div>
+      </div>
+    } @else if (visible().length === 0) {
+      <dc-empty-state icon="calendar" [headingLevel]="3" [title]="search() ? 'لا توجد نتائج مطابقة' : 'لا توجد مواعيد في هذه الفترة'">
+        <p>
+          @if (search()) {
+            لا يطابق البحث أي موعد محمَّل في هذه الفترة. جرّب كلمة أخرى أو فترة أخرى.
+          } @else {
+            لم يُحجز أي موعد في هذه الفترة حتى الآن.
+          }
+        </p>
+      </dc-empty-state>
+    } @else if (view() === 'week') {
+      <ol class="week" aria-label="أيام الأسبوع">
+        @for (column of columns(); track column.date) {
+          <li class="day" [class.is-today]="column.isToday" [class.is-empty]="column.items.length === 0">
+            <h3 class="day__title">
+              <button type="button" class="day__open" (click)="openDay(column.date)">
+                <span class="day__weekday">{{ column.weekday }}</span>
+                <span class="day__date">{{ column.dayMonth }}</span>
+                <span class="dc-visually-hidden">: عرض تفاصيل مواعيد هذا اليوم</span>
+              </button>
+              @if (column.isToday) {
+                <span class="dc-badge dc-badge--neutral">اليوم</span>
+              }
+              <span class="day__count" [attr.aria-label]="column.items.length + ' مواعيد'">{{ column.items.length }}</span>
+            </h3>
+            @if (column.items.length === 0) {
+              <p class="day__empty">لا مواعيد</p>
+            } @else {
+              <ul class="day__list">
+                @for (item of column.items; track item.id) {
+                  <li><dc-appointment-item [appointment]="item" [compact]="true" /></li>
+                }
+              </ul>
+            }
+          </li>
+        }
+      </ol>
+    } @else {
+      <ul class="list">
+        @for (item of visible(); track item.id) {
+          <li><dc-appointment-item [appointment]="item" /></li>
+        }
+      </ul>
+    }
+
+    @if (!loading() && !error() && page()?.nextCursor) {
+      <div class="more">
+        <button type="button" class="dc-btn dc-btn--secondary" (click)="loadMore()" [disabled]="loadingMore()">
+          {{ loadingMore() ? 'جارٍ التحميل…' : 'تحميل المزيد' }}
+        </button>
+        <p class="dc-hint">يُعرض {{ items().length }} موعدًا حتى الآن، وتوجد مواعيد أخرى في هذه الفترة.</p>
+      </div>
+    }
+  </section>
+</div>

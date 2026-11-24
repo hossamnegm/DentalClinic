@@ -203,10 +203,38 @@ docker compose exec -T postgres psql -U dentalclinic -d dentalclinic -v ON_ERROR
 
 The container path is written without a leading `/` on purpose, so Git Bash does not rewrite it into a Windows path.
 
+### Admin portal locally (development only)
+
+The admin portal (`/admin`) needs a staff account and HTTPS. Accounts are created **only** with the owner CLI;
+there is no sign-up, seed or default password (DEC-018). Apply the IdentityAccess migration once:
+
+```
+dotnet ef database update --project src/backend/Modules/IdentityAccess --startup-project src/backend/DentalClinic.Api --context IdentityAccessDbContext
+```
+
+Then create a local, fictional account. You are prompted for the password twice, with no echo:
+
+```
+dotnet run --project src/backend/DentalClinic.Api -- admin provision --username local.admin --display-name "Local Admin"
+```
+
+The session and anti-forgery cookies are `Secure`, so run both servers over HTTPS. Trust the .NET dev certificate
+once with `dotnet dev-certs https --trust`.
+
+```
+dotnet run --project src/backend/DentalClinic.Api --launch-profile https   # https://localhost:5081
+cd src/web && npm run start:https                                          # https://localhost:4200
+```
+
+Open https://localhost:4200/admin and accept the `ng serve` self-signed certificate once. Over plain HTTP the
+admin API answers `400 auth.https_required`. The other account commands (`reset-password`, `disable`,
+`enable` and `revoke-sessions`) are in the
+[IdentityAccess README](src/backend/Modules/IdentityAccess/README.md).
+
 ### Provisioning real clinic data
 
-There is **no API for creating or editing** doctors, services or schedules. Admin write APIs come only
-after admin authentication and authorization (DEC-007). Until then, the clinic's real catalog (doctors,
+There is **no API for creating or editing** doctors, services or schedules. The admin portal is read-only so far
+(DEC-018); admin write APIs come in later slices. Until then, the clinic's real catalog (doctors,
 services, durations, buffers, working hours) is provisioned by the owner. The owner writes a reviewed SQL
 script against the `clinic` tables, following the shape of `scripts/dev/clinic-sample-data.sql`, and runs it
 with `psql` against the target database. The database constraints reject invalid values and overlapping
@@ -229,6 +257,8 @@ npm start
 - `npm run test:ci` runs the unit tests (Vitest) once.
 - `npm run check:contrast` checks the design-token colour pairs against WCAG AA (no dependencies).
 - `npm start` serves http://localhost:4200 and proxies `/api` and `/health` to the API on port 5080.
+- `npm run start:https` serves https://localhost:4200 and proxies to the API's `https` profile (port 5081). The
+  admin portal requires it (see "Admin portal locally").
 
 If port 4200 is already taken, use `npx ng serve --port 4300` instead of `npm start`.
 

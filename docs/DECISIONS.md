@@ -57,4 +57,75 @@ DEC-017 — Patient verification and booking transaction design (MVP-004).
 **Proposed** in the MVP-004 PR; pending architect and owner approval. The provider choice and all policy values
 remain owner decisions.
 
+DEC-018 — Admin authentication, sessions and read-only staff appointments (MVP-005). Implements the admin half of
+DEC-007.
+
+- **Accounts:** IdentityAccess owns `identity_access.staff_accounts`, `staff_sessions` and `security_audit_events`.
+  There is no registration endpoint, no seed and no default credential. Accounts are created, reset, disabled,
+  enabled and signed out everywhere **only** by the owner-run CLI
+  (`dotnet run --project src/backend/DentalClinic.Api -- admin <command> --username <u>`). The CLI reads the password
+  without echo, applies a strong-password rule and asks for confirmation. It is idempotent and duplicate-safe (unique
+  index).
+- **Role:** one **provisional** role, `clinic_admin` (DB CHECK). There is no role-assignment API or command. The
+  staff role model (receptionist, doctor, …) and its permissions are an **owner decision still pending**.
+- **Passwords:** ASP.NET Core Identity `PasswordHasher` (PBKDF2-HMAC-SHA512, at least 210,000 iterations,
+  configurable upward; weaker hashes are upgraded on login). It is in the shared framework, so there is no new package.
+- **Login:** `POST /api/admin/auth/login`. The account row is locked (`FOR UPDATE`) for the whole attempt, so
+  parallel guesses are serialized. After `MaxFailedAttempts` failures the account locks for `LockoutMinutes`.
+  Unknown users run a dummy hash. Every failure (unknown, wrong password, locked, disabled) returns **one** generic
+  `401 auth.invalid_credentials`. A per-client fixed-window rate limit (`429 rate_limit.exceeded`) also applies.
+- **Sessions:** cookie `__Host-DentalClinic.Admin` (HttpOnly, Secure, SameSite=Strict, Path=/, no Domain, browser
+  session; encrypted by ASP.NET Core Data Protection). It carries a random 256-bit token whose **SHA-256** is the
+  server-side session row. Every request re-validates the session in the database: not revoked, inside the idle
+  timeout and absolute lifetime, account active, role and security stamp unchanged. Logout, password reset, disable
+  and `revoke-sessions` therefore take effect on the **next request**, not at cookie expiry. No token is ever
+  exposed to JavaScript or stored in the browser.
+- **CSRF:** every state-changing `/api/admin` request, **including login and logout**, needs both:
+  - a same-origin `Origin` / `Sec-Fetch-Site` (`403 auth.csrf_origin_rejected`);
+  - an ASP.NET Core antiforgery token in `X-CSRF-TOKEN`, bound to its HttpOnly `__Host-` cookie and to the current
+    identity (`403 auth.csrf_token_invalid`).
+
+  The token is fetched from `GET /api/admin/auth/csrf`, kept in memory only and fetched again after login.
+  SameSite is defence in depth, not the control. There is no CORS configuration at all.
+- **Authorization:** default-deny. The host maps every admin endpoint onto one `/api/admin` group that requires the
+  `clinic_admin` policy. Only `auth/csrf` and `auth/login` opt out, and a test enumerates every route to enforce
+  this. All `/api/admin` responses are `Cache-Control: no-store`. Unauthenticated callers get
+  `401 auth.unauthenticated`; plain-HTTP requests get `400 auth.https_required`. Patient OTP proofs are a different
+  mechanism and never authenticate an admin.
+- **Staff appointments (read-only):** `GET /api/admin/appointments` and `GET /api/admin/appointments/{reference}`.
+  - Booking owns the query.
+  - **Range:** clinic-local inclusive dates, defaulting to clinic today … +6, at most 31 days, converted DST-safely
+    to UTC instants.
+  - **Filters:** doctor, status, reference.
+  - **Paging:** keyset by `(start_at_utc, id)`, `limit` 1–100.
+  - **Labels and contacts:** one batched `IClinicDirectory` call and one batched `IPatientContactReader` call per
+    page. There is no N+1 and no cross-schema join.
+  - **End times:** the response separates `appointmentEndLocal` (treatment end) from `occupiedUntilUtc` (the
+    calendar end, which includes the buffer).
+  - **Fail-closed:** a missing clinic time zone returns `503 admin.clinic_timezone_not_configured`.
+  - **No admin mutations exist yet.**
+- **Settings:** `IdentityAccess:AdminAuth`, all bounded:
+
+  | Setting | Default | Bounds |
+  |---|---|---|
+  | `IdleTimeoutMinutes` | 30 | 5–240 |
+  | `AbsoluteLifetimeHours` | 8 | 1–24 |
+  | `MaxFailedAttempts` | 5 | 3–20 |
+  | `LockoutMinutes` | 15 | 1–1440 |
+  | `LoginRequestsPerMinutePerClient` | 10 | 1–120 |
+  | `PasswordHashIterations` | 210,000 | 210,000–2,000,000 |
+
+  Unlike booking policy these are **security defaults, not clinic policy**: conservative so production is safe
+  without configuration, and adjustable by the owner.
+- **Deployment prerequisites (not chosen here):**
+  - HTTPS end to end as seen by the app.
+  - Behind a TLS-terminating proxy, configure ASP.NET Core forwarded headers with the proxy's known addresses, so
+    scheme, host and client IP are correct; the rate limiter partitions by client IP.
+  - A **persistent, protected Data Protection key ring** shared by all instances. Otherwise sessions and
+    antiforgery tokens become invalid on restart or scale-out (fail closed: users sign in again).
+  - Same-origin hosting of the Angular app and the API (DEC-010).
+
+**Proposed** in the MVP-005 PR; pending architect and owner approval. The role model, session and lockout values,
+and the hosting/proxy/key-storage choices remain owner decisions.
+
 Any change to an approved decision requires an explicit owner decision and an update here.

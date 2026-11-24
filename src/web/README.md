@@ -16,7 +16,7 @@ app/
   shared/ui/                   brand-mark, brand-logo, icon, section-heading, empty-state
   layouts/                     public-layout, admin-layout (shells)
   features/public/             home, booking (presentation only) + public.routes.ts
-  features/admin/              admin dashboard (data-free) + admin.routes.ts
+  features/admin/              auth (session service, interceptor, guards), login, dashboard, appointments + admin.routes.ts
   features/not-found/
   testing/                     shared test helpers
 scripts/check-contrast.mjs     WCAG contrast check of the token palette (npm run check:contrast)
@@ -106,15 +106,21 @@ npm start            # http://localhost:4200  (or: npx ng serve --port 4300)
 | --- | --- |
 | `/` | Home: hero, booking steps, planned capabilities, clinic information (shows "coming soon" until configured) |
 | `/book` | Service → doctor → day → time, then (only when `GET /api/booking/capabilities` says `onlineBooking`) name + E.164 phone → OTP code → **Confirm** (`POST /api/appointments` with an `Idempotency-Key`) → the server's receipt with the booking reference. With online booking off, confirmation is disabled and no patient data is requested. See the root README, "Trying a real booking locally". |
-| `/admin` | Admin shell: non-production preview banner, disabled upcoming sections, empty dashboard |
+| `/admin/login` | Staff sign-in (no registration, no recovery; accounts come from the owner CLI). |
+| `/admin` | Signed-in dashboard: today's appointments and counts for the next 7 days (real API, clinic time). Anonymous visitors are sent to `/admin/login`. |
+| `/admin/appointments` | Week calendar (7 columns from 64rem, a day-by-day agenda on phones) and day list; doctor filter, reference lookup, search over loaded results, "load more". Read-only. |
 | `/anything-else` | 404 page (inside the admin shell for `/admin/...`) |
 
 Accessibility checks and the manual verification checklist: [docs/ui/ACCESSIBILITY.md](../../docs/ui/ACCESSIBILITY.md).
 
 ## Guardrails
 
-- `/admin` is a data-free placeholder. Never load admin data or call admin endpoints from it until backend
-  authorization **and** a frontend route guard exist (docs/DECISIONS.md DEC-007).
+- Admin (DEC-018): the server authorizes every `/api/admin` call; `adminAuthGuard` is only UX. The session is an
+  HttpOnly cookie the app never sees. The anti-forgery token lives **in memory only** and is fetched again after
+  login. Nothing admin-related goes to localStorage, sessionStorage or IndexedDB (tests assert this). Any admin
+  401 ends the session locally and returns to `/admin/login`. Logout revokes the server session and clears private
+  data whatever the server answers. Return URLs are restricted to `/admin` paths. The admin portal needs HTTPS
+  locally: `npm run start:https`.
 - `/book` shows "booked" **only** from the server's 201/200 receipt, never from availability or OTP success.
   The verification token stays in memory, never in storage or URLs. Retries of a confirmation reuse the same
   `Idempotency-Key`; a new time gets a new key.

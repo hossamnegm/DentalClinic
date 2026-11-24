@@ -47,7 +47,12 @@ Run `npm start` in `src/web`, then check:
 - [ ] `/book`: the summary says "تأكيد الحجز غير متاح بعد" and the confirmation button is disabled. There is no
       phone or name field.
 - [ ] `/book`: the status line (aria-live) announces loading, the number of free times, or "no times".
-- [ ] `/admin` shows the "واجهة معاينة فقط" banner. The upcoming sections are not links. No data appears.
+- [ ] `/admin` without a session goes to `/admin/login` (labelled fields, `autocomplete` username/current-password,
+  errors in `role="alert"` linked with `aria-describedby`, one generic failure message). Signed in: the user name
+  and "تسجيل الخروج" are in the top bar; upcoming sections are not links.
+- [ ] `/admin/appointments`: the view toggle buttons expose `aria-pressed`; each week day heading is a button that
+  opens that day; times are clinic-local with Latin digits and read left-to-right (`10:00 – 10:30`); phone numbers
+  are LTR `tel:` links; loading, empty and error states are announced (`aria-live`, `role="alert"`).
 - [ ] OS setting "reduce motion" on: the hero icons do not float and in-page links jump without smooth scrolling.
 - [ ] Browser zoom at 200%: content reflows with no overlap and no horizontal scrolling.
 - [ ] A screen reader (NVDA, VoiceOver or TalkBack) announces landmarks, the menu button state and the page titles.

@@ -1,28 +1,84 @@
+using System.Threading.RateLimiting;
+using DentalClinic.BuildingBlocks.Persistence;
+using DentalClinic.Modules.IdentityAccess.Auth;
+using DentalClinic.Modules.IdentityAccess.Domain;
+using DentalClinic.Modules.IdentityAccess.Persistence;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace DentalClinic.Modules.IdentityAccess;
 
 /// <summary>
-/// Composition entry point for the Identity & Access module (admin users, roles, permissions and security audit).
-/// Placeholder only: no features, tables or business rules are implemented yet.
+/// Composition entry point for the Identity &amp; Access module: staff accounts, cookie sessions, antiforgery and the
+/// security audit trail (MVP-005, proposed DEC-018). No registration endpoint, no default account: accounts come only
+/// from the owner-run <see cref="Cli.AdminCli"/>.
 /// </summary>
 public static class IdentityAccessModule
 {
+    public const string LoginRateLimitPolicy = "admin-login";
+
     public static IServiceCollection AddIdentityAccessModule(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
-        // Register this module's feature-slice handlers and (later) its DbContext here, e.g.
-        // services.AddModuleDbContext<IdentityAccessDbContext>(schema: "identity_access");
+        services.AddModuleDbContext<IdentityAccessDbContext>(IdentityAccessDbContext.Schema);
+        services.TryAddSingleton(TimeProvider.System);
+
+        services.AddOptions<AdminAuthOptions>()
+            .Bind(configuration.GetSection(AdminAuthOptions.SectionName))
+            .Validate(o => !o.Validate().Any(), "IdentityAccess:AdminAuth settings are out of bounds.")
+            .ValidateOnStart();
+
+        services.AddOptions<PasswordHasherOptions>()
+            .Configure<IOptions<AdminAuthOptions>>((hasher, auth) =>
+            {
+                hasher.CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV3;
+                hasher.IterationCount = auth.Value.PasswordHashIterations;
+            });
+        services.AddScoped<IPasswordHasher<StaffAccount>, PasswordHasher<StaffAccount>>();
+        services.AddScoped<AdminSignInService>();
+        services.AddScoped<AdminSessionValidator>();
+
+        services.AddAuthentication(AdminAuthentication.Scheme).AddCookie(AdminAuthentication.Scheme);
+        services.AddOptions<CookieAuthenticationOptions>(AdminAuthentication.Scheme)
+            .Configure<IOptions<AdminAuthOptions>>((cookie, auth) => AdminAuthentication.ConfigureCookie(cookie, auth.Value));
+
+        services.AddAuthorization(authorization => authorization.AddPolicy(AdminAuthentication.PolicyName, policy => policy
+            .AddAuthenticationSchemes(AdminAuthentication.Scheme)
+            .RequireAuthenticatedUser()
+            .RequireRole(StaffRoles.ClinicAdmin)));
+
+        services.AddAntiforgery(AdminAuthentication.ConfigureAntiforgery);
+
+        services.AddRateLimiter(limiter => limiter.AddPolicy(LoginRateLimitPolicy, http =>
+        {
+            var perMinute = http.RequestServices.GetRequiredService<IOptions<AdminAuthOptions>>().Value.LoginRequestsPerMinutePerClient;
+            return RateLimitPartition.GetFixedWindowLimiter(
+                $"admin-login:{http.Connection.RemoteIpAddress?.ToString() ?? "unknown"}",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = perMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
+        }));
+
         return services;
     }
 
     public static IEndpointRouteBuilder MapIdentityAccessEndpoints(this IEndpointRouteBuilder api)
     {
-        // Each feature slice maps its own endpoint(s) here. `api` is the host's "/api" route group;
-        // routes follow the API contract in docs/BOOKING_WORKFLOW.md (e.g. /api/services), not a module prefix.
+        // No public endpoints: admin endpoints are mapped on the protected admin group (MapIdentityAccessAdminEndpoints).
         return api;
+    }
+
+    /// <summary>Maps <c>/auth/*</c> onto the host's protected <c>/api/admin</c> group.</summary>
+    public static IEndpointRouteBuilder MapIdentityAccessAdminEndpoints(this IEndpointRouteBuilder admin)
+    {
+        AdminAuthEndpoints.Map(admin);
+        return admin;
     }
 }

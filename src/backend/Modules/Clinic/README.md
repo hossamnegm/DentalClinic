@@ -67,6 +67,8 @@ ClinicModule.cs    DI + endpoint composition
 ## Contract for other modules
 `DentalClinic.Modules.Clinic.Contracts` (no project or package references) defines `IClinicScheduleReader`.
 `Features/Schedules/ClinicScheduleReader.cs` implements it, and `AddClinicModule` registers it as scoped.
+It also defines `IClinicDirectory`: doctor and service display names for many ids in one call (at most 500 each),
+used by Booking's staff appointment list (MVP-005). `Features/Schedules/ClinicDirectory.cs` implements it.
 For one doctor, service and clinic-local date, it returns one of:
 - `DoctorNotFound`: the doctor is unknown or inactive;
 - `ServiceNotFound`: the service is unknown or inactive;
