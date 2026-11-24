@@ -25,8 +25,10 @@ internal sealed class AppointmentHistoryEntry
         Guid id, Guid appointmentId, Guid operationId, AppointmentAction action, Guid staffAccountId,
         AppointmentStatus fromStatus, AppointmentStatus toStatus,
         DateTime fromStartAtUtc, DateTime fromEndAtUtc, DateTime toStartAtUtc, DateTime toEndAtUtc,
-        string? reason, int versionAfter, DateTime occurredAtUtc)
+        string? reason, int versionAfter, DateTime occurredAtUtc, string fromTimeZoneId, string toTimeZoneId)
     {
+        FromTimeZoneId = fromTimeZoneId;
+        ToTimeZoneId = toTimeZoneId;
         Id = id;
         AppointmentId = appointmentId;
         OperationId = operationId;
@@ -67,6 +69,12 @@ internal sealed class AppointmentHistoryEntry
     public DateTime ToEndAtUtc { get; private set; }
 
     public string? Reason { get; private set; }
+
+    /// <summary>Clinic zone of the previous interval (the original booking zone before a first reschedule).</summary>
+    public string FromTimeZoneId { get; private set; } = string.Empty;
+
+    /// <summary>Clinic zone of the interval after this change.</summary>
+    public string ToTimeZoneId { get; private set; } = string.Empty;
 
     public int VersionAfter { get; private set; }
 

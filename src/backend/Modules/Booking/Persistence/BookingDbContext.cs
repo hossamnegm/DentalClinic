@@ -145,6 +145,8 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
             history.Property(h => h.FromStatus).HasConversion(StatusConverter).HasMaxLength(32).IsRequired();
             history.Property(h => h.ToStatus).HasConversion(StatusConverter).HasMaxLength(32).IsRequired();
             history.Property(h => h.Reason).HasMaxLength(AppointmentHistoryEntry.ReasonMaxLength);
+            history.Property(h => h.FromTimeZoneId).HasMaxLength(64).IsRequired();
+            history.Property(h => h.ToTimeZoneId).HasMaxLength(64).IsRequired();
             history.Property(h => h.FromStartAtUtc).HasColumnType("timestamp with time zone");
             history.Property(h => h.FromEndAtUtc).HasColumnType("timestamp with time zone");
             history.Property(h => h.ToStartAtUtc).HasColumnType("timestamp with time zone");

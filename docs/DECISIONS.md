@@ -170,6 +170,14 @@ rules marked below remain owner decisions.
   - If the service's current duration or buffer differs from the booking, the result is
     `409 booking.service_duration_changed`. The exclusion constraint remains the final arbiter, and a failed
     reschedule keeps the original slot.
+- **Time zone invariant:** `appointments.time_zone_id` is always the clinic zone in which the appointment's
+  **current** interval was validated. It is set at booking and replaced by the then-current clinic zone on
+  reschedule.
+  - Command receipts, outbox events and admin list/detail items (which carry `timeZone`) all use that stored zone,
+    so they agree even after the clinic zone setting changes.
+  - History rows keep `from_time_zone_id` and `to_time_zone_id`; the original booking zone stays as labeled history.
+  - List range filtering uses the currently configured clinic zone.
+  - This defines data consistency only; the real clinic zone is still an owner decision (DEC-008).
 - **Idempotency:**
   - The `Idempotency-Key` header is required.
   - `booking.admin_operations` is unique on `(staff_account_id, key)`. Each record stores the operation, the

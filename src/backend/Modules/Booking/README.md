@@ -294,5 +294,10 @@ an `Idempotency-Key` header and the body field `expectedVersion`.
 | 422 | `booking.slot_not_bookable`, `booking.date_in_past`, `booking.date_beyond_booking_window` |
 | 503 | `booking.temporarily_unavailable`, `booking.availability_not_configured` |
 
-`GET /appointments/{reference}` now also returns `version`, `history` (oldest first) and `allowedActions`. The list
+`GET /appointments/{reference}` now also returns `version`, `history` (oldest first) and `allowedActions`.
+
+**Time zones:**
+- Every item has `timeZone`: the appointment's stored zone, i.e. the zone its current interval was validated in.
+- Its local times, the command receipts and the events all use that zone.
+- History entries carry `fromTimeZone` and `toTimeZone`. The list
 `status` filter accepts every status.

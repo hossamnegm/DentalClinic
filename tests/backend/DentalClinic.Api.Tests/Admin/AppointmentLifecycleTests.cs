@@ -435,6 +435,46 @@ public sealed class AppointmentLifecycleTests(PostgresDatabaseFixture database) 
         Assert.Equal(2, checkedIn.GetProperty("version").GetInt32());
     }
 
+    [Fact]
+    public async Task After_a_clinic_time_zone_change_receipts_events_views_and_storage_agree_on_each_appointments_zone()
+    {
+        // Booked under zone A (Cairo, UTC+2 in January): one appointment will be moved, the other only checked in.
+        await using var cairo = await SeedAsync();
+        var untouched = await BookAsync(cairo.Factory, cairo.Doctor, cairo.Service, Noon, 710);
+
+        // The clinic zone setting changes to B (Riyadh, UTC+3); same database, same doctor hours (now Riyadh-local).
+        await using var riyadh = DevFactory(settings: DevSettings(("Booking:Availability:TimeZoneId", "Asia/Riyadh")));
+        using var admin = await SignedInAsync(riyadh);
+        const string RiyadhNoon = "2030-01-06T09:00:00Z"; // 12:00 Riyadh
+
+        var moved = await CommandAsync(admin, cairo.Reference, "reschedule", new { startAtUtc = RiyadhNoon, expectedVersion = 1, reason = "Zone test" });
+        var movedThenCheckedIn = await CommandAsync(admin, cairo.Reference, "status", new { status = "checked_in", expectedVersion = 2 });
+        var stayedCheckedIn = await CommandAsync(admin, untouched, "status", new { status = "checked_in", expectedVersion = 1 });
+
+        // Moved appointment: validated in Riyadh, so EVERYTHING describes it in Riyadh.
+        Assert.Equal(HttpStatusCode.OK, moved.Status);
+        Assert.Equal("2030-01-06T12:00:00+03:00", moved.Body.RootElement.GetProperty("startLocal").GetString());
+        Assert.Equal("2030-01-06T12:00:00+03:00", movedThenCheckedIn.Body.RootElement.GetProperty("startLocal").GetString());
+        var detail = await DetailAsync(admin, cairo.Reference);
+        Assert.Equal("Asia/Riyadh", detail.GetProperty("timeZone").GetString());
+        Assert.Equal("2030-01-06T12:00:00+03:00", detail.GetProperty("startLocal").GetString());
+        var move = detail.GetProperty("history")[0];
+        Assert.Equal("Africa/Cairo", move.GetProperty("fromTimeZone").GetString()); // original zone kept as history
+        Assert.Equal("2030-01-06T10:00:00+02:00", move.GetProperty("fromStartLocal").GetString());
+        Assert.Equal("Asia/Riyadh", move.GetProperty("toTimeZone").GetString());
+        Assert.Equal("2030-01-06T12:00:00+03:00", move.GetProperty("toStartLocal").GetString());
+        Assert.Equal(1, await RowsAsync($"booking.appointments WHERE reference = '{cairo.Reference}' AND time_zone_id = 'Asia/Riyadh'"));
+        Assert.Equal(2, await RowsAsync("booking.outbox_messages WHERE type IN ('booking.appointment_rescheduled.v1', 'booking.appointment_status_changed.v1') AND payload->>'timeZoneId' = 'Asia/Riyadh'"));
+
+        // Never-moved appointment: still described in its booking zone by the receipt, the list and the event.
+        Assert.Equal("2030-01-06T12:00:00+02:00", stayedCheckedIn.Body.RootElement.GetProperty("startLocal").GetString());
+        var listed = (await admin.GetAsync($"/api/admin/appointments?reference={untouched}&from=2030-01-06&to=2030-01-06")).Body.RootElement.GetProperty("items")[0];
+        Assert.Equal("Africa/Cairo", listed.GetProperty("timeZone").GetString());
+        Assert.Equal("2030-01-06T12:00:00+02:00", listed.GetProperty("startLocal").GetString());
+        Assert.Equal(1, await RowsAsync($"booking.appointments WHERE reference = '{untouched}' AND time_zone_id = 'Africa/Cairo'"));
+        Assert.Equal(1, await RowsAsync("booking.outbox_messages WHERE type = 'booking.appointment_status_changed.v1' AND payload->>'timeZoneId' = 'Africa/Cairo'"));
+    }
+
     private sealed class CallbackObserver(Func<LifecycleCommand, Task> callback) : ILifecycleAttemptObserver
     {
         public Task BeforeWriteAsync(LifecycleCommand command, int attempt, CancellationToken cancellationToken) => callback(command);

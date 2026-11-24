@@ -231,6 +231,12 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("from_status");
 
+                    b.Property<string>("FromTimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("from_time_zone_id");
+
                     b.Property<DateTime>("OccurredAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("occurred_at_utc");
@@ -261,6 +267,12 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("to_status");
+
+                    b.Property<string>("ToTimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("to_time_zone_id");
 
                     b.Property<int>("VersionAfter")
                         .HasColumnType("integer")

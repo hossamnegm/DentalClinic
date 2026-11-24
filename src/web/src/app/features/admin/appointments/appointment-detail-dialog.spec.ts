@@ -167,6 +167,73 @@ describe('appointment detail dialog', () => {
     expect(query('dialog')?.textContent).toContain('لا توجد أوقات متاحة');
   });
 
+  const optionsFor = (date: string, utc: string, local: string) => ({
+    reference: ITEM.reference,
+    version: 1,
+    date,
+    timeZone: 'Africa/Cairo',
+    bookingWindow: { firstDate: '2030-01-05', lastDate: '2030-01-19' },
+    slots: [{ startAtUtc: utc, endAtUtc: utc, startLocal: local, endLocal: local }],
+  });
+  const optionsRequest = (date: string) =>
+    nextRequest((r) => r.request.url === `${URL}/reschedule-options` && r.request.params.get('date') === date, `options ${date}`);
+  const pickDate = async (date: string) => {
+    await settle(); // render the reschedule form first
+    const input = query<HTMLInputElement>('#reschedule-date')!;
+    input.value = date;
+    input.dispatchEvent(new Event('change'));
+    await settle();
+  };
+  const shownSlots = () => [...root().querySelectorAll<HTMLInputElement>('input[name="new-start"]')].map((i) => i.value);
+
+  it('slots of an older date arriving after the newer date never replace them, and only the newer date can be booked', async () => {
+    button('نقل الموعد').click();
+    const dateA = await optionsRequest('2030-01-06'); // initial date A, still in flight
+    await pickDate('2030-01-07'); // staff switches to date B
+    const dateB = await optionsRequest('2030-01-07');
+
+    dateB.flush(optionsFor('2030-01-07', '2030-01-07T09:00:00Z', '2030-01-07T11:00:00+02:00'));
+    await settle();
+    dateA.flush(optionsFor('2030-01-06', '2030-01-06T09:00:00Z', '2030-01-06T11:00:00+02:00')); // stale, arrives last
+    await settle();
+
+    expect(query<HTMLInputElement>('#reschedule-date')!.value).toBe('2030-01-07');
+    expect(shownSlots()).toEqual(['2030-01-07T09:00:00Z']);
+    expect(query('dialog fieldset .dc-skeleton')).toBeNull(); // loading state belongs to B, already done
+    query<HTMLInputElement>('input[name="new-start"]')!.click();
+    const reason = query<HTMLTextAreaElement>('#reschedule-reason')!;
+    reason.value = 'Move to B';
+    reason.dispatchEvent(new Event('input'));
+    await settle();
+    button('تأكيد النقل').click();
+    const post = await command('reschedule');
+    expect(post.request.body).toEqual({ startAtUtc: '2030-01-07T09:00:00Z', reason: 'Move to B', expectedVersion: 1 });
+    post.flush({ status: 'confirmed', version: 2 });
+  });
+
+  it('a stale failure does not overwrite the current success, and changing the date clears the old selection', async () => {
+    button('نقل الموعد').click();
+    const dateA = await optionsRequest('2030-01-06');
+    dateA.flush(optionsFor('2030-01-06', '2030-01-06T09:00:00Z', '2030-01-06T11:00:00+02:00'));
+    await settle();
+    query<HTMLInputElement>('input[name="new-start"]')!.click();
+    await settle();
+
+    await pickDate('2030-01-08');
+    const dateC = await optionsRequest('2030-01-08');
+    expect(shownSlots()).toEqual([]); // A's slots and selection are gone while C loads
+    await pickDate('2030-01-07');
+    const dateB = await optionsRequest('2030-01-07');
+    dateB.flush(optionsFor('2030-01-07', '2030-01-07T09:00:00Z', '2030-01-07T11:00:00+02:00'));
+    await settle();
+    dateC.flush({ code: 'admin.invalid_appointment_query' }, { status: 400, statusText: 'Bad Request' }); // stale error
+    await settle();
+
+    expect(shownSlots()).toEqual(['2030-01-07T09:00:00Z']);
+    expect(query('dialog [role="alert"]')).toBeNull();
+    expect(query<HTMLInputElement>('input[name="new-start"]')!.checked).toBe(false);
+  });
+
   it('closing the dialog drops the private detail', async () => {
     button('إغلاق').click();
     await settle();

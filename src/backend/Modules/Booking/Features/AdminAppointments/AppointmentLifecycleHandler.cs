@@ -185,7 +185,7 @@ internal sealed partial class AppointmentLifecycleHandler(
         var fromStatus = appointment.Status;
         var fromStart = appointment.StartAtUtc;
         var fromEnd = appointment.EndAtUtc;
-        var timeZone = TimeZoneInfo.FindSystemTimeZoneById(appointment.TimeZoneId);
+        var fromTimeZoneId = appointment.TimeZoneId;
 
         // 4. Validate and apply in memory.
         switch (command.Action)
@@ -216,13 +216,16 @@ internal sealed partial class AppointmentLifecycleHandler(
                     return Fail(failure);
                 }
 
-                appointment.Reschedule(check.Slot!.StartAtUtc, check.Slot.EndAtUtc, now);
+                // The new interval was validated in the CURRENT clinic zone: it becomes the appointment's zone.
+                appointment.Reschedule(check.Slot!.StartAtUtc, check.Slot.EndAtUtc, check.TimeZone!.Id, now);
                 entry.Move(check.Slot.StartAtUtc, check.Slot.EndAtUtc, now);
-                timeZone = check.TimeZone!;
                 break;
         }
 
         await observer.BeforeWriteAsync(command, attempt, cancellationToken);
+
+        // Every surface (receipt, event, admin views) uses the appointment's stored zone (DEC-019 invariant).
+        var timeZone = TimeZoneInfo.FindSystemTimeZoneById(appointment.TimeZoneId);
 
         // 5. Writes: history + outbox event + idempotency record, all in this transaction.
         var operationId = Guid.CreateVersion7();
@@ -240,7 +243,8 @@ internal sealed partial class AppointmentLifecycleHandler(
 
         db.AppointmentHistory.Add(new AppointmentHistoryEntry(
             historyId, appointment.Id, operationId, command.Action, command.StaffAccountId, fromStatus, appointment.Status,
-            fromStart, fromEnd, appointment.StartAtUtc, appointment.EndAtUtc, command.Reason, appointment.Version, now));
+            fromStart, fromEnd, appointment.StartAtUtc, appointment.EndAtUtc, command.Reason, appointment.Version, now,
+            fromTimeZoneId, appointment.TimeZoneId));
         db.OutboxMessages.Add(new OutboxMessage(
             messageId,
             LifecycleEvents.TypeFor(command.Action),

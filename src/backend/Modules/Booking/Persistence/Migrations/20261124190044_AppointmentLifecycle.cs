@@ -72,6 +72,8 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                     to_start_at_utc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     to_end_at_utc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                    from_time_zone_id = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    to_time_zone_id = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
                     version_after = table.Column<int>(type: "integer", nullable: false),
                     occurred_at_utc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
                 },

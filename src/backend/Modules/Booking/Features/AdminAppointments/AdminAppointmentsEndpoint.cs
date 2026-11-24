@@ -35,7 +35,8 @@ public record AdminAppointmentDto(
     AdminNamedRef Service,
     AdminPatientRef Patient,
     DateTime CreatedAtUtc,
-    int Version);
+    int Version,
+    string TimeZone);
 
 /// <summary>One committed staff change. Times are clinic-local; the reason is staff-entered text (admin-only).</summary>
 public sealed record AdminAppointmentHistoryDto(
@@ -45,6 +46,8 @@ public sealed record AdminAppointmentHistoryDto(
     string ToStatus,
     DateTimeOffset FromStartLocal,
     DateTimeOffset ToStartLocal,
+    string FromTimeZone,
+    string ToTimeZone,
     string? Reason,
     Guid StaffAccountId,
     int VersionAfter,
@@ -247,12 +250,14 @@ internal static class AdminAppointmentsEndpoint
             .Where(h => h.AppointmentId == appointment.Id)
             .OrderBy(h => h.VersionAfter)
             .ToListAsync(cancellationToken);
-        var local = (DateTime utc) => TimeZoneInfo.ConvertTime(new DateTimeOffset(utc, TimeSpan.Zero), timeZone);
+        static DateTimeOffset Local(DateTime utc, string zone) =>
+            TimeZoneInfo.ConvertTime(new DateTimeOffset(utc, TimeSpan.Zero), TimeZoneInfo.FindSystemTimeZoneById(zone));
         return TypedResults.Ok(new AdminAppointmentDetailDto(
             item,
             [.. history.Select(h => new AdminAppointmentHistoryDto(
                 h.Id, BookingDbContext.ActionToDatabase(h.Action), StatusName(h.FromStatus), StatusName(h.ToStatus),
-                local(h.FromStartAtUtc), local(h.ToStartAtUtc), h.Reason, h.StaffAccountId, h.VersionAfter, h.OccurredAtUtc))],
+                Local(h.FromStartAtUtc, h.FromTimeZoneId), Local(h.ToStartAtUtc, h.ToTimeZoneId), h.FromTimeZoneId, h.ToTimeZoneId,
+                h.Reason, h.StaffAccountId, h.VersionAfter, h.OccurredAtUtc))],
             AllowedActions(appointment, clock.GetUtcNow().UtcDateTime)));
     }
 
@@ -286,13 +291,16 @@ internal static class AdminAppointmentsEndpoint
         return [.. page.Select(a =>
         {
             contacts.TryGetValue(a.PatientId, out var contact);
+            // Local times use the appointment's OWN stored zone (the zone its current interval was validated in), so
+            // list, detail, command receipts and events agree even after the clinic zone setting changes (DEC-019).
+            var zone = TimeZoneInfo.FindSystemTimeZoneById(a.TimeZoneId);
             return new AdminAppointmentDto(
                 a.Id,
                 a.Reference,
                 StatusName(a.Status),
                 a.StartAtUtc,
-                TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc, TimeSpan.Zero), timeZone),
-                TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc.AddMinutes(a.DurationMinutes), TimeSpan.Zero), timeZone),
+                TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc, TimeSpan.Zero), zone),
+                TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc.AddMinutes(a.DurationMinutes), TimeSpan.Zero), zone),
                 a.DurationMinutes,
                 a.BufferMinutes,
                 a.EndAtUtc,
@@ -300,7 +308,8 @@ internal static class AdminAppointmentsEndpoint
                 new AdminNamedRef(a.ServiceId, labels.ServiceNames.GetValueOrDefault(a.ServiceId)),
                 new AdminPatientRef(a.PatientId, contact?.FullName, contact?.PhoneE164),
                 a.CreatedAtUtc,
-                a.Version);
+                a.Version,
+                zone.Id);
         })];
     }
 

@@ -58,6 +58,12 @@ export class AppointmentDetailDialog {
 
   private reference = '';
   private attemptKey: string | null = null;
+  /**
+   * Monotonic request ids. Only the response of the LATEST request may touch state: an older reschedule-options or
+   * detail response (another date, another appointment, or a closed dialog) is discarded when it arrives.
+   */
+  private optionsRequest = 0;
+  private detailRequest = 0;
 
   protected readonly statusLabel = STATUS_LABEL;
   protected readonly historyLabel = ACTION_HISTORY_LABEL;
@@ -72,6 +78,7 @@ export class AppointmentDetailDialog {
 
   /** Opens the dialog for one appointment reference and loads it from the server. */
   open(reference: string): void {
+    this.invalidateRequests();
     this.reference = reference;
     this.resetForm();
     this.notice.set(null);
@@ -86,6 +93,7 @@ export class AppointmentDetailDialog {
   }
 
   protected onClosed(): void {
+    this.invalidateRequests();
     this.detail.set(null); // private data does not outlive the dialog
     this.options.set(null);
     this.resetForm();
@@ -93,15 +101,18 @@ export class AppointmentDetailDialog {
   }
 
   protected async load(): Promise<void> {
+    const id = ++this.detailRequest;
     this.loading.set(true);
     this.loadError.set(null);
     try {
-      this.detail.set(await firstValueFrom(this.http.get<AdminAppointmentDetail>(`${ADMIN_APPOINTMENTS_URL}/${this.reference}`)));
+      const detail = await firstValueFrom(this.http.get<AdminAppointmentDetail>(`${ADMIN_APPOINTMENTS_URL}/${this.reference}`));
+      if (id !== this.detailRequest) return;
+      this.detail.set(detail);
       this.stale.set(false);
     } catch (error) {
-      this.loadError.set(ADMIN_LOAD_ERROR_TEXT[adminLoadError(error)]);
+      if (id === this.detailRequest) this.loadError.set(ADMIN_LOAD_ERROR_TEXT[adminLoadError(error)]);
     } finally {
-      this.loading.set(false);
+      if (id === this.detailRequest) this.loading.set(false);
     }
   }
 
@@ -113,6 +124,7 @@ export class AppointmentDetailDialog {
   protected startReschedule(): void {
     this.resetForm();
     this.mode.set('reschedule');
+    this.options.set(null);
     const current = this.detail();
     if (current) {
       this.rescheduleDate.set(localDate(current.startLocal));
@@ -137,27 +149,30 @@ export class AppointmentDetailDialog {
   protected async pickDate(value: string): Promise<void> {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
     this.rescheduleDate.set(value);
-    this.selectedStart.set(null);
+    this.selectedStart.set(null); // a slot of another date must never stay selected
+    this.options.set(null); // nor stay visible while the new date loads
+    this.attemptKey = null;
     await this.loadOptions();
   }
 
   /** Loads the server's free starts; keepError leaves a conflict message visible while refreshing. */
   protected async loadOptions(keepError = false): Promise<void> {
+    const id = ++this.optionsRequest;
+    const date = this.rescheduleDate();
     this.optionsLoading.set(true);
     if (!keepError) this.error.set(null);
     try {
-      this.options.set(
-        await firstValueFrom(
-          this.http.get<RescheduleOptions>(`${ADMIN_APPOINTMENTS_URL}/${this.reference}/reschedule-options`, {
-            params: { date: this.rescheduleDate() },
-          }),
-        ),
+      const options = await firstValueFrom(
+        this.http.get<RescheduleOptions>(`${ADMIN_APPOINTMENTS_URL}/${this.reference}/reschedule-options`, { params: { date } }),
       );
+      if (id !== this.optionsRequest) return; // superseded: another date or appointment was chosen meanwhile
+      this.options.set(options);
     } catch (error) {
+      if (id !== this.optionsRequest) return;
       this.options.set(null);
       this.error.set(this.messageFor(error));
     } finally {
-      this.optionsLoading.set(false);
+      if (id === this.optionsRequest) this.optionsLoading.set(false);
     }
   }
 
@@ -174,7 +189,11 @@ export class AppointmentDetailDialog {
   }
 
   protected confirmReschedule(): Promise<void> {
-    if (!this.selectedStart()) {
+    const shown = this.options();
+    const start = this.selectedStart();
+    // Defence in depth: the start must be one of the slots listed for the date shown in the date field.
+    if (!start || !shown || shown.date !== this.rescheduleDate() || !shown.slots.some((s) => s.startAtUtc === start)) {
+      this.selectedStart.set(null);
       this.error.set('اختر وقتًا جديدًا من القائمة.');
       return Promise.resolve();
     }
@@ -229,6 +248,13 @@ export class AppointmentDetailDialog {
       if (error.status === 400) return 'تحقّق من البيانات المدخلة ثم حاول مرة أخرى.';
     }
     return ADMIN_LOAD_ERROR_TEXT[adminLoadError(error)];
+  }
+
+  private invalidateRequests(): void {
+    this.optionsRequest++;
+    this.detailRequest++;
+    this.optionsLoading.set(false);
+    this.loading.set(false);
   }
 
   private resetForm(): void {

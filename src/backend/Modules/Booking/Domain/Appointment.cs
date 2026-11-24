@@ -94,8 +94,12 @@ internal sealed class Appointment
         Touch(nowUtc);
     }
 
-    /// <summary>Moves a confirmed appointment; duration and buffer stay the booked snapshot.</summary>
-    public void Reschedule(DateTime startAtUtc, DateTime endAtUtc, DateTime nowUtc)
+    /// <summary>
+    /// Moves a confirmed appointment; duration and buffer stay the booked snapshot. <paramref name="timeZoneId"/> is the
+    /// clinic zone the new interval was validated in: <see cref="TimeZoneId"/> always describes the CURRENT interval
+    /// (DEC-019), and the previous zone is kept in the history row.
+    /// </summary>
+    public void Reschedule(DateTime startAtUtc, DateTime endAtUtc, string timeZoneId, DateTime nowUtc)
     {
         if (Status != AppointmentStatus.Confirmed)
         {
@@ -104,6 +108,7 @@ internal sealed class Appointment
 
         StartAtUtc = startAtUtc;
         EndAtUtc = endAtUtc;
+        TimeZoneId = timeZoneId;
         Touch(nowUtc);
     }
 
