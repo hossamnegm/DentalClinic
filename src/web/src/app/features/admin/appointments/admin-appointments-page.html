@@ -120,7 +120,7 @@
             } @else {
               <ul class="day__list">
                 @for (item of column.items; track item.id) {
-                  <li><dc-appointment-item [appointment]="item" [compact]="true" /></li>
+                  <li><dc-appointment-item [appointment]="item" [compact]="true" [actionable]="true" (openDetails)="openDetails($event)" /></li>
                 }
               </ul>
             }
@@ -130,7 +130,7 @@
     } @else {
       <ul class="list">
         @for (item of visible(); track item.id) {
-          <li><dc-appointment-item [appointment]="item" /></li>
+          <li><dc-appointment-item [appointment]="item" [actionable]="true" (openDetails)="openDetails($event)" /></li>
         }
       </ul>
     }
@@ -144,4 +144,6 @@
       </div>
     }
   </section>
+
+  <dc-appointment-detail-dialog (changed)="refresh()" />
 </div>

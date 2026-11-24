@@ -1,5 +1,5 @@
 import { HttpClient, httpResource } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { EmptyState } from '../../../shared/ui/empty-state/empty-state';
 import { Icon } from '../../../shared/ui/icon/icon';
@@ -26,6 +26,7 @@ import {
   groupByLocalDate,
   matchesSearch,
 } from './admin-appointments-api';
+import { AppointmentDetailDialog } from './appointment-detail-dialog';
 import { AppointmentItem } from './appointment-item';
 
 type View = 'week' | 'day';
@@ -46,7 +47,7 @@ interface DayColumn {
  */
 @Component({
   selector: 'dc-admin-appointments-page',
-  imports: [EmptyState, Icon, SectionHeading, AppointmentItem],
+  imports: [EmptyState, Icon, SectionHeading, AppointmentItem, AppointmentDetailDialog],
   templateUrl: './admin-appointments-page.html',
   styleUrl: './admin-appointments-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -54,6 +55,7 @@ interface DayColumn {
 export class AdminAppointmentsPage {
   private readonly http = inject(HttpClient);
   private requestId = 0;
+  private readonly details = viewChild.required(AppointmentDetailDialog);
 
   protected readonly view = signal<View>('week');
   /** First clinic-local day shown; null = the server's default (clinic "today"). */
@@ -150,6 +152,16 @@ export class AdminAppointmentsPage {
     const wasReference = this.referenceSearch();
     this.search.set(value);
     if (this.referenceSearch() !== wasReference) void this.load();
+  }
+
+  /** Opens the server-backed detail (history + allowed actions) for one appointment. */
+  protected openDetails(item: AdminAppointment): void {
+    this.details().open(item.reference);
+  }
+
+  /** After a committed staff change: reload the current view from the server (no optimistic edits). */
+  protected refresh(): void {
+    void this.load();
   }
 
   protected retry(): void {

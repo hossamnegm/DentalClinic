@@ -27,6 +27,10 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
 
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
+    public DbSet<AppointmentHistoryEntry> AppointmentHistory => Set<AppointmentHistoryEntry>();
+
+    public DbSet<AdminOperationRecord> AdminOperations => Set<AdminOperationRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
@@ -56,7 +60,8 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
         {
             appointment.ToTable("appointments", t =>
             {
-                t.HasCheckConstraint("ck_appointments_status", "status IN ('confirmed')");
+                t.HasCheckConstraint("ck_appointments_status", "status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled')");
+                t.HasCheckConstraint("ck_appointments_version", "version >= 1");
                 t.HasCheckConstraint("ck_appointments_end_after_start", "end_at_utc > start_at_utc");
                 t.HasCheckConstraint("ck_appointments_duration", "duration_minutes > 0 AND buffer_minutes >= 0");
                 t.HasCheckConstraint("ck_appointments_reference_format", $"reference ~ '{BookingReference.DatabasePattern}'");
@@ -70,6 +75,7 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
             appointment.Property(a => a.TimeZoneId).HasMaxLength(64).IsRequired();
             appointment.Property(a => a.CreatedAtUtc).HasColumnType("timestamp with time zone");
             appointment.Property(a => a.UpdatedAtUtc).HasColumnType("timestamp with time zone");
+            appointment.Property(a => a.Version).HasDefaultValue(1).IsRequired();
             appointment.HasIndex(a => a.Reference).IsUnique();
             appointment.HasIndex(a => a.VerificationProofId).IsUnique(); // a verification proof books at most once
             appointment.HasIndex(a => a.CalendarEntryId).IsUnique();
@@ -122,6 +128,55 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
             message.HasIndex(m => new { m.Status, m.NextAttemptAtUtc });
         });
 
+        modelBuilder.Entity<AppointmentHistoryEntry>(history =>
+        {
+            history.ToTable("appointment_history", t =>
+            {
+                t.HasCheckConstraint("ck_appointment_history_action", "action IN ('status_changed', 'cancelled', 'rescheduled')");
+                t.HasCheckConstraint("ck_appointment_history_from_status", "from_status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled')");
+                t.HasCheckConstraint("ck_appointment_history_to_status", "to_status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled')");
+                t.HasCheckConstraint("ck_appointment_history_reason", $"reason IS NULL OR char_length(reason) BETWEEN 1 AND {AppointmentHistoryEntry.ReasonMaxLength}");
+                t.HasCheckConstraint("ck_appointment_history_intervals", "from_end_at_utc > from_start_at_utc AND to_end_at_utc > to_start_at_utc");
+                t.HasCheckConstraint("ck_appointment_history_version", "version_after >= 2");
+            });
+            history.HasKey(h => h.Id);
+            history.Property(h => h.Id).ValueGeneratedNever();
+            history.Property(h => h.Action).HasConversion(ActionConverter).HasMaxLength(32).IsRequired();
+            history.Property(h => h.FromStatus).HasConversion(StatusConverter).HasMaxLength(32).IsRequired();
+            history.Property(h => h.ToStatus).HasConversion(StatusConverter).HasMaxLength(32).IsRequired();
+            history.Property(h => h.Reason).HasMaxLength(AppointmentHistoryEntry.ReasonMaxLength);
+            history.Property(h => h.FromStartAtUtc).HasColumnType("timestamp with time zone");
+            history.Property(h => h.FromEndAtUtc).HasColumnType("timestamp with time zone");
+            history.Property(h => h.ToStartAtUtc).HasColumnType("timestamp with time zone");
+            history.Property(h => h.ToEndAtUtc).HasColumnType("timestamp with time zone");
+            history.Property(h => h.OccurredAtUtc).HasColumnType("timestamp with time zone");
+            history.HasIndex(h => h.OperationId).IsUnique(); // one history row per staff operation
+            history.HasIndex(h => new { h.AppointmentId, h.VersionAfter }).IsUnique(); // one change per version
+            history.HasOne<Appointment>().WithMany().HasForeignKey(h => h.AppointmentId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AdminOperationRecord>(operation =>
+        {
+            operation.ToTable("admin_operations", t =>
+            {
+                t.HasCheckConstraint("ck_admin_operations_key_format", "key ~ '^[A-Za-z0-9_-]{16,100}$'");
+                t.HasCheckConstraint("ck_admin_operations_fingerprint_length", "octet_length(request_fingerprint) = 32");
+                t.HasCheckConstraint("ck_admin_operations_operation", "operation IN ('status_changed', 'cancelled', 'rescheduled')");
+                t.HasCheckConstraint("ck_admin_operations_expiry", "expires_at_utc > created_at_utc");
+            });
+            operation.HasKey(o => o.Id);
+            operation.Property(o => o.Id).ValueGeneratedNever();
+            operation.Property(o => o.Key).HasMaxLength(100).IsRequired();
+            operation.Property(o => o.Operation).HasConversion(ActionConverter).HasMaxLength(32).IsRequired();
+            operation.Property(o => o.RequestFingerprint).IsRequired();
+            operation.Property(o => o.ResponseBody).HasColumnType("jsonb").IsRequired();
+            operation.Property(o => o.CreatedAtUtc).HasColumnType("timestamp with time zone");
+            operation.Property(o => o.ExpiresAtUtc).HasColumnType("timestamp with time zone");
+            operation.HasIndex(o => new { o.StaffAccountId, o.Key }).IsUnique();
+            operation.HasIndex(o => o.ExpiresAtUtc);
+            operation.HasOne<Appointment>().WithMany().HasForeignKey(o => o.AppointmentId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.UseSnakeCaseNames();
     }
 
@@ -132,16 +187,29 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
         status => StatusToDatabase(status),
         value => StatusFromDatabase(value));
 
-    private static string StatusToDatabase(AppointmentStatus status) => status switch
+    private static string StatusToDatabase(AppointmentStatus status) => AppointmentTransitions.ToApi(status);
+
+    private static AppointmentStatus StatusFromDatabase(string value) =>
+        AppointmentTransitions.FromApi(value) ?? throw new InvalidOperationException($"Unknown appointment status '{value}'.");
+
+    private static readonly ValueConverter<AppointmentAction, string> ActionConverter = new(
+        action => ActionToDatabase(action),
+        value => ActionFromDatabase(value));
+
+    internal static string ActionToDatabase(AppointmentAction action) => action switch
     {
-        AppointmentStatus.Confirmed => "confirmed",
-        _ => throw new ArgumentOutOfRangeException(nameof(status)),
+        AppointmentAction.StatusChanged => "status_changed",
+        AppointmentAction.Cancelled => "cancelled",
+        AppointmentAction.Rescheduled => "rescheduled",
+        _ => throw new ArgumentOutOfRangeException(nameof(action)),
     };
 
-    private static AppointmentStatus StatusFromDatabase(string value) => value switch
+    private static AppointmentAction ActionFromDatabase(string value) => value switch
     {
-        "confirmed" => AppointmentStatus.Confirmed,
-        _ => throw new InvalidOperationException($"Unknown appointment status '{value}'."),
+        "status_changed" => AppointmentAction.StatusChanged,
+        "cancelled" => AppointmentAction.Cancelled,
+        "rescheduled" => AppointmentAction.Rescheduled,
+        _ => throw new InvalidOperationException($"Unknown appointment action '{value}'."),
     };
 
     private static readonly ValueConverter<OutboxStatus, string> OutboxStatusConverter = new(

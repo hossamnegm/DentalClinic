@@ -4,7 +4,7 @@ import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 export interface AdminAppointment {
   readonly id: string;
   readonly reference: string;
-  readonly status: 'confirmed' | string;
+  readonly status: AppointmentStatus;
   readonly startAtUtc: string;
   /** Clinic-local start with offset, e.g. "2030-01-06T10:00:00+02:00". */
   readonly startLocal: string;
@@ -18,6 +18,76 @@ export interface AdminAppointment {
   readonly service: { readonly id: string; readonly name: string | null };
   readonly patient: { readonly id: string; readonly fullName: string | null; readonly phoneE164: string | null };
   readonly createdAtUtc: string;
+  /** Optimistic-concurrency version; send it back as expectedVersion with every command. */
+  readonly version: number;
+}
+
+export type AppointmentStatus = 'confirmed' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled';
+
+export const STATUS_LABEL: Record<AppointmentStatus, string> = {
+  confirmed: 'مؤكَّد',
+  checked_in: 'حضر المريض',
+  in_progress: 'قيد العلاج',
+  completed: 'مكتمل',
+  cancelled: 'ملغى',
+};
+
+/** Action names returned by the server in allowedActions (DEC-019). */
+export type AppointmentAction = 'checked_in' | 'in_progress' | 'completed' | 'cancel' | 'reschedule';
+
+export const STATUS_ACTION_LABEL: Partial<Record<AppointmentAction, string>> = {
+  checked_in: 'تسجيل الحضور',
+  in_progress: 'بدء العلاج',
+  completed: 'إنهاء الموعد',
+};
+
+export interface AppointmentHistoryEntry {
+  readonly id: string;
+  readonly action: 'status_changed' | 'cancelled' | 'rescheduled';
+  readonly fromStatus: AppointmentStatus;
+  readonly toStatus: AppointmentStatus;
+  readonly fromStartLocal: string;
+  readonly toStartLocal: string;
+  readonly reason: string | null;
+  readonly staffAccountId: string;
+  readonly versionAfter: number;
+  readonly occurredAtUtc: string;
+}
+
+/** GET /api/admin/appointments/{reference} */
+export interface AdminAppointmentDetail extends AdminAppointment {
+  readonly history: readonly AppointmentHistoryEntry[];
+  readonly allowedActions: readonly AppointmentAction[];
+}
+
+/** GET /api/admin/appointments/{reference}/reschedule-options?date= */
+export interface RescheduleOptions {
+  readonly reference: string;
+  readonly version: number;
+  readonly date: string;
+  readonly timeZone: string;
+  readonly bookingWindow: { readonly firstDate: string; readonly lastDate: string };
+  readonly slots: readonly { readonly startAtUtc: string; readonly endAtUtc: string; readonly startLocal: string; readonly endLocal: string }[];
+}
+
+/** Stable command failure messages, keyed by the server's problem `code`. */
+export const COMMAND_ERROR_TEXT: Record<string, string> = {
+  'booking.appointment_version_mismatch': 'غيّر شخص آخر هذا الموعد بعد فتحه. أعد التحميل لرؤية حالته الحالية ثم حاول مجددًا.',
+  'booking.invalid_state_transition': 'حالة الموعد الحالية لا تسمح بهذا الإجراء. أعد التحميل.',
+  'booking.appointment_not_reschedulable': 'يمكن نقل المواعيد المؤكَّدة التي لم تبدأ فقط.',
+  'booking.slot_unavailable': 'هذا الوقت لم يعد متاحًا. اختر وقتًا آخر من القائمة المحدَّثة.',
+  'booking.slot_not_bookable': 'هذا الوقت غير متاح للحجز حاليًا. اختر وقتًا من القائمة.',
+  'booking.service_duration_changed': 'تغيّرت مدة الخدمة منذ الحجز، لذلك لا يمكن نقل هذا الموعد دون تغيير مدة العلاج.',
+  'booking.reschedule_unchanged': 'الوقت الجديد هو نفس الوقت الحالي.',
+  'booking.idempotency_key_conflict': 'تعذّر تنفيذ الطلب. أعد المحاولة.',
+  'booking.date_in_past': 'التاريخ المختار في الماضي.',
+  'booking.date_beyond_booking_window': 'التاريخ المختار خارج نافذة الحجز.',
+};
+
+export function newOperationKey(): string {
+  return typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 export interface AdminAppointmentPage {

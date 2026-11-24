@@ -66,7 +66,7 @@ const DASHBOARD_LIMIT = 100;
           <li class="stat dc-card">
             <span class="dc-icon-tile"><dc-icon name="clipboard" /></span>
             <span class="stat__label">خلال 7 أيام</span>
-            <span class="stat__value">{{ countLabel(current.items.length, !!current.nextCursor) }}</span>
+            <span class="stat__value">{{ countLabel(activeItems().length, !!current.nextCursor) }}</span>
           </li>
           <li class="stat dc-card">
             <span class="dc-icon-tile"><dc-icon name="clock" /></span>
@@ -182,9 +182,11 @@ export class AdminDashboardPage {
   protected readonly errorText = computed(() => (this.error() ? ADMIN_LOAD_ERROR_TEXT[this.error()!] : ''));
   protected readonly today = computed<readonly AdminAppointment[]>(() => {
     const page = this.page();
-    return page ? page.items.filter((item) => localDate(item.startLocal) === page.from) : [];
+    return page ? page.items.filter((item) => item.status !== 'cancelled' && localDate(item.startLocal) === page.from) : [];
   });
   /** Today is incomplete only if the page is cut off while still inside today. */
+  /** Cancelled appointments stay visible in the calendar but are not counted here. */
+  protected readonly activeItems = computed(() => (this.page()?.items ?? []).filter((item) => item.status !== 'cancelled'));
   protected readonly todayIsPartial = computed(() => {
     const page = this.page();
     return !!page?.nextCursor && page.items.every((item) => localDate(item.startLocal) === page.from);
@@ -192,7 +194,7 @@ export class AdminDashboardPage {
   protected readonly todayLabel = computed(() => (this.page() ? formatLongDate(this.page()!.from) : ''));
   protected readonly nextLabel = computed(() => {
     const now = Date.now();
-    const next = this.page()?.items.find((item) => Date.parse(item.startAtUtc) >= now);
+    const next = this.activeItems().find((item) => Date.parse(item.startAtUtc) >= now);
     if (!next) return 'لا يوجد';
     const day = localDate(next.startLocal);
     return `${day === this.page()!.from ? 'اليوم' : formatLongDate(day)} ${localTime(next.startLocal)}`;

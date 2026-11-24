@@ -23,6 +23,75 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.AdminOperationRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AppointmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("appointment_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Operation")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("operation");
+
+                    b.Property<byte[]>("RequestFingerprint")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("request_fingerprint");
+
+                    b.Property<string>("ResponseBody")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("response_body");
+
+                    b.Property<Guid>("StaffAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_account_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_admin_operations");
+
+                    b.HasIndex("AppointmentId")
+                        .HasDatabaseName("ix_admin_operations_appointment_id");
+
+                    b.HasIndex("ExpiresAtUtc")
+                        .HasDatabaseName("ix_admin_operations_expires_at_utc");
+
+                    b.HasIndex("StaffAccountId", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_admin_operations_staff_account_id_key");
+
+                    b.ToTable("admin_operations", "booking", t =>
+                        {
+                            t.HasCheckConstraint("ck_admin_operations_expiry", "expires_at_utc > created_at_utc");
+
+                            t.HasCheckConstraint("ck_admin_operations_fingerprint_length", "octet_length(request_fingerprint) = 32");
+
+                            t.HasCheckConstraint("ck_admin_operations_key_format", "key ~ '^[A-Za-z0-9_-]{16,100}$'");
+
+                            t.HasCheckConstraint("ck_admin_operations_operation", "operation IN ('status_changed', 'cancelled', 'rescheduled')");
+                        });
+                });
+
             modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.Appointment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -91,6 +160,12 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("verification_proof_id");
 
+                    b.Property<int>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
                     b.HasKey("Id")
                         .HasName("pk_appointments");
 
@@ -120,7 +195,101 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_appointments_reference_format", "reference ~ '^DC-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$'");
 
-                            t.HasCheckConstraint("ck_appointments_status", "status IN ('confirmed')");
+                            t.HasCheckConstraint("ck_appointments_status", "status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled')");
+
+                            t.HasCheckConstraint("ck_appointments_version", "version >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.AppointmentHistoryEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("AppointmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("appointment_id");
+
+                    b.Property<DateTime>("FromEndAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("from_end_at_utc");
+
+                    b.Property<DateTime>("FromStartAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("from_start_at_utc");
+
+                    b.Property<string>("FromStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("from_status");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at_utc");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("StaffAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_account_id");
+
+                    b.Property<DateTime>("ToEndAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("to_end_at_utc");
+
+                    b.Property<DateTime>("ToStartAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("to_start_at_utc");
+
+                    b.Property<string>("ToStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("to_status");
+
+                    b.Property<int>("VersionAfter")
+                        .HasColumnType("integer")
+                        .HasColumnName("version_after");
+
+                    b.HasKey("Id")
+                        .HasName("pk_appointment_history");
+
+                    b.HasIndex("OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_appointment_history_operation_id");
+
+                    b.HasIndex("AppointmentId", "VersionAfter")
+                        .IsUnique()
+                        .HasDatabaseName("ix_appointment_history_appointment_id_version_after");
+
+                    b.ToTable("appointment_history", "booking", t =>
+                        {
+                            t.HasCheckConstraint("ck_appointment_history_action", "action IN ('status_changed', 'cancelled', 'rescheduled')");
+
+                            t.HasCheckConstraint("ck_appointment_history_from_status", "from_status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled')");
+
+                            t.HasCheckConstraint("ck_appointment_history_intervals", "from_end_at_utc > from_start_at_utc AND to_end_at_utc > to_start_at_utc");
+
+                            t.HasCheckConstraint("ck_appointment_history_reason", "reason IS NULL OR char_length(reason) BETWEEN 1 AND 500");
+
+                            t.HasCheckConstraint("ck_appointment_history_to_status", "to_status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled')");
+
+                            t.HasCheckConstraint("ck_appointment_history_version", "version_after >= 2");
                         });
                 });
 
@@ -321,6 +490,16 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.AdminOperationRecord", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.Booking.Domain.Appointment", null)
+                        .WithMany()
+                        .HasForeignKey("AppointmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_admin_operations_appointments_appointment_id");
+                });
+
             modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.Appointment", b =>
                 {
                     b.HasOne("DentalClinic.Modules.Booking.Domain.CalendarEntry", null)
@@ -329,6 +508,16 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_appointments_calendar_entries_calendar_entry_id");
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.AppointmentHistoryEntry", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.Booking.Domain.Appointment", null)
+                        .WithMany()
+                        .HasForeignKey("AppointmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_appointment_history_appointments_appointment_id");
                 });
 
             modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.IdempotencyRecord", b =>

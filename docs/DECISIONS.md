@@ -128,4 +128,73 @@ DEC-007.
 **Proposed** in the MVP-005 PR; pending architect and owner approval. The role model, session and lockout values,
 and the hosting/proxy/key-storage choices remain owner decisions.
 
+DEC-019 — Staff appointment lifecycle: transitions, mutations and concurrency (MVP-006). **Proposed**; the clinic
+rules marked below remain owner decisions.
+
+- **States and transitions** (technical matrix, owner review pending):
+
+  | From | Allowed next states |
+  |---|---|
+  | `confirmed` | `checked_in`, `cancelled` |
+  | `checked_in` | `in_progress`, `cancelled` |
+  | `in_progress` | `completed` |
+  | `completed`, `cancelled` | none (terminal) |
+
+  - Forward-only: no rewinds, no changes after a terminal state. Otherwise `409 booking.invalid_state_transition`.
+  - **NoShow is reserved** and not implemented until the owner sets its timing rule.
+  - There is no time rule for check-in or for completing an appointment (e.g. a grace period); that is an owner
+    decision.
+- **Routes** (host `/api/admin` group: `clinic_admin`, origin + antiforgery, `no-store`):
+  - `POST /api/admin/appointments/{reference}/status`
+  - `POST /api/admin/appointments/{reference}/cancel` (reason required)
+  - `POST /api/admin/appointments/{reference}/reschedule` (reason required)
+  - `GET /api/admin/appointments/{reference}/reschedule-options?date=`
+
+  There is no patient self-service action. The staff account comes from the server principal, never the body.
+- **Concurrency:**
+  - `appointments.version` starts at 1 and every change adds 1.
+  - Commands send `expectedVersion`; a mismatch returns `412 booking.appointment_version_mismatch`.
+  - One transaction per attempt, with a fixed lock order:
+    1. the `(staff, Idempotency-Key)` advisory lock;
+    2. for reschedule only, the doctor's shared `ClinicScheduleLock`;
+    3. the appointment row (`FOR UPDATE`), then its calendar entry row (`FOR UPDATE`).
+  - Validation uses a fresh clock, policy and schedule.
+  - Writes are all-or-nothing: appointment, calendar entry, history, outbox event and idempotency record.
+  - Errors: 23P01 → `409 booking.slot_unavailable`. 40P01 → bounded whole-transaction retry, then `503`. There is
+    no blanket exception → 409.
+- **Occupancy:**
+  - `checked_in`, `in_progress` and `completed` keep the calendar interval, so capacity is never reopened.
+  - Cancellation deactivates it in the same transaction, so a failed cancellation frees nothing.
+  - Rescheduling (MVP) applies only to `confirmed` appointments that have not started. It moves the **existing**
+    calendar entry and the appointment together and keeps the booked duration and buffer.
+  - If the service's current duration or buffer differs from the booking, the result is
+    `409 booking.service_duration_changed`. The exclusion constraint remains the final arbiter, and a failed
+    reschedule keeps the original slot.
+- **Idempotency:**
+  - The `Idempotency-Key` header is required.
+  - `booking.admin_operations` is unique on `(staff_account_id, key)`. Each record stores the operation, the
+    appointment, a request fingerprint (including `expectedVersion` and the reason) and the result, which holds no
+    patient name or phone.
+  - An exact replay returns the stored result (`Idempotent-Replayed: true`); a changed payload returns
+    `409 booking.idempotency_key_conflict`.
+  - Retention defaults to 24 h (`Booking:AdminOperations:IdempotencyRetentionHours`, 1–168) and is purged by the
+    outbox worker.
+  - Patient booking idempotency records are never touched.
+- **History:** `booking.appointment_history` is append-only (a DB trigger rejects UPDATE and DELETE). Each row has:
+  - one row per operation (unique `operation_id`) and one per version;
+  - the staff account id;
+  - previous and new status and interval;
+  - the bounded reason (≤ 500 characters; staff text, admin-only, never in events or logs).
+- **Events:** `booking.appointment_status_changed.v1`, `booking.appointment_cancelled.v1` and
+  `booking.appointment_rescheduled.v1` are written to the outbox. They hold ids and times only, with no PII and no
+  reason.
+  - The dispatcher claims only the types it can deliver (today: confirmations). The new types stay `pending` with 0
+    attempts, never dead-lettered and never reported as sent, until a Notifications contract and policy exist.
+- **Migration** `AppointmentLifecycle`:
+  - It adds the status values, `version`, both tables and the trigger. It is additive.
+  - **Rollback is refused** (no data lost) once any appointment left `confirmed` or any history exists.
+- **Unresolved (owner):** NoShow; check-in grace and time windows; patient cancellation notice, fees and refunds;
+  whether in-progress appointments can be cancelled (not allowed here); notification content and delivery for
+  staff changes; staff names in the history (only account ids are shown).
+
 Any change to an approved decision requires an explicit owner decision and an update here.

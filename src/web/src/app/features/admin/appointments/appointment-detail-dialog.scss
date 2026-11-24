@@ -1,0 +1,120 @@
+.dialog {
+  inline-size: min(100% - 2 * var(--dc-gutter), 38rem);
+  max-block-size: calc(100dvh - 2rem);
+  padding: 0;
+  border: 1px solid var(--dc-color-border);
+  border-radius: var(--dc-radius-lg);
+  background: var(--dc-color-surface);
+  color: var(--dc-color-text);
+  box-shadow: var(--dc-shadow-lg);
+
+  &::backdrop {
+    background: rgb(15 23 42 / 0.45);
+  }
+}
+
+.dialog__panel {
+  display: grid;
+  gap: var(--dc-space-4);
+  padding: var(--dc-space-5);
+}
+
+.dialog__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-space-3);
+
+  h2 {
+    font-size: var(--dc-text-lg);
+  }
+}
+
+.dialog__close {
+  min-inline-size: var(--dc-tap-target);
+  padding-inline: var(--dc-space-2);
+}
+
+.stack {
+  display: grid;
+  gap: var(--dc-space-2);
+  justify-items: start;
+}
+
+.facts {
+  display: grid;
+  gap: var(--dc-space-2);
+
+  > div {
+    display: grid;
+    grid-template-columns: 8rem minmax(0, 1fr);
+    gap: var(--dc-space-2);
+  }
+
+  dt {
+    color: var(--dc-color-text-muted);
+    font-size: var(--dc-text-sm);
+  }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.actions,
+.form,
+.history {
+  display: grid;
+  gap: var(--dc-space-3);
+
+  h3 {
+    font-size: var(--dc-text-base);
+  }
+}
+
+.actions__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-space-2);
+}
+
+.danger {
+  color: var(--dc-color-danger);
+}
+
+.dc-btn--primary.danger {
+  background: var(--dc-color-danger);
+  border-color: var(--dc-color-danger);
+  color: var(--dc-color-on-primary);
+}
+
+.slots {
+  display: grid;
+  gap: var(--dc-space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.slots__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+  gap: var(--dc-space-2);
+}
+
+.history__list {
+  display: grid;
+  gap: var(--dc-space-2);
+  padding-inline-start: var(--dc-space-5);
+  font-size: var(--dc-text-sm);
+}
+
+.history__what {
+  font-weight: var(--dc-weight-semibold);
+}
+
+.history__reason {
+  color: var(--dc-color-text-muted);
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,204 @@
+<dialog #dialog class="dialog" aria-labelledby="detail-title" (close)="onClosed()">
+  <div class="dialog__panel">
+    <header class="dialog__header">
+      <h2 id="detail-title">تفاصيل الموعد</h2>
+      <button type="button" class="dc-btn dc-btn--ghost dialog__close" (click)="close()">
+        <dc-icon name="close" [size]="20" /><span class="dc-visually-hidden">إغلاق</span>
+      </button>
+    </header>
+
+    <p class="dc-visually-hidden" aria-live="polite">{{ notice() ?? '' }}</p>
+
+    @if (loading() && !detail()) {
+      <div class="stack" aria-hidden="true"><span class="dc-skeleton"></span><span class="dc-skeleton"></span></div>
+    } @else if (loadError()) {
+      <div class="dc-notice dc-notice--warning" role="alert">
+        <dc-icon name="info" [size]="20" />
+        <div class="stack">
+          <p>{{ loadError() }}</p>
+          <button type="button" class="dc-btn dc-btn--secondary" (click)="load()">إعادة المحاولة</button>
+        </div>
+      </div>
+    } @else if (detail(); as d) {
+      @if (notice()) {
+        <p class="dc-notice" role="status"><dc-icon name="check" [size]="20" /><span>{{ notice() }}</span></p>
+      }
+
+      <dl class="facts">
+        <div><dt>الحالة</dt><dd><span class="dc-badge dc-badge--neutral">{{ statusLabel[d.status] }}</span></dd></div>
+        <div>
+          <dt>الموعد</dt>
+          <dd>
+            {{ longDate(d.startLocal) }}،
+            <bdi dir="ltr">{{ time(d.startLocal) }}&nbsp;– {{ time(d.appointmentEndLocal) }}</bdi>
+          </dd>
+        </div>
+        <div><dt>المريض</dt><dd>{{ d.patient.fullName ?? 'غير معروف' }}</dd></div>
+        @if (d.patient.phoneE164; as phone) {
+          <div>
+            <dt>الهاتف</dt>
+            <dd><a class="dc-link" [href]="'tel:' + phone"><bdi class="dc-ltr" dir="ltr">{{ phone }}</bdi></a></dd>
+          </div>
+        }
+        <div><dt>الخدمة والطبيب</dt><dd>{{ d.service.name ?? '—' }} · {{ d.doctor.name ?? '—' }}</dd></div>
+        <div>
+          <dt>رقم الحجز</dt>
+          <dd><bdi class="dc-ltr" dir="ltr">{{ d.reference }}</bdi> · الإصدار <bdi dir="ltr">{{ d.version }}</bdi></dd>
+        </div>
+      </dl>
+
+      @if (error()) {
+        <div class="dc-notice dc-notice--warning" role="alert" id="command-error">
+          <dc-icon name="info" [size]="20" />
+          <div class="stack">
+            <p>{{ error() }}</p>
+            @if (stale()) {
+              <button type="button" class="dc-btn dc-btn--secondary" (click)="reloadAfterConflict()">إعادة تحميل الموعد</button>
+            }
+          </div>
+        </div>
+      }
+
+      @switch (mode()) {
+        @case ('view') {
+          @if (statusActions().length || canCancel() || canReschedule()) {
+            <section class="actions" aria-labelledby="actions-title">
+              <h3 id="actions-title">الإجراءات</h3>
+              <div class="actions__row">
+                @for (action of statusActions(); track action) {
+                  <button type="button" class="dc-btn dc-btn--primary" [disabled]="busy()" (click)="changeStatus(action)">
+                    {{ actionLabel(action) }}
+                  </button>
+                }
+                @if (canReschedule()) {
+                  <button type="button" class="dc-btn dc-btn--secondary" [disabled]="busy()" (click)="startReschedule()">نقل الموعد</button>
+                }
+                @if (canCancel()) {
+                  <button type="button" class="dc-btn dc-btn--secondary danger" [disabled]="busy()" (click)="startCancel()">إلغاء الموعد</button>
+                }
+              </div>
+              @if (busy()) {
+                <p class="dc-hint" role="status">جارٍ الحفظ…</p>
+              }
+            </section>
+          } @else {
+            <p class="dc-hint">لا توجد إجراءات متاحة لهذه الحالة.</p>
+          }
+        }
+
+        @case ('cancel') {
+          <form class="form" novalidate (submit)="$event.preventDefault(); confirmCancel()" aria-labelledby="cancel-title">
+            <h3 id="cancel-title">تأكيد إلغاء الموعد</h3>
+            <p class="dc-hint">سيُحرَّر وقت الموعد في التقويم ولا يمكن التراجع عن الإلغاء.</p>
+            <div class="dc-field">
+              <label class="dc-label" for="cancel-reason">سبب الإلغاء (مطلوب)</label>
+              <textarea
+                id="cancel-reason"
+                class="dc-input"
+                rows="3"
+                maxlength="500"
+                aria-required="true"
+                [value]="reason()"
+                (input)="setReason($any($event.target).value)"
+                [attr.aria-describedby]="error() ? 'command-error' : null"
+              ></textarea>
+            </div>
+            <div class="actions__row">
+              <button type="submit" class="dc-btn dc-btn--primary danger" [disabled]="busy()">
+                {{ busy() ? 'جارٍ الإلغاء…' : 'تأكيد الإلغاء' }}
+              </button>
+              <button type="button" class="dc-btn dc-btn--ghost" [disabled]="busy()" (click)="backToView()">تراجع</button>
+            </div>
+          </form>
+        }
+
+        @case ('reschedule') {
+          <form class="form" novalidate (submit)="$event.preventDefault(); confirmReschedule()" aria-labelledby="reschedule-title">
+            <h3 id="reschedule-title">نقل الموعد</h3>
+            <p class="dc-hint">تظهر الأوقات المتاحة فعلًا لنفس الطبيب والخدمة والمدة، بتوقيت العيادة.</p>
+            <div class="dc-field">
+              <label class="dc-label" for="reschedule-date">التاريخ</label>
+              <input
+                id="reschedule-date"
+                class="dc-input"
+                type="date"
+                [value]="rescheduleDate()"
+                [attr.min]="options()?.bookingWindow?.firstDate"
+                [attr.max]="options()?.bookingWindow?.lastDate"
+                (change)="pickDate($any($event.target).value)"
+              />
+            </div>
+            <fieldset class="slots">
+              <legend class="dc-label">الوقت الجديد</legend>
+              @if (optionsLoading()) {
+                <span class="dc-skeleton" aria-hidden="true"></span>
+              } @else if (options(); as o) {
+                @if (o.slots.length === 0) {
+                  <p class="dc-hint">لا توجد أوقات متاحة في هذا اليوم.</p>
+                } @else {
+                  <div class="slots__grid">
+                    @for (slot of o.slots; track slot.startAtUtc) {
+                      <label class="dc-choice dc-choice--compact">
+                        <input
+                          type="radio"
+                          name="new-start"
+                          [value]="slot.startAtUtc"
+                          [checked]="slot.startAtUtc === selectedStart()"
+                          (change)="selectStart(slot.startAtUtc)"
+                        />
+                        <span class="dc-choice__body"><bdi dir="ltr" class="dc-choice__title">{{ time(slot.startLocal) }}</bdi></span>
+                      </label>
+                    }
+                  </div>
+                }
+              }
+            </fieldset>
+            <div class="dc-field">
+              <label class="dc-label" for="reschedule-reason">سبب النقل (مطلوب)</label>
+              <textarea
+                id="reschedule-reason"
+                class="dc-input"
+                rows="2"
+                maxlength="500"
+                aria-required="true"
+                [value]="reason()"
+                (input)="setReason($any($event.target).value)"
+              ></textarea>
+            </div>
+            <div class="actions__row">
+              <button type="submit" class="dc-btn dc-btn--primary" [disabled]="busy() || !selectedStart()">
+                {{ busy() ? 'جارٍ النقل…' : 'تأكيد النقل' }}
+              </button>
+              <button type="button" class="dc-btn dc-btn--ghost" [disabled]="busy()" (click)="backToView()">تراجع</button>
+            </div>
+          </form>
+        }
+      }
+
+      <section class="history" aria-labelledby="history-title">
+        <h3 id="history-title">سجل التغييرات</h3>
+        @if (d.history.length === 0) {
+          <p class="dc-hint">لا توجد تغييرات منذ الحجز.</p>
+        } @else {
+          <ol class="history__list">
+            @for (entry of d.history; track entry.id) {
+              <li>
+                <span class="history__what">{{ historyLabel[entry.action] }}:</span>
+                @if (entry.action === 'rescheduled') {
+                  <bdi dir="ltr">{{ time(entry.fromStartLocal) }}</bdi> ← <bdi dir="ltr">{{ time(entry.toStartLocal) }}</bdi>
+                  ({{ longDate(entry.toStartLocal) }})
+                } @else {
+                  {{ statusLabel[entry.fromStatus] }} ← {{ statusLabel[entry.toStatus] }}
+                }
+                @if (entry.reason) {
+                  <span class="history__reason">— {{ entry.reason }}</span>
+                }
+                <span class="dc-hint"> · الإصدار <bdi dir="ltr">{{ entry.versionAfter }}</bdi></span>
+              </li>
+            }
+          </ol>
+        }
+      </section>
+    }
+  </div>
+</dialog>

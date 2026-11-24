@@ -78,12 +78,93 @@ internal sealed class Appointment
     public DateTime CreatedAtUtc { get; private set; }
 
     public DateTime UpdatedAtUtc { get; private set; }
+
+    /// <summary>Optimistic concurrency version: 1 at booking, +1 on every staff change (expected by admin commands).</summary>
+    public int Version { get; private set; } = 1;
+
+    /// <summary>Applies an allowed status change (see <see cref="AppointmentTransitions"/>); bumps the version.</summary>
+    public void ChangeStatus(AppointmentStatus target, DateTime nowUtc)
+    {
+        if (!AppointmentTransitions.IsAllowed(Status, target))
+        {
+            throw new InvalidOperationException($"Transition {Status} -> {target} is not allowed.");
+        }
+
+        Status = target;
+        Touch(nowUtc);
+    }
+
+    /// <summary>Moves a confirmed appointment; duration and buffer stay the booked snapshot.</summary>
+    public void Reschedule(DateTime startAtUtc, DateTime endAtUtc, DateTime nowUtc)
+    {
+        if (Status != AppointmentStatus.Confirmed)
+        {
+            throw new InvalidOperationException("Only confirmed appointments can be rescheduled.");
+        }
+
+        StartAtUtc = startAtUtc;
+        EndAtUtc = endAtUtc;
+        Touch(nowUtc);
+    }
+
+    private void Touch(DateTime nowUtc)
+    {
+        UpdatedAtUtc = nowUtc;
+        Version++;
+    }
 }
 
 /// <summary>Only <c>Confirmed</c> exists in this slice; the rest of the state machine arrives with check-in/cancel.</summary>
 internal enum AppointmentStatus
 {
     Confirmed = 1,
+    CheckedIn = 2,
+    InProgress = 3,
+    Completed = 4,
+    Cancelled = 5,
+    // NoShow is deliberately absent: its timing rule is an owner decision (DEC-019).
+}
+
+/// <summary>
+/// Proposed technical transition matrix (DEC-019, pending owner approval). Forward-only, no rewinds; Completed and
+/// Cancelled are terminal. Cancellation is allowed only before treatment starts (Confirmed, CheckedIn).
+/// </summary>
+internal static class AppointmentTransitions
+{
+    private static readonly Dictionary<AppointmentStatus, AppointmentStatus[]> Allowed = new()
+    {
+        [AppointmentStatus.Confirmed] = [AppointmentStatus.CheckedIn, AppointmentStatus.Cancelled],
+        [AppointmentStatus.CheckedIn] = [AppointmentStatus.InProgress, AppointmentStatus.Cancelled],
+        [AppointmentStatus.InProgress] = [AppointmentStatus.Completed],
+        [AppointmentStatus.Completed] = [],
+        [AppointmentStatus.Cancelled] = [],
+    };
+
+    public static bool IsAllowed(AppointmentStatus from, AppointmentStatus to) => Allowed[from].Contains(to);
+
+    public static IReadOnlyList<AppointmentStatus> From(AppointmentStatus from) => Allowed[from];
+
+    public static bool IsTerminal(AppointmentStatus status) => Allowed[status].Length == 0;
+
+    public static string ToApi(AppointmentStatus status) => status switch
+    {
+        AppointmentStatus.Confirmed => "confirmed",
+        AppointmentStatus.CheckedIn => "checked_in",
+        AppointmentStatus.InProgress => "in_progress",
+        AppointmentStatus.Completed => "completed",
+        AppointmentStatus.Cancelled => "cancelled",
+        _ => throw new ArgumentOutOfRangeException(nameof(status)),
+    };
+
+    public static AppointmentStatus? FromApi(string? value) => value switch
+    {
+        "confirmed" => AppointmentStatus.Confirmed,
+        "checked_in" => AppointmentStatus.CheckedIn,
+        "in_progress" => AppointmentStatus.InProgress,
+        "completed" => AppointmentStatus.Completed,
+        "cancelled" => AppointmentStatus.Cancelled,
+        _ => null,
+    };
 }
 
 /// <summary>Booking references: Crockford base32 (no I, L, O, U), 10 random characters.</summary>

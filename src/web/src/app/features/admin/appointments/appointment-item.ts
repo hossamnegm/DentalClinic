@@ -1,6 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { formatMinutes, localTime } from '../../public/booking/booking-api';
-import { AdminAppointment } from './admin-appointments-api';
+import { AdminAppointment, STATUS_LABEL } from './admin-appointments-api';
 
 /**
  * One appointment for staff: clinic-local time range (Latin digits), patient, phone (always LTR), service, doctor,
@@ -9,7 +9,7 @@ import { AdminAppointment } from './admin-appointments-api';
 @Component({
   selector: 'dc-appointment-item',
   template: `
-    <article class="item" [class.is-compact]="compact()" [attr.aria-label]="label()">
+    <article class="item" [class.is-compact]="compact()" [class.is-cancelled]="appointment().status === 'cancelled'" [attr.aria-label]="label()">
       <p class="time">
         <!-- A time range reads left-to-right (10:00 – 10:30) even inside Arabic text. -->
         <bdi dir="ltr"
@@ -21,6 +21,9 @@ import { AdminAppointment } from './admin-appointments-api';
         <p class="patient">{{ appointment().patient.fullName ?? 'مريض غير معروف' }}</p>
         @if (compact()) {
           <p class="meta">{{ appointment().service.name ?? 'خدمة غير معروفة' }}</p>
+          @if (appointment().status !== 'confirmed') {
+            <p class="meta"><span class="dc-badge dc-badge--neutral status">{{ statusLabel() }}</span></p>
+          }
         } @else {
           @if (appointment().patient.phoneE164; as phone) {
             <p class="phone">
@@ -39,12 +42,31 @@ import { AdminAppointment } from './admin-appointments-api';
             <span class="reference">رقم الحجز <bdi class="dc-ltr" dir="ltr">{{ appointment().reference }}</bdi></span>
           </p>
         }
+        @if (actionable()) {
+          <button type="button" class="dc-btn dc-btn--ghost details" (click)="openDetails.emit(appointment())">
+            التفاصيل والإجراءات<span class="dc-visually-hidden">: {{ label() }}</span>
+          </button>
+        }
       </div>
     </article>
   `,
   styles: `
     :host {
       display: block;
+    }
+    .item.is-cancelled {
+      border-inline-start-color: var(--dc-color-border-control);
+      opacity: 0.75;
+
+      .patient {
+        text-decoration: line-through;
+      }
+    }
+    .details {
+      justify-self: start;
+      min-block-size: 2.25rem;
+      padding-inline: var(--dc-space-2);
+      font-size: var(--dc-text-sm);
     }
     .item {
       display: grid;
@@ -119,11 +141,14 @@ import { AdminAppointment } from './admin-appointments-api';
 export class AppointmentItem {
   readonly appointment = input.required<AdminAppointment>();
   readonly compact = input(false);
+  /** Shows a "details and actions" button that emits openDetails (admin lists). */
+  readonly actionable = input(false);
+  readonly openDetails = output<AdminAppointment>();
 
   protected readonly start = computed(() => localTime(this.appointment().startLocal));
   protected readonly end = computed(() => localTime(this.appointment().appointmentEndLocal));
   protected readonly duration = computed(() => formatMinutes(this.appointment().durationMinutes));
-  protected readonly statusLabel = computed(() => (this.appointment().status === 'confirmed' ? 'مؤكَّد' : this.appointment().status));
+  protected readonly statusLabel = computed(() => STATUS_LABEL[this.appointment().status] ?? this.appointment().status);
   protected readonly label = computed(
     () => `${this.start()} – ${this.end()}، ${this.appointment().patient.fullName ?? 'مريض'}، ${this.appointment().service.name ?? ''}`,
   );
