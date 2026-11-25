@@ -22,6 +22,11 @@ export async function settle(): Promise<void> {
 export async function nextRequest(match: (r: TestRequest) => boolean, description: string): Promise<TestRequest> {
   const http = TestBed.inject(HttpTestingController);
   for (let i = 0; i < 50; i++) {
+    // A write without an in-memory CSRF token first fetches one (session restored from the cookie). Answer those
+    // fetches automatically unless this caller is waiting for exactly that request.
+    for (const csrf of http.match((request) => request.url === '/api/admin/auth/csrf' && !match({ request } as TestRequest))) {
+      csrf.flush({ token: 'test-csrf-token' });
+    }
     // match() removes what it returns from the queue, so only take the requests this caller is waiting for.
     const found = http.match((request) => match({ request } as TestRequest));
     for (const extra of found.slice(1)) extra.flush({});

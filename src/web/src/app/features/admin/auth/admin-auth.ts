@@ -1,7 +1,7 @@
-import { HttpClient, HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpEvent, HttpInterceptorFn } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { CanActivateFn, Router, UrlTree } from '@angular/router';
-import { catchError, firstValueFrom, throwError } from 'rxjs';
+import { Observable, catchError, firstValueFrom, from, switchMap, throwError } from 'rxjs';
 
 /** GET /api/admin/auth/me and POST /api/admin/auth/login (200). */
 export interface AdminSession {
@@ -40,6 +40,7 @@ export class AdminAuth {
   private readonly sessionState = signal<AdminSession | null>(null);
   private readonly checked = signal(false);
   private csrfToken: string | null = null;
+  private pendingCsrf: Promise<string> | null = null;
   private pendingCheck: Promise<boolean> | null = null;
 
   readonly session = this.sessionState.asReadonly();
@@ -115,6 +116,18 @@ export class AdminAuth {
     return this.csrfToken;
   }
 
+  /**
+   * The token for a state-changing admin call, fetched when absent (e.g. after a full page reload the session cookie
+   * survives but this in-memory token does not). Concurrent callers share one fetch.
+   */
+  ensureCsrfToken(): Promise<string> {
+    if (this.csrfToken) return Promise.resolve(this.csrfToken);
+    this.pendingCsrf ??= this.refreshCsrfToken()
+      .then(() => this.csrfToken!)
+      .finally(() => (this.pendingCsrf = null));
+    return this.pendingCsrf;
+  }
+
   private async refreshCsrfToken(): Promise<void> {
     const response = await firstValueFrom(this.http.get<{ token: string }>(CSRF_URL));
     this.csrfToken = response.token;
@@ -135,11 +148,17 @@ export class AdminAuth {
 export const adminHttpInterceptor: HttpInterceptorFn = (request, next) => {
   if (!request.url.startsWith(ADMIN_API)) return next(request);
   const auth = inject(AdminAuth);
-  const token = auth.currentCsrfToken();
-  const outgoing =
-    request.method !== 'GET' && request.method !== 'HEAD' && token ? request.clone({ setHeaders: { [CSRF_HEADER]: token } }) : request;
   const passive = request.url === ME_URL || request.url === LOGIN_URL || request.url === LOGOUT_URL || request.url === CSRF_URL;
-  return next(outgoing).pipe(
+  const writes = request.method !== 'GET' && request.method !== 'HEAD';
+  const token = auth.currentCsrfToken();
+  // Writes always carry the token; when it is missing (page reload) fetch it first. Login/logout manage their own.
+  const outgoing: Observable<HttpEvent<unknown>> =
+    !writes
+      ? next(request)
+      : token || passive
+        ? next(token ? request.clone({ setHeaders: { [CSRF_HEADER]: token } }) : request)
+        : from(auth.ensureCsrfToken()).pipe(switchMap((fresh) => next(request.clone({ setHeaders: { [CSRF_HEADER]: fresh } }))));
+  return outgoing.pipe(
     catchError((error: unknown) => {
       if (!passive && error instanceof HttpErrorResponse && error.status === 401) auth.handleSessionEnded();
       return throwError(() => error);
