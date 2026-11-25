@@ -18,6 +18,7 @@ public sealed partial class BookingMigrationTests(PostgresDatabaseFixture databa
     private const string ThirdMigration = "20261124190044_AppointmentLifecycle";
     private const string FourthMigration = "20261125093951_ManualCalendarBlocks";
     private const string FifthMigration = "20261125122733_PatientSelfService";
+    private const string SixthMigration = "20261125142452_StaffBooking";
 
     [Fact]
     public async Task Migration_creates_the_booking_schema_on_a_clean_database_independently_of_Clinic()
@@ -29,16 +30,16 @@ public sealed partial class BookingMigrationTests(PostgresDatabaseFixture databa
         var context = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
 
         // Booking first, on a database where the Clinic migration has not run: no ordering dependency.
-        Assert.Equal([Migration, SecondMigration, ThirdMigration, FourthMigration, FifthMigration], await context.Database.GetPendingMigrationsAsync(Ct));
+        Assert.Equal([Migration, SecondMigration, ThirdMigration, FourthMigration, FifthMigration, SixthMigration], await context.Database.GetPendingMigrationsAsync(Ct));
         await context.Database.MigrateAsync(Ct);
 
         Assert.Empty(await context.Database.GetPendingMigrationsAsync(Ct));
-        Assert.Equal([Migration, SecondMigration, ThirdMigration, FourthMigration, FifthMigration], await context.Database.GetAppliedMigrationsAsync(Ct));
+        Assert.Equal([Migration, SecondMigration, ThirdMigration, FourthMigration, FifthMigration, SixthMigration], await context.Database.GetAppliedMigrationsAsync(Ct));
         Assert.False(context.Database.HasPendingModelChanges(), "The EF model has changes not captured in a migration.");
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(Ct);
-        Assert.Equal(["__ef_migrations_history", "admin_operations", "appointment_history", "appointments", "calendar_block_history", "calendar_blocks", "calendar_entries", "idempotency_records", "outbox_messages", "patient_operations"],
+        Assert.Equal(["__ef_migrations_history", "admin_operations", "appointment_history", "appointments", "calendar_block_history", "calendar_blocks", "calendar_entries", "idempotency_records", "outbox_messages", "patient_operations", "staff_bookings"],
             await QueryStringsAsync(connection, "SELECT tablename FROM pg_tables WHERE schemaname = 'booking' ORDER BY tablename"));
         Assert.Empty(await QueryStringsAsync(connection, "SELECT tablename FROM pg_tables WHERE schemaname IN ('public', 'clinic', 'patients')"));
         Assert.Equal(["btree_gist"], await QueryStringsAsync(connection, "SELECT extname FROM pg_extension WHERE extname = 'btree_gist'"));
@@ -157,7 +158,7 @@ public sealed partial class BookingMigrationTests(PostgresDatabaseFixture databa
 
         Assert.Contains("Cannot roll back AppointmentLifecycle", FindPostgresException(refused)?.MessageText ?? refused.Message, StringComparison.Ordinal);
         // The later (empty) migrations rolled back first; the lifecycle migration itself stays applied.
-        Assert.Equal([FourthMigration, FifthMigration], await booking.Database.GetPendingMigrationsAsync(Ct));
+        Assert.Equal([FourthMigration, FifthMigration, SixthMigration], await booking.Database.GetPendingMigrationsAsync(Ct));
         await using var check = new NpgsqlConnection(connectionString);
         await check.OpenAsync(Ct);
         Assert.Equal(["cancelled|2"], await QueryStringsAsync(check, "SELECT status || '|' || version FROM booking.appointments"));
@@ -182,7 +183,7 @@ public sealed partial class BookingMigrationTests(PostgresDatabaseFixture databa
         }
 
         await booking.Database.MigrateAsync(Ct); // reapply
-        Assert.Equal([Migration, SecondMigration, ThirdMigration, FourthMigration, FifthMigration], await booking.Database.GetAppliedMigrationsAsync(Ct));
+        Assert.Equal([Migration, SecondMigration, ThirdMigration, FourthMigration, FifthMigration, SixthMigration], await booking.Database.GetAppliedMigrationsAsync(Ct));
         var entry = Guid.CreateVersion7();
         var doctor = Guid.CreateVersion7();
         var block = Guid.CreateVersion7();
@@ -208,7 +209,7 @@ public sealed partial class BookingMigrationTests(PostgresDatabaseFixture databa
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => booking.GetService<IMigrator>().MigrateAsync(ThirdMigration, cancellationToken: Ct));
 
         Assert.Contains("Cannot roll back ManualCalendarBlocks", FindPostgresException(refused)?.MessageText ?? refused.Message, StringComparison.Ordinal);
-        Assert.Equal([FifthMigration], await booking.Database.GetPendingMigrationsAsync(Ct)); // only the empty later migration rolled back
+        Assert.Equal([FifthMigration, SixthMigration], await booking.Database.GetPendingMigrationsAsync(Ct)); // only the empty later migrations rolled back
         await using var check = new NpgsqlConnection(connectionString);
         await check.OpenAsync(Ct);
         Assert.Equal(["1"], await QueryStringsAsync(check, "SELECT count(*)::text FROM booking.calendar_blocks"));
@@ -223,7 +224,7 @@ public sealed partial class BookingMigrationTests(PostgresDatabaseFixture databa
 
         Assert.All(model.GetEntityTypes(), e => Assert.Equal("booking", e.GetSchema()));
         Assert.Equal(
-            ["admin_operations", "appointment_history", "appointments", "calendar_block_history", "calendar_blocks", "calendar_entries", "idempotency_records", "outbox_messages", "patient_operations"],
+            ["admin_operations", "appointment_history", "appointments", "calendar_block_history", "calendar_blocks", "calendar_entries", "idempotency_records", "outbox_messages", "patient_operations", "staff_bookings"],
             model.GetEntityTypes().Select(e => e.GetTableName()).Order(StringComparer.Ordinal));
     }
 

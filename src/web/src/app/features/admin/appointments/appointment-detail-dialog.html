@@ -46,6 +46,10 @@
           <dt>رقم الحجز</dt>
           <dd><bdi class="dc-ltr" dir="ltr">{{ d.reference }}</bdi> · الإصدار <bdi dir="ltr">{{ d.version }}</bdi></dd>
         </div>
+        <div>
+          <dt>مصدر الحجز</dt>
+          <dd>{{ d.source === 'staff' ? 'حجز من الموظف (بدون رمز تحقق للمريض)' : 'حجز إلكتروني من المريض (رقم مُتحقَّق منه)' }}</dd>
+        </div>
       </dl>
 
       @if (error()) {

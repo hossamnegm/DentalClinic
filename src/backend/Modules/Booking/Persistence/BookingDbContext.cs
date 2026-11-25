@@ -33,6 +33,8 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
 
     public DbSet<PatientOperationRecord> PatientOperations => Set<PatientOperationRecord>();
 
+    public DbSet<StaffBookingRecord> StaffBookings => Set<StaffBookingRecord>();
+
     public DbSet<CalendarBlock> CalendarBlocks => Set<CalendarBlock>();
 
     public DbSet<CalendarBlockHistoryEntry> CalendarBlockHistory => Set<CalendarBlockHistoryEntry>();
@@ -71,6 +73,10 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
                 t.HasCheckConstraint("ck_appointments_end_after_start", "end_at_utc > start_at_utc");
                 t.HasCheckConstraint("ck_appointments_duration", "duration_minutes > 0 AND buffer_minutes >= 0");
                 t.HasCheckConstraint("ck_appointments_reference_format", $"reference ~ '{BookingReference.DatabasePattern}'");
+                // MVP-010: a patient booking carries its OTP proof and no staff id; a staff booking the reverse. Never both.
+                t.HasCheckConstraint("ck_appointments_source",
+                    "(source = 'patient' AND verification_proof_id IS NOT NULL AND created_by_staff_id IS NULL) OR " +
+                    "(source = 'staff' AND verification_proof_id IS NULL AND created_by_staff_id IS NOT NULL)");
             });
             appointment.HasKey(a => a.Id);
             appointment.Property(a => a.Id).ValueGeneratedNever();
@@ -82,6 +88,9 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
             appointment.Property(a => a.CreatedAtUtc).HasColumnType("timestamp with time zone");
             appointment.Property(a => a.UpdatedAtUtc).HasColumnType("timestamp with time zone");
             appointment.Property(a => a.Version).HasDefaultValue(1).IsRequired();
+            // Default only for rows written by code that predates MVP-010; the CHECK still demands a real proof for them.
+            appointment.Property(a => a.Source).HasConversion(SourceConverter).HasMaxLength(16)
+                .HasDefaultValue(AppointmentSource.Patient).HasSentinel((AppointmentSource)0).IsRequired();
             appointment.HasIndex(a => a.Reference).IsUnique();
             appointment.HasIndex(a => a.VerificationProofId).IsUnique(); // a verification proof books at most once
             appointment.HasIndex(a => a.CalendarEntryId).IsUnique();
@@ -212,6 +221,26 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
             operation.HasOne<Appointment>().WithMany().HasForeignKey(o => o.AppointmentId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        // MVP-010 staff-created appointments: append-only creation audit + idempotency (DEC-023).
+        modelBuilder.Entity<StaffBookingRecord>(record =>
+        {
+            record.ToTable("staff_bookings", t =>
+            {
+                t.HasCheckConstraint("ck_staff_bookings_key_format", "idempotency_key ~ '^[A-Za-z0-9_-]{16,100}$'");
+                t.HasCheckConstraint("ck_staff_bookings_fingerprint_length", "octet_length(request_fingerprint) = 32");
+                t.HasCheckConstraint("ck_staff_bookings_patient_registration", "patient_registration IN ('created', 'reused')");
+            });
+            record.HasKey(r => r.Id);
+            record.Property(r => r.Id).ValueGeneratedNever();
+            record.Property(r => r.IdempotencyKey).HasMaxLength(100).IsRequired();
+            record.Property(r => r.RequestFingerprint).IsRequired();
+            record.Property(r => r.PatientRegistration).HasMaxLength(16).IsRequired();
+            record.Property(r => r.CreatedAtUtc).HasColumnType("timestamp with time zone");
+            record.HasIndex(r => r.AppointmentId).IsUnique(); // one creation record per appointment
+            record.HasIndex(r => new { r.StaffAccountId, r.IdempotencyKey }).IsUnique();
+            record.HasOne<Appointment>().WithMany().HasForeignKey(r => r.AppointmentId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         // MVP-008 manual blocks (DEC-021). The interval is the linked calendar entry's; no cross-schema foreign keys.
         modelBuilder.Entity<CalendarBlock>(b =>
         {
@@ -286,6 +315,24 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
         "cancelled" => AppointmentAction.Cancelled,
         "rescheduled" => AppointmentAction.Rescheduled,
         _ => throw new InvalidOperationException($"Unknown appointment action '{value}'."),
+    };
+
+    private static readonly ValueConverter<AppointmentSource, string> SourceConverter = new(
+        source => SourceToDatabase(source),
+        value => SourceFromDatabase(value));
+
+    internal static string SourceToDatabase(AppointmentSource source) => source switch
+    {
+        AppointmentSource.Patient => "patient",
+        AppointmentSource.Staff => "staff",
+        _ => throw new ArgumentOutOfRangeException(nameof(source)),
+    };
+
+    private static AppointmentSource SourceFromDatabase(string value) => value switch
+    {
+        "patient" => AppointmentSource.Patient,
+        "staff" => AppointmentSource.Staff,
+        _ => throw new InvalidOperationException($"Unknown appointment source '{value}'."),
     };
 
     private static readonly ValueConverter<HistoryActor, string> ActorConverter = new(

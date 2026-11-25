@@ -331,3 +331,45 @@ DEC-022 — Patient self-service lookup and cancellation (MVP-009). **Proposed**
   forces re-verification). Booking `PatientSelfService` (additive; rollback refused once a patient cancellation exists).
 - **Still open (owner):** clinic timezone confirmation, NoShow and late-arrival policy, notification content and
   provider, any patient rescheduling, and all other Staff Booking rules.
+
+DEC-023 — Staff booking from the admin portal (MVP-010). **Proposed** (implements owner-approved policies).
+- **Owner-approved (Issue #24), not reopened here:** signed-in `clinic_admin` staff create a **confirmed** appointment;
+  patient **full name and E.164 mobile phone are both mandatory** (no walk-in exception); **no patient OTP** — the staff
+  session (same-origin + antiforgery) authorizes it; an existing patient with the phone is **reused and never renamed**;
+  a new phone creates a patient attributed to staff entry (not marked OTP-verified); the creator is server-derived and
+  audited; the confirmation event goes to the transactional outbox and is **not delivered** until an approved provider
+  exists; all current slot rules apply (eligibility, hours, closures, blocks, duration/buffer, lead time, horizon,
+  grid, zone/DST) with **no override, walk-in, urgent or after-hours exception**. No `receptionist` role yet.
+- **API:** `POST /api/admin/appointments` (`Idempotency-Key`), body `{patientName, phone, doctorId, serviceId,
+  startAtUtc}` (staff id, status, source and patient id are never accepted). `201` receipt / `200` +
+  `Idempotent-Replayed`. The admin-only receipt carries the reference, doctor/service labels, the **stored** patient
+  name and phone, `patientRegistration` (`created` | `reused`), `enteredNameMatches`, local times in the appointment's
+  validated zone, `calendarDate`, `source: staff` and `createdByStaffId`. Errors reuse the booking codes
+  (`409 booking.slot_unavailable`, `422 booking.slot_not_bookable` / `date_in_past` / `date_beyond_booking_window` /
+  `service_not_offered_by_doctor`, `404 booking.doctor_not_found`, `409 booking.idempotency_key_conflict`,
+  `503 booking.availability_not_configured` / `temporarily_unavailable`) plus `400 booking.invalid_staff_booking_request`
+  (field names only, values never echoed).
+- **One PostgreSQL transaction:** Booking opens it; Patients' `IStaffPatientRegistry` contract joins it (the caller's
+  `DbTransaction`, same pooled data source) and writes only `patients.patients` (`INSERT … ON CONFLICT DO NOTHING`, else
+  `SELECT … FOR SHARE`). Lock order: (staff, key) advisory → doctor schedule lock SHARED (as public booking) → fresh
+  clock/policy/schedule validation → patient row → calendar entry (exclusion constraint = final arbiter, 23P01 → 409) →
+  appointment + `staff_bookings` + outbox → commit. Any failure rolls everything back, a new patient included. 40P01 →
+  bounded whole-attempt retry, then 409 only if the interval is really occupied, else 503. No OTP configuration is
+  needed; a missing availability policy/zone fails closed (503).
+- **Schema (additive):** `appointments.source` (`patient` | `staff`, existing rows `patient`) and `created_by_staff_id`;
+  `verification_proof_id` is nullable **only** for staff bookings (CHECK `ck_appointments_source`; the unique proof index
+  stays). Provenance columns are immutable (trigger). `booking.staff_bookings`: append-only creation audit +
+  idempotency (staff, key unique; SHA-256 fingerprint of doctor, service, start, phone and name — no plaintext PII;
+  `patient_registration`), checked against its appointment by trigger; a staff appointment cannot commit without it
+  (deferred constraint trigger). Kept with the appointment (no expiry). `patients.patients.registered_via` (`otp` |
+  `staff`, existing rows `otp`) and `registered_by_staff_id` (CHECK). No fake proof, fake staff id, fake lifecycle row or
+  version: `appointment_history` is unchanged.
+- **Compatibility:** staff bookings use the normal lifecycle (check-in, cancel, reschedule) and patient self-service
+  (reference + phone + OTP, DEC-022). Online booking, its proof rules and its idempotency are unchanged. Admin list/detail
+  add `source` and `createdByStaffId`.
+- **Migrations:** Booking `StaffBooking` and Patients `StaffPatientRegistration`; rollback is refused once a staff
+  booking / staff-entered patient exists.
+- **Still open (owner):** the `receptionist` role and its permissions, any walk-in/urgent/override/after-hours policy,
+  whether staff may book patients without a mobile phone in the future, notification content and provider, SMS to
+  staff-entered (unverified) phones once a provider exists, rate limits for authenticated admin writes (none today),
+  and the other pending items (clinic timezone confirmation, NoShow, late arrival).

@@ -131,3 +131,9 @@ Proof tokens are 256 random bits, so they stay unkeyed SHA-256: offline guessing
 `/api/otp/verify` but never writes `patients.patients`: it looks up the patient that already owns the phone and issues a
 management proof bound to that patient (or none) and to the reference hash. Same response either way. Booking resolves
 it through `IPatientManagementVerification` (ids only); booking-creation proofs are not management proofs and vice versa.
+
+## Staff patient registration (MVP-010, DEC-023)
+`IStaffPatientRegistry.RegisterAsync(request, transaction)` runs inside the caller's PostgreSQL transaction (Booking's
+staff booking) and writes only `patients.patients`: `INSERT … ON CONFLICT (phone_e164) DO NOTHING` creates a patient with
+`registered_via = 'staff'` and the staff account; otherwise the existing patient is reused (`SELECT … FOR SHARE`) and its
+name is never changed. `registered_via` is `otp` for patients created by OTP verification (all rows before MVP-010).

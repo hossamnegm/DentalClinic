@@ -95,7 +95,7 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         await using var connection = new NpgsqlConnection(ConnectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(
-            "TRUNCATE booking.patient_operations, booking.calendar_block_history, booking.calendar_blocks, booking.admin_operations, booking.appointment_history, booking.outbox_messages, booking.idempotency_records, booking.appointments, booking.calendar_entries, " +
+            "TRUNCATE booking.staff_bookings, booking.patient_operations, booking.calendar_block_history, booking.calendar_blocks, booking.admin_operations, booking.appointment_history, booking.outbox_messages, booking.idempotency_records, booking.appointments, booking.calendar_entries, " +
             "patients.management_proofs, patients.verification_proofs, patients.otp_challenges, patients.patients, " +
             "clinic.configuration_audit, clinic.admin_operations, clinic.doctor_schedule_exceptions, clinic.doctor_working_hours, clinic.doctor_services, clinic.services, clinic.doctors, " +
             "identity_access.security_audit_events, identity_access.staff_sessions, identity_access.staff_accounts",

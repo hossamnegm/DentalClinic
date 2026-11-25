@@ -79,6 +79,8 @@ export function appointment(overrides: Partial<AdminAppointment> & { startLocal:
     calendarDate: start.slice(0, 10),
     calendarStartLocal: start,
     calendarEndLocal: overrides.appointmentEndLocal ?? endLocal,
+    source: 'patient',
+    createdByStaffId: null,
     ...overrides,
   };
 }

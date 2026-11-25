@@ -29,6 +29,9 @@ export interface AdminAppointment {
   readonly calendarDate: string;
   readonly calendarStartLocal: string;
   readonly calendarEndLocal: string;
+  /** MVP-010: online booking by the patient (OTP-verified phone) or created by staff in this portal. */
+  readonly source: 'patient' | 'staff';
+  readonly createdByStaffId: string | null;
 }
 
 export type AppointmentStatus = 'confirmed' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled';

@@ -1,6 +1,7 @@
 using DentalClinic.BuildingBlocks.Persistence;
 using DentalClinic.Modules.Patients.Domain;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace DentalClinic.Modules.Patients.Persistence;
 
@@ -34,6 +35,9 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
                 t.HasCheckConstraint("ck_patients_phone_e164", "phone_e164 " + E164Check);
                 t.HasCheckConstraint("ck_patients_full_name_length",
                     $"char_length(btrim(full_name)) BETWEEN {Patient.FullNameMinLength} AND {Patient.FullNameMaxLength}");
+                // MVP-010: a staff-entered patient names its staff account; an OTP-created one names none.
+                t.HasCheckConstraint("ck_patients_registration",
+                    "(registered_via = 'otp' AND registered_by_staff_id IS NULL) OR (registered_via = 'staff' AND registered_by_staff_id IS NOT NULL)");
             });
             patient.HasKey(p => p.Id);
             patient.Property(p => p.Id).ValueGeneratedNever();
@@ -41,7 +45,8 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
             patient.Property(p => p.PhoneE164).HasMaxLength(16).IsRequired();
             patient.Property(p => p.CreatedAtUtc).HasColumnType("timestamp with time zone");
             patient.Property(p => p.UpdatedAtUtc).HasColumnType("timestamp with time zone");
-            patient.HasIndex(p => p.PhoneE164).IsUnique(); // one patient per verified phone; race-safe upsert target
+            patient.Property(p => p.RegisteredVia).HasConversion(RegistrationConverter).HasMaxLength(16).IsRequired();
+            patient.HasIndex(p => p.PhoneE164).IsUnique(); // one patient per phone; race-safe upsert target
         });
 
         modelBuilder.Entity<OtpChallenge>(challenge =>
@@ -106,4 +111,21 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
 
         modelBuilder.UseSnakeCaseNames();
     }
+
+    internal static string RegistrationToDatabase(PatientRegistrationSource source) => source switch
+    {
+        PatientRegistrationSource.Otp => "otp",
+        PatientRegistrationSource.Staff => "staff",
+        _ => throw new ArgumentOutOfRangeException(nameof(source)),
+    };
+
+    private static PatientRegistrationSource RegistrationFromDatabase(string value) => value switch
+    {
+        "otp" => PatientRegistrationSource.Otp,
+        "staff" => PatientRegistrationSource.Staff,
+        _ => throw new InvalidOperationException($"Unknown patient registration source '{value}'."),
+    };
+
+    private static readonly ValueConverter<PatientRegistrationSource, string> RegistrationConverter =
+        new(source => RegistrationToDatabase(source), value => RegistrationFromDatabase(value));
 }

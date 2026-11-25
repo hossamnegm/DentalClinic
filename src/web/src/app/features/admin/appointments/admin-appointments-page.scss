@@ -212,7 +212,10 @@
   justify-items: start;
   min-inline-size: 0;
 
-  > dc-calendar-block-form {
+  gap: var(--dc-space-3);
+
+  > dc-calendar-block-form,
+  > dc-staff-booking-form {
     inline-size: 100%;
   }
 }

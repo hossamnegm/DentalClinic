@@ -167,6 +167,16 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("phone_e164");
 
+                    b.Property<Guid?>("RegisteredByStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("registered_by_staff_id");
+
+                    b.Property<string>("RegisteredVia")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("registered_via");
+
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at_utc");
@@ -183,6 +193,8 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                             t.HasCheckConstraint("ck_patients_full_name_length", "char_length(btrim(full_name)) BETWEEN 2 AND 100");
 
                             t.HasCheckConstraint("ck_patients_phone_e164", "phone_e164 ~ '^\\+[1-9][0-9]{7,14}$'");
+
+                            t.HasCheckConstraint("ck_patients_registration", "(registered_via = 'otp' AND registered_by_staff_id IS NULL) OR (registered_via = 'staff' AND registered_by_staff_id IS NOT NULL)");
                         });
                 });
 

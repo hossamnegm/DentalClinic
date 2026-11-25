@@ -110,6 +110,10 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at_utc");
 
+                    b.Property<Guid?>("CreatedByStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_staff_id");
+
                     b.Property<Guid>("DoctorId")
                         .HasColumnType("uuid")
                         .HasColumnName("doctor_id");
@@ -136,6 +140,14 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("service_id");
 
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("patient")
+                        .HasColumnName("source");
+
                     b.Property<DateTime>("StartAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("start_at_utc");
@@ -156,7 +168,7 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at_utc");
 
-                    b.Property<Guid>("VerificationProofId")
+                    b.Property<Guid?>("VerificationProofId")
                         .HasColumnType("uuid")
                         .HasColumnName("verification_proof_id");
 
@@ -194,6 +206,8 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                             t.HasCheckConstraint("ck_appointments_end_after_start", "end_at_utc > start_at_utc");
 
                             t.HasCheckConstraint("ck_appointments_reference_format", "reference ~ '^DC-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$'");
+
+                            t.HasCheckConstraint("ck_appointments_source", "(source = 'patient' AND verification_proof_id IS NOT NULL AND created_by_staff_id IS NULL) OR (source = 'staff' AND verification_proof_id IS NULL AND created_by_staff_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_appointments_status", "status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled')");
 
@@ -707,6 +721,66 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.StaffBookingRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AppointmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("appointment_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<string>("PatientRegistration")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("patient_registration");
+
+                    b.Property<byte[]>("RequestFingerprint")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("request_fingerprint");
+
+                    b.Property<Guid>("StaffAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_account_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_staff_bookings");
+
+                    b.HasIndex("AppointmentId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_staff_bookings_appointment_id");
+
+                    b.HasIndex("StaffAccountId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_staff_bookings_staff_account_id_idempotency_key");
+
+                    b.ToTable("staff_bookings", "booking", t =>
+                        {
+                            t.HasCheckConstraint("ck_staff_bookings_fingerprint_length", "octet_length(request_fingerprint) = 32");
+
+                            t.HasCheckConstraint("ck_staff_bookings_key_format", "idempotency_key ~ '^[A-Za-z0-9_-]{16,100}$'");
+
+                            t.HasCheckConstraint("ck_staff_bookings_patient_registration", "patient_registration IN ('created', 'reused')");
+                        });
+                });
+
             modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.AdminOperationRecord", b =>
                 {
                     b.HasOne("DentalClinic.Modules.Booking.Domain.Appointment", null)
@@ -775,6 +849,16 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_patient_operations_appointments_appointment_id");
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.StaffBookingRecord", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.Booking.Domain.Appointment", null)
+                        .WithMany()
+                        .HasForeignKey("AppointmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_bookings_appointments_appointment_id");
                 });
 #pragma warning restore 612, 618
         }

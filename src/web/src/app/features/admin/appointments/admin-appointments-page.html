@@ -3,7 +3,7 @@
     [level]="1"
     eyebrow="الإدارة"
     title="المواعيد"
-    lead="المواعيد المؤكَّدة من الحجز الإلكتروني، بتوقيت العيادة. هذه الصفحة للعرض فقط؛ اختر يومًا لعرض أرقام الهواتف والتفاصيل."
+    lead="مواعيد الحجز الإلكتروني وحجوزات الموظفين، بتوقيت العيادة. اختر يومًا لعرض أرقام الهواتف والتفاصيل."
   />
 
   <p class="dc-visually-hidden" aria-live="polite">{{ status() }}</p>
@@ -65,6 +65,19 @@
       </div>
     </div>
     <div class="toolbar__blocks">
+      @if (!showStaffBooking()) {
+        <button type="button" class="dc-btn dc-btn--primary" (click)="openStaffBooking()" [disabled]="!page()">
+          <dc-icon name="calendar" [size]="18" /> حجز موعد
+        </button>
+      } @else {
+        <dc-staff-booking-form
+          [doctors]="doctors()"
+          [initialDate]="anchor() ?? page()?.from ?? null"
+          [initialDoctorId]="doctorId()"
+          (booked)="staffBooked($event)"
+          (closed)="showStaffBooking.set(false)"
+        />
+      }
       @if (!showBlockForm()) {
         <button type="button" class="dc-btn dc-btn--secondary" (click)="openBlockForm()" [disabled]="!page()">
           <dc-icon name="clock" [size]="18" /> حجب وقت
