@@ -31,6 +31,10 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
 
     public DbSet<AdminOperationRecord> AdminOperations => Set<AdminOperationRecord>();
 
+    public DbSet<CalendarBlock> CalendarBlocks => Set<CalendarBlock>();
+
+    public DbSet<CalendarBlockHistoryEntry> CalendarBlockHistory => Set<CalendarBlockHistoryEntry>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
@@ -177,6 +181,47 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
             operation.HasIndex(o => new { o.StaffAccountId, o.Key }).IsUnique();
             operation.HasIndex(o => o.ExpiresAtUtc);
             operation.HasOne<Appointment>().WithMany().HasForeignKey(o => o.AppointmentId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // MVP-008 manual blocks (DEC-021). The interval is the linked calendar entry's; no cross-schema foreign keys.
+        modelBuilder.Entity<CalendarBlock>(b =>
+        {
+            b.ToTable("calendar_blocks", t =>
+            {
+                t.HasCheckConstraint("ck_calendar_blocks_reason", $"char_length(reason) BETWEEN 1 AND {CalendarBlock.ReasonMaxLength}");
+                t.HasCheckConstraint("ck_calendar_blocks_key_format", "idempotency_key ~ '^[A-Za-z0-9_-]{16,100}$'");
+                t.HasCheckConstraint("ck_calendar_blocks_fingerprint_length", "octet_length(request_fingerprint) = 32");
+                t.HasCheckConstraint("ck_calendar_blocks_release", "(released_at_utc IS NULL AND released_by_staff_id IS NULL AND version = 1) OR (released_at_utc IS NOT NULL AND released_by_staff_id IS NOT NULL AND version = 2)");
+            });
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.Reason).HasMaxLength(CalendarBlock.ReasonMaxLength).IsRequired();
+            b.Property(x => x.TimeZoneId).HasMaxLength(64).IsRequired();
+            b.Property(x => x.IdempotencyKey).HasMaxLength(100).IsRequired();
+            b.Property(x => x.RequestFingerprint).IsRequired();
+            b.Property(x => x.CreatedAtUtc).HasColumnType("timestamp with time zone");
+            b.Property(x => x.ReleasedAtUtc).HasColumnType("timestamp with time zone");
+            b.Property(x => x.Version).IsConcurrencyToken();
+            b.Ignore(x => x.IsReleased);
+            b.HasIndex(x => x.CalendarEntryId).IsUnique();
+            b.HasIndex(x => new { x.CreatedByStaffId, x.IdempotencyKey }).IsUnique();
+            b.HasIndex(x => x.DoctorId);
+            b.HasOne<CalendarEntry>().WithMany().HasForeignKey(x => x.CalendarEntryId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<CalendarBlockHistoryEntry>(h =>
+        {
+            h.ToTable("calendar_block_history", t =>
+            {
+                t.HasCheckConstraint("ck_calendar_block_history_action", "action IN ('created', 'released')");
+                t.HasCheckConstraint("ck_calendar_block_history_version", "version_after IN (1, 2)");
+            });
+            h.HasKey(x => x.Id);
+            h.Property(x => x.Id).ValueGeneratedNever();
+            h.Property(x => x.Action).HasMaxLength(16).IsRequired();
+            h.Property(x => x.OccurredAtUtc).HasColumnType("timestamp with time zone");
+            h.HasIndex(x => new { x.BlockId, x.Action }).IsUnique(); // one created + at most one released: no double-release audit
+            h.HasOne<CalendarBlock>().WithMany().HasForeignKey(x => x.BlockId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.UseSnakeCaseNames();

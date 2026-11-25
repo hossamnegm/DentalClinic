@@ -259,3 +259,35 @@ DEC-020 — Staff clinic configuration: writer locks, admin operations and booki
   clinic time zone (DEC-008); "extra opening" exceptions; staff roles and permissions.
 
 Any change to an approved decision requires an explicit owner decision and an update here.
+
+DEC-021 — Staff manual calendar blocks (MVP-008). **Proposed**.
+
+- **Routes (Booking-owned, protected `/api/admin` group):** `GET /calendar/blocks?from=&to=&doctorId=&includeReleased=`
+  (clinic-local inclusive range, default today … +6, at most 31 days, at most 500 items with `truncated`),
+  `POST /calendar/blocks` (`Idempotency-Key`), `POST /calendar/blocks/{id}/release` (`expectedVersion`). No public
+  write route; public availability only omits the occupied time (no reason, staff id or block id).
+- **Model:** a block is a `booking.calendar_entries` row of kind `block` plus `booking.calendar_blocks` metadata (unique
+  link to the entry, doctor id, internal reason 1–500 chars single line, entry zone, creating staff id from the session,
+  created/released times and staff, `version` 1 → 2). `booking.calendar_block_history` is append-only (trigger), one
+  `created` and at most one `released` row per block (unique). A trigger keeps metadata pointing at a `block` entry of
+  the same doctor. No cross-schema foreign keys; appointments are never read for writing or changed.
+- **Time:** staff enter clinic-local `yyyy-MM-ddTHH:mm` start and exclusive end (end may be a later date). The server
+  converts in the **currently configured** clinic zone and refuses local times a DST change skips or repeats
+  (`400 booking.invalid_block_request`). Lists project into the configured zone (`calendarDate`, `calendarStartLocal`,
+  `calendarEndLocal`); a block appears on every local day it touches.
+- **Safety:** one transaction per attempt. The exclusion constraint `ex_calendar_entries_doctor_no_overlap` is the only
+  overlap arbiter against occupying appointments (every status except cancelled, including completed), other blocks
+  and concurrent inserts: 23P01 → `409 booking.slot_unavailable`. 40P01 → bounded whole-transaction retry (3) → `503`.
+  Other errors propagate and roll back everything (no partial entry, metadata or history).
+- **Idempotency:** create keys are unique per (staff, key) with a request fingerprint and are kept with the block (no
+  expiry): exact replay → `201` + `Idempotent-Replayed` with the block's current state (never re-occupies a released block;
+  the admin UI reports a replayed `released` block as released, not as a new block); changed payload → `409`.
+  Release locks the block row then its entry; a repeat or concurrent twin of a committed release returns `200`
+  replayed without a second history row; other versions → `412 booking.block_version_mismatch`.
+- **Rules (technical bounds only):** a block must start after "now" (`422 booking.block_start_in_past`), end after its
+  start, span at most 31 days and stay within 2000–2100. A block that has ended is read-only
+  (`409 booking.block_not_releasable`); a running block can be released (the remaining time becomes bookable only if
+  it is inside working hours). Blocks are not Clinic closures and are not bookings for Clinic's booking-impact checks.
+- **Migration** `ManualCalendarBlocks` is additive; rollback is refused once any block exists.
+- **Deferred (owner decisions):** any business limit on block length or lead time, staff roles allowed to block,
+  notifications about blocks, recurring blocks, and overriding existing reservations (a block never displaces one).

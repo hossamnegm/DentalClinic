@@ -1,0 +1,73 @@
+// Manual calendar blocks: hatched neutral card, clearly distinct from appointments. Mobile-first.
+
+.block {
+  display: grid;
+  gap: var(--dc-space-2);
+  padding: var(--dc-space-3);
+  border: 1px dashed var(--dc-color-border-strong, var(--dc-color-border));
+  border-radius: var(--dc-radius-md);
+  background: repeating-linear-gradient(135deg, var(--dc-color-surface-muted) 0 8px, var(--dc-color-surface) 8px 16px);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+
+  p {
+    margin: 0;
+  }
+}
+
+.block__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-space-2);
+}
+
+.block__time {
+  font-weight: 600;
+  color: var(--dc-color-heading);
+}
+
+.block__doctor,
+.block__reason {
+  color: var(--dc-color-text);
+}
+
+.block__error {
+  color: var(--dc-color-danger, var(--dc-color-heading));
+  font-weight: 600;
+}
+
+.block__confirm,
+.block-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-space-2);
+}
+
+.block-form {
+  display: grid;
+  gap: var(--dc-space-3);
+  min-inline-size: 0;
+}
+
+.block-form__title {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.block-form__grid {
+  display: grid;
+  gap: var(--dc-space-3);
+
+  @media (min-width: 40rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (min-width: 64rem) {
+    grid-template-columns: 2fr repeat(4, minmax(0, 1fr));
+
+    .block-form__reason {
+      grid-column: 1 / -1;
+    }
+  }
+}
