@@ -31,6 +31,8 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
 
     public DbSet<AdminOperationRecord> AdminOperations => Set<AdminOperationRecord>();
 
+    public DbSet<PatientOperationRecord> PatientOperations => Set<PatientOperationRecord>();
+
     public DbSet<CalendarBlock> CalendarBlocks => Set<CalendarBlock>();
 
     public DbSet<CalendarBlockHistoryEntry> CalendarBlockHistory => Set<CalendarBlockHistoryEntry>();
@@ -142,6 +144,10 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
                 t.HasCheckConstraint("ck_appointment_history_reason", $"reason IS NULL OR char_length(reason) BETWEEN 1 AND {AppointmentHistoryEntry.ReasonMaxLength}");
                 t.HasCheckConstraint("ck_appointment_history_intervals", "from_end_at_utc > from_start_at_utc AND to_end_at_utc > to_start_at_utc");
                 t.HasCheckConstraint("ck_appointment_history_version", "version_after >= 2");
+                // MVP-009: exactly one actor id; a patient can only cancel (never a fabricated staff id).
+                t.HasCheckConstraint("ck_appointment_history_actor",
+                    "(actor = 'staff' AND staff_account_id IS NOT NULL AND patient_actor_id IS NULL) OR " +
+                    "(actor = 'patient' AND staff_account_id IS NULL AND patient_actor_id IS NOT NULL AND action = 'cancelled')");
             });
             history.HasKey(h => h.Id);
             history.Property(h => h.Id).ValueGeneratedNever();
@@ -149,6 +155,7 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
             history.Property(h => h.FromStatus).HasConversion(StatusConverter).HasMaxLength(32).IsRequired();
             history.Property(h => h.ToStatus).HasConversion(StatusConverter).HasMaxLength(32).IsRequired();
             history.Property(h => h.Reason).HasMaxLength(AppointmentHistoryEntry.ReasonMaxLength);
+            history.Property(h => h.Actor).HasConversion(ActorConverter).HasMaxLength(16).IsRequired();
             history.Property(h => h.FromTimeZoneId).HasMaxLength(64).IsRequired();
             history.Property(h => h.ToTimeZoneId).HasMaxLength(64).IsRequired();
             history.Property(h => h.FromStartAtUtc).HasColumnType("timestamp with time zone");
@@ -179,6 +186,28 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
             operation.Property(o => o.CreatedAtUtc).HasColumnType("timestamp with time zone");
             operation.Property(o => o.ExpiresAtUtc).HasColumnType("timestamp with time zone");
             operation.HasIndex(o => new { o.StaffAccountId, o.Key }).IsUnique();
+            operation.HasIndex(o => o.ExpiresAtUtc);
+            operation.HasOne<Appointment>().WithMany().HasForeignKey(o => o.AppointmentId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // MVP-009 patient self-service cancellations (DEC-022).
+        modelBuilder.Entity<PatientOperationRecord>(operation =>
+        {
+            operation.ToTable("patient_operations", t =>
+            {
+                t.HasCheckConstraint("ck_patient_operations_key_format", "key ~ '^[A-Za-z0-9_-]{16,100}$'");
+                t.HasCheckConstraint("ck_patient_operations_fingerprint_length", "octet_length(request_fingerprint) = 32");
+                t.HasCheckConstraint("ck_patient_operations_expiry", "expires_at_utc > created_at_utc");
+            });
+            operation.HasKey(o => o.Id);
+            operation.Property(o => o.Id).ValueGeneratedNever();
+            operation.Property(o => o.Key).HasMaxLength(100).IsRequired();
+            operation.Property(o => o.RequestFingerprint).IsRequired();
+            operation.Property(o => o.ResponseBody).HasColumnType("jsonb").IsRequired();
+            operation.Property(o => o.CreatedAtUtc).HasColumnType("timestamp with time zone");
+            operation.Property(o => o.ExpiresAtUtc).HasColumnType("timestamp with time zone");
+            operation.HasIndex(o => new { o.PatientId, o.Key }).IsUnique();
+            operation.HasIndex(o => o.AppointmentId).IsUnique(); // one patient cancellation per appointment
             operation.HasIndex(o => o.ExpiresAtUtc);
             operation.HasOne<Appointment>().WithMany().HasForeignKey(o => o.AppointmentId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -257,6 +286,24 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
         "cancelled" => AppointmentAction.Cancelled,
         "rescheduled" => AppointmentAction.Rescheduled,
         _ => throw new InvalidOperationException($"Unknown appointment action '{value}'."),
+    };
+
+    private static readonly ValueConverter<HistoryActor, string> ActorConverter = new(
+        actor => ActorToDatabase(actor),
+        value => ActorFromDatabase(value));
+
+    private static HistoryActor ActorFromDatabase(string value) => value switch
+    {
+        "staff" => HistoryActor.Staff,
+        "patient" => HistoryActor.Patient,
+        _ => throw new InvalidOperationException($"Unknown history actor '{value}'."),
+    };
+
+    internal static string ActorToDatabase(HistoryActor actor) => actor switch
+    {
+        HistoryActor.Staff => "staff",
+        HistoryActor.Patient => "patient",
+        _ => throw new ArgumentOutOfRangeException(nameof(actor)),
     };
 
     private static readonly ValueConverter<OutboxStatus, string> OutboxStatusConverter = new(

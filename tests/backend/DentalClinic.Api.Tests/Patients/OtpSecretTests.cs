@@ -72,7 +72,7 @@ public sealed class OtpSecretTests(PostgresDatabaseFixture database) : BookingFl
         var send = await PostAsync(client, "/api/otp/send", new { phone = Phone(401) });
         AssertProblem(send, HttpStatusCode.ServiceUnavailable, "otp.unavailable");
         Assert.DoesNotContain("OtpSecrets", send.Body.RootElement.GetRawText(), StringComparison.Ordinal); // no config details leak
-        Assert.Equal("{\"onlineBooking\":false}", await client.GetStringAsync("/api/booking/capabilities", Ct));
+        Assert.Equal("{\"onlineBooking\":false,\"manageBooking\":false}", await client.GetStringAsync("/api/booking/capabilities", Ct));
     }
 
     [Fact]

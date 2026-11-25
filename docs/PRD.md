@@ -16,9 +16,14 @@ A public Arabic-first dental clinic website with self-service online booking and
 1. Clinic configuration: doctor, services, doctor-service eligibility, weekly schedules, breaks and days off.
 2. Availability: calculate real slots from working hours, exceptions, active blocks and all active reservations.
 3. Booking: verify patient phone, revalidate slot atomically, confirm booking, issue reference and enqueue notification event.
-4. Patient self-service: secure booking lookup and cancellation using verified identity or a secure scoped link.
+4. Patient self-service (owner-approved, DEC-022): booking reference + phone + OTP shows that one booking; cancellation of
+   a confirmed appointment at least 6 hours before its start; no patient rescheduling; cancellation notification recorded
+   in the outbox, not sent until a messaging provider is approved; verification never creates or renames a patient.
 5. Admin: appointment calendar, list/filter, schedule management, manual blocks, check-in and appointment status updates.
 6. Notifications: transactional outbox with a replaceable SMS/WhatsApp provider; external provider selection pending.
+7. Staff Booking (owner-approved, later phase, not implemented): patient name and a mandatory E.164 mobile phone; the staff
+   session replaces the OTP; normal timing, occupancy, versioning, idempotency and audit rules apply. Other Staff Booking
+   policies remain open.
 
 ## Non-goals for first release
 Medical records, prescriptions, payments, inventory, multi-clinic tenancy, loyalty, and native apps.
@@ -36,7 +41,7 @@ Medical records, prescriptions, payments, inventory, multi-clinic tenancy, loyal
 ## Explicitly unresolved product decisions
 - Clinic location and timezone confirmation (provisionally Africa/Cairo).
 - Appointment interval/grid, minimum lead time and maximum future booking window.
-- Cancellation policy, late arrival grace period and no-show policy.
+- Staff cancellation policy, late arrival grace period and no-show policy (patient online cancellation: DEC-022).
 - Actual services, durations, price list, working hours, breaks and holidays.
 - Phone verification and notification vendors, quotas and message content.
 - Admin roles and operational reporting requirements.

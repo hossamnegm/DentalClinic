@@ -10,8 +10,11 @@ namespace DentalClinic.Modules.Booking.Features.CreateAppointment;
 /// <param name="VerificationToken">Bearer token from <c>POST /api/otp/verify</c>. In the body, never the URL.</param>
 public sealed record CreateAppointmentRequest(Guid? DoctorId, Guid? ServiceId, DateTimeOffset? StartAtUtc, string? VerificationToken);
 
-/// <summary>Whether the public site may offer online booking at all (no PII, no configuration details).</summary>
-public sealed record BookingCapabilitiesResponse(bool OnlineBooking);
+/// <summary>
+/// Whether the public site may offer online booking at all, and (MVP-009) online management of an existing booking
+/// (no PII, no configuration details).
+/// </summary>
+public sealed record BookingCapabilitiesResponse(bool OnlineBooking, bool ManageBooking);
 
 /// <summary>
 /// <c>POST /api/appointments</c> (header <c>Idempotency-Key</c> required) and <c>GET /api/booking/capabilities</c>.
@@ -40,10 +43,10 @@ internal static partial class CreateAppointmentEndpoint
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .AllowAnonymous();
 
-        api.MapGet("/booking/capabilities", (HttpContext http, BookingReadiness readiness) =>
+        api.MapGet("/booking/capabilities", (HttpContext http, BookingReadiness readiness, PatientSelfService.PatientBookingHandler manage) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
-                return TypedResults.Ok(new BookingCapabilitiesResponse(readiness.IsEnabled));
+                return TypedResults.Ok(new BookingCapabilitiesResponse(readiness.IsEnabled, manage.IsEnabled));
             })
             .WithName("GetBookingCapabilities")
             .WithTags("Booking")

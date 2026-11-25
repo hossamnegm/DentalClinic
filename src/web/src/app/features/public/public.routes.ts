@@ -21,6 +21,12 @@ export const PUBLIC_ROUTES: Routes = [
         loadComponent: () => import('./booking/booking-page').then((m) => m.BookingPage),
       },
       {
+        // MVP-009: one verified booking; reference and phone never appear in the URL.
+        path: 'manage-booking',
+        title: 'إدارة الحجز',
+        loadComponent: () => import('./manage-booking/manage-booking-page').then((m) => m.ManageBookingPage),
+      },
+      {
         path: '**',
         title: 'الصفحة غير موجودة',
         loadComponent: () => import('../not-found/not-found-page').then((m) => m.NotFoundPage),

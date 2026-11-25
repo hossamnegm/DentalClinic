@@ -1,0 +1,264 @@
+<div class="page-head">
+  <div class="dc-container page-head__inner">
+    <nav aria-label="مسار التنقل" class="breadcrumb">
+      <ol>
+        <li><a routerLink="/">الرئيسية</a></li>
+        <li aria-current="page">إدارة الحجز</li>
+      </ol>
+    </nav>
+    <dc-section-heading
+      [level]="1"
+      eyebrow="حجزك"
+      title="إدارة الحجز"
+      lead="اعرض موعدك أو ألغِه بعد التحقق من رقم هاتفك. لتغيير موعد الحجز تواصل مع العيادة."
+    />
+  </div>
+</div>
+
+<div class="dc-container manage">
+  <section class="dc-card panel" aria-labelledby="manage-title" [attr.aria-busy]="busy()">
+    <h2 id="manage-title" class="panel__title">
+      @switch (stage()) {
+        @case ('code') { رمز التحقق }
+        @case ('booking') { تفاصيل الحجز }
+        @case ('confirm') { تأكيد إلغاء الموعد }
+        @case ('done') { تم إلغاء الموعد }
+        @default { ابحث عن حجزك }
+      }
+    </h2>
+
+    @if (capabilities.isLoading()) {
+      <span class="dc-skeleton" aria-hidden="true"></span>
+      <p class="dc-visually-hidden" role="status">جارٍ التحميل.</p>
+    } @else if (!available()) {
+      <!-- Fail closed: nothing is requested when the server cannot verify phones. -->
+      <p class="dc-notice" role="note">
+        <dc-icon name="lock" [size]="20" />
+        <span><strong>إدارة الحجز عبر الموقع غير متاحة حاليًا.</strong> للاستفسار عن موعدك أو إلغائه تواصل مع العيادة.</span>
+      </p>
+      <button type="button" class="dc-btn dc-btn--primary dc-btn--block" disabled>إرسال رمز التحقق (غير متاح)</button>
+    } @else {
+      @if (message(); as m) {
+        <p class="dc-notice" [class.dc-notice--warning]="m.kind === 'error'" [attr.role]="m.kind === 'error' ? 'alert' : 'status'">
+          <dc-icon [name]="m.kind === 'error' ? 'info' : 'check'" [size]="20" />
+          <span>{{ m.text }}</span>
+        </p>
+      }
+
+      @switch (stage()) {
+        @case ('identify') {
+          <form class="form" (submit)="$event.preventDefault(); sendCode()" novalidate>
+            <div class="dc-field">
+              <label class="dc-label" for="manage-reference">رقم الحجز</label>
+              <input
+                id="manage-reference"
+                class="dc-input dc-ltr"
+                type="text"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                maxlength="20"
+                [value]="reference()"
+                (input)="reference.set($any($event.target).value)"
+                aria-describedby="manage-reference-hint"
+                [attr.aria-invalid]="referenceError() ? true : null"
+              />
+              <span id="manage-reference-hint" class="dc-hint">كما ظهر في تأكيد الحجز، مثل <span class="dc-ltr">DC-7KQ2M-X9D4P</span>.</span>
+              @if (referenceError()) {
+                <span class="error" role="alert">{{ referenceError() }}</span>
+              }
+            </div>
+            <div class="dc-field">
+              <label class="dc-label" for="manage-phone">رقم الهاتف المستخدم في الحجز</label>
+              <input
+                id="manage-phone"
+                class="dc-input dc-ltr"
+                type="tel"
+                inputmode="tel"
+                autocomplete="tel"
+                maxlength="20"
+                [value]="phone()"
+                (input)="phone.set($any($event.target).value)"
+                aria-describedby="manage-phone-hint"
+                [attr.aria-invalid]="phoneError() ? true : null"
+              />
+              <span id="manage-phone-hint" class="dc-hint">بالصيغة الدولية: + ثم رمز الدولة ثم الرقم.</span>
+              @if (phoneError()) {
+                <span class="error" role="alert">{{ phoneError() }}</span>
+              }
+            </div>
+            <button type="submit" class="dc-btn dc-btn--primary dc-btn--block" [disabled]="busy() || resendIn() > 0">
+              @if (busy()) {
+                جارٍ الإرسال…
+              } @else if (resendIn() > 0) {
+                إرسال رمز التحقق بعد <span class="dc-ltr">{{ resendIn() }}</span> ث
+              } @else {
+                إرسال رمز التحقق
+              }
+            </button>
+            <p class="dc-hint">لا نعرض أي تفاصيل قبل التحقق من رقم الهاتف، ولا نعرض إلا هذا الحجز.</p>
+          </form>
+        }
+
+        @case ('code') {
+          <form class="form" (submit)="$event.preventDefault(); verifyCode()" novalidate>
+            <div class="dc-field">
+              <label class="dc-label" for="manage-code">رمز التحقق</label>
+              <input
+                id="manage-code"
+                class="dc-input dc-ltr code"
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="6"
+                [value]="code()"
+                (input)="code.set($any($event.target).value)"
+                [attr.aria-invalid]="codeError() ? true : null"
+                [attr.aria-describedby]="codeError() ? 'manage-code-error' : 'manage-code-hint'"
+              />
+              <span id="manage-code-hint" class="dc-hint">أُرسل إلى <span class="dc-ltr">{{ phone() }}</span> للحجز <span class="dc-ltr">{{ reference() }}</span></span>
+              @if (codeError()) {
+                <span id="manage-code-error" class="error" role="alert">{{ codeError() }}</span>
+              }
+            </div>
+            <button type="submit" class="dc-btn dc-btn--primary dc-btn--block" [disabled]="busy()">
+              {{ busy() ? 'جارٍ التحقق…' : 'تحقّق واعرض الحجز' }}
+            </button>
+            <div class="row">
+              <button type="button" class="dc-btn dc-btn--ghost" (click)="changeDetails()">تعديل البيانات</button>
+              <button type="button" class="dc-btn dc-btn--ghost" [disabled]="busy() || resendIn() > 0" (click)="sendCode()">
+                @if (resendIn() > 0) {
+                  إعادة الإرسال بعد <span class="dc-ltr">{{ resendIn() }}</span> ث
+                } @else {
+                  إعادة إرسال الرمز
+                }
+              </button>
+            </div>
+          </form>
+        }
+
+        @case ('done') {
+          @if (result(); as r) {
+            <div class="result" role="status">
+              <p class="result__title"><dc-icon name="check" [size]="24" /> تم إلغاء موعدك</p>
+              <dl class="details">
+                <div>
+                  <dt>رقم الحجز</dt>
+                  <dd class="dc-ltr">{{ r.reference }}</dd>
+                </div>
+                <div>
+                  <dt>الموعد الملغى</dt>
+                  <dd>
+                    {{ format.formatLongDate(r.startLocal.slice(0, 10)) }}،
+                    <span class="dc-ltr">{{ format.localTime(r.startLocal) }}–{{ format.localTime(r.appointmentEndLocal) }}</span>
+                  </dd>
+                </div>
+              </dl>
+              <p class="dc-hint">أصبح هذا الوقت متاحًا لغيرك. لا تُرسَل رسائل إلغاء حتى تفعّل العيادة مزوّد الرسائل.</p>
+            </div>
+          }
+          <div class="row">
+            <a class="dc-btn dc-btn--secondary" routerLink="/book">حجز موعد جديد</a>
+            <button type="button" class="dc-btn dc-btn--ghost" (click)="startOver()">إدارة حجز آخر</button>
+          </div>
+        }
+
+        @default {
+          <!-- booking / confirm -->
+          @if (booking(); as b) {
+            <dl class="details">
+              <div>
+                <dt>رقم الحجز</dt>
+                <dd class="dc-ltr">{{ b.reference }}</dd>
+              </div>
+              <div>
+                <dt>الحالة</dt>
+                <dd><span class="dc-badge" [class.dc-badge--neutral]="b.status !== 'confirmed'">{{ statusLabel[b.status] }}</span></dd>
+              </div>
+              <div>
+                <dt>الخدمة</dt>
+                <dd>{{ b.serviceName ?? '—' }}</dd>
+              </div>
+              <div>
+                <dt>الطبيب</dt>
+                <dd>{{ b.doctorName ?? '—' }}</dd>
+              </div>
+              <div>
+                <dt>الموعد</dt>
+                <dd>
+                  {{ format.formatLongDate(b.startLocal.slice(0, 10)) }}،
+                  <span class="dc-ltr">{{ format.localTime(b.startLocal) }}–{{ format.localTime(b.appointmentEndLocal) }}</span>
+                </dd>
+              </div>
+              <div>
+                <dt>المدة</dt>
+                <dd>{{ format.formatMinutes(b.durationMinutes) }}</dd>
+              </div>
+              <div>
+                <dt>بتوقيت</dt>
+                <dd class="dc-ltr">{{ b.timeZone }}</dd>
+              </div>
+            </dl>
+
+            @if (stage() === 'confirm') {
+              <div class="confirm" role="group" aria-labelledby="confirm-text">
+                <p id="confirm-text" class="confirm__text">
+                  هل تريد إلغاء هذا الموعد؟ سيُتاح الوقت لغيرك، ولا يمكن التراجع عن الإلغاء من الموقع.
+                </p>
+                <div class="row">
+                  <button type="button" class="dc-btn dc-btn--primary" [disabled]="busy()" [attr.aria-busy]="busy()" (click)="cancel()">
+                    @if (busy()) {
+                      جارٍ الإلغاء…
+                    } @else if (canRetryCancel()) {
+                      إعادة محاولة الإلغاء
+                    } @else {
+                      نعم، ألغِ الموعد
+                    }
+                  </button>
+                  <button type="button" class="dc-btn dc-btn--ghost" [disabled]="busy()" (click)="keepBooking()">لا، أبقِ الموعد</button>
+                </div>
+              </div>
+            } @else if (b.canCancel) {
+              <p class="dc-hint">
+                يمكن الإلغاء عبر الموقع حتى
+                {{ format.formatLongDate(b.cancellationDeadlineLocal.slice(0, 10)) }}،
+                <span class="dc-ltr">{{ format.localTime(b.cancellationDeadlineLocal) }}</span>
+                بتوقيت العيادة (قبل الموعد بـ {{ b.minimumNoticeHours }} ساعات على الأقل).
+              </p>
+              <button type="button" class="dc-btn dc-btn--secondary dc-btn--block" [disabled]="busy()" (click)="askToCancel()">إلغاء الموعد</button>
+            } @else {
+              <p class="dc-notice" role="note">
+                <dc-icon name="info" [size]="20" />
+                <span>
+                  @switch (b.cancelBlockedReason) {
+                    @case ('cancelled') { هذا الموعد ملغى. }
+                    @case ('notice') { لا يمكن إلغاء الموعد عبر الموقع قبل أقل من {{ b.minimumNoticeHours }} ساعات من بدايته. تواصل مع العيادة. }
+                    @default { لا يمكن إلغاء الموعد عبر الموقع في حالته الحالية. تواصل مع العيادة. }
+                  }
+                </span>
+              </p>
+            }
+            <div class="row">
+              <button type="button" class="dc-btn dc-btn--ghost" [disabled]="busy()" (click)="refresh()">تحديث</button>
+              <button type="button" class="dc-btn dc-btn--ghost" [disabled]="busy()" (click)="startOver()">إدارة حجز آخر</button>
+            </div>
+          } @else {
+            <button type="button" class="dc-btn dc-btn--secondary dc-btn--block" [disabled]="busy()" (click)="refresh()">
+              {{ busy() ? 'جارٍ التحميل…' : 'إعادة تحميل الحجز' }}
+            </button>
+            <button type="button" class="dc-btn dc-btn--ghost" [disabled]="busy()" (click)="startOver()">البدء من جديد</button>
+          }
+        }
+      }
+    }
+  </section>
+
+  <aside class="dc-card aside" aria-labelledby="manage-help-title">
+    <h2 id="manage-help-title" class="aside__title">قبل أن تبدأ</h2>
+    <ul class="aside__list">
+      <li>تحتاج رقم الحجز ورقم الهاتف الذي استُخدم في الحجز.</li>
+      <li>الإلغاء عبر الموقع متاح حتى 6 ساعات قبل الموعد، للمواعيد المؤكدة فقط.</li>
+      <li>تغيير موعد الحجز يتم عبر العيادة فقط.</li>
+    </ul>
+  </aside>
+</div>

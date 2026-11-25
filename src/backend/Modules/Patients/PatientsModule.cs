@@ -34,6 +34,7 @@ public static class PatientsModule
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<OtpService>();
         services.AddScoped<IPatientVerification, PatientVerification>();
+        services.AddScoped<IPatientManagementVerification, PatientManagementVerification>(); // MVP-009 (DEC-022)
         services.AddScoped<IPatientContactReader, PatientContactReader>();
 
         // Per-client fixed window (all OTP endpoints together). Unconfigured policy = endpoints answer 503 anyway.
@@ -56,7 +57,7 @@ public static class PatientsModule
 
     public static IEndpointRouteBuilder MapPatientsEndpoints(this IEndpointRouteBuilder api)
     {
-        OtpEndpoints.Map(api); // POST /api/otp/send, POST /api/otp/verify
+        OtpEndpoints.Map(api); // POST /api/otp/send, /api/otp/verify, /api/otp/verify-management
         return api;
     }
 }

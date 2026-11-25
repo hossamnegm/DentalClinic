@@ -330,6 +330,7 @@ public sealed class AppointmentApiTests(PostgresDatabaseFixture database) : Book
             HttpStatusCode.ServiceUnavailable, "booking.booking_unavailable");
         using var capabilities = JsonDocument.Parse(await client.GetStringAsync("/api/booking/capabilities", Ct));
         Assert.False(capabilities.RootElement.GetProperty("onlineBooking").GetBoolean());
+        Assert.False(capabilities.RootElement.GetProperty("manageBooking").GetBoolean()); // no OTP transport: fail closed
     }
 
     [Fact]
@@ -341,7 +342,8 @@ public sealed class AppointmentApiTests(PostgresDatabaseFixture database) : Book
         using var capabilities = JsonDocument.Parse(await client.GetStringAsync("/api/booking/capabilities", Ct));
 
         Assert.True(capabilities.RootElement.GetProperty("onlineBooking").GetBoolean());
-        Assert.Equal(["onlineBooking"], capabilities.RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.True(capabilities.RootElement.GetProperty("manageBooking").GetBoolean());
+        Assert.Equal(["onlineBooking", "manageBooking"], capabilities.RootElement.EnumerateObject().Select(p => p.Name));
     }
 
     // ---- atomicity ----

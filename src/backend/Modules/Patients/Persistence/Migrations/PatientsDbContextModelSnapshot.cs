@@ -23,6 +23,60 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.ManagementProof", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ChallengeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("challenge_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.Property<Guid?>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<byte[]>("ReferenceHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("reference_hash");
+
+                    b.Property<byte[]>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("token_hash");
+
+                    b.HasKey("Id")
+                        .HasName("pk_management_proofs");
+
+                    b.HasIndex("ChallengeId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_management_proofs_challenge_id");
+
+                    b.HasIndex("PatientId")
+                        .HasDatabaseName("ix_management_proofs_patient_id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_management_proofs_token_hash");
+
+                    b.ToTable("management_proofs", "patients", t =>
+                        {
+                            t.HasCheckConstraint("ck_management_proofs_expiry", "expires_at_utc > created_at_utc");
+
+                            t.HasCheckConstraint("ck_management_proofs_hash_lengths", "octet_length(token_hash) = 32 AND octet_length(reference_hash) = 32");
+                        });
+                });
+
             modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.OtpChallenge", b =>
                 {
                     b.Property<Guid>("Id")
@@ -179,6 +233,22 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_verification_proofs_token_hash_length", "octet_length(token_hash) = 32");
                         });
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.ManagementProof", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.Patients.Domain.OtpChallenge", null)
+                        .WithMany()
+                        .HasForeignKey("ChallengeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_management_proofs_otp_challenges_challenge_id");
+
+                    b.HasOne("DentalClinic.Modules.Patients.Domain.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_management_proofs_patients_patient_id");
                 });
 
             modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.VerificationProof", b =>

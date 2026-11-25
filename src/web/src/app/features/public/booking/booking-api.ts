@@ -55,6 +55,8 @@ export interface ApiProblem {
 /** GET /api/booking/capabilities */
 export interface BookingCapabilities {
   readonly onlineBooking: boolean;
+  /** MVP-009: patients may look up and cancel one verified booking online. */
+  readonly manageBooking: boolean;
 }
 
 /** POST /api/otp/send (202) */

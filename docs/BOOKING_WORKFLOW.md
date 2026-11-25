@@ -31,7 +31,9 @@ GET /api/availability?doctorId=&serviceId=&date=
 POST /api/otp/send
 POST /api/otp/verify
 POST /api/appointments
-POST /api/appointments/{reference}/cancel
+POST /api/otp/verify-management        (MVP-009: proof for one booking reference)
+POST /api/manage-booking/lookup         (reference + proof in the body)
+POST /api/manage-booking/cancel         (reference + proof + expectedVersion, Idempotency-Key)
 GET /api/admin/appointments
 PUT /api/admin/doctors/{id}/working-hours
 POST /api/admin/calendar/blocks

@@ -291,3 +291,43 @@ DEC-021 — Staff manual calendar blocks (MVP-008). **Proposed**.
 - **Migration** `ManualCalendarBlocks` is additive; rollback is refused once any block exists.
 - **Deferred (owner decisions):** any business limit on block length or lead time, staff roles allowed to block,
   notifications about blocks, recurring blocks, and overriding existing reservations (a block never displaces one).
+
+DEC-022 — Patient self-service lookup and cancellation (MVP-009). **Proposed** (implements owner-approved policies).
+- **Owner-approved (Issue #22), not reopened here:** identity = booking reference + phone + fresh OTP; only that one
+  booking is shown; a patient may cancel only a `confirmed` appointment and only while **at least 6 hours** remain
+  before its UTC start (exactly 6 h is allowed; the server clock decides, under the row lock); **no patient
+  rescheduling**; cancellations are recorded in the transactional outbox with **no delivery** until a messaging provider
+  is approved; management verification **never creates a patient or changes a name**.
+- **Owner-approved for a later phase (not implemented): Staff Booking** — receptionist/staff booking requires the
+  patient name and an **E.164 mobile phone (mandatory)**; the authenticated staff session replaces the patient OTP; timing,
+  occupancy, versioning, idempotency, audit and the normal restrictions still apply. Every other Staff Booking policy
+  stays an open owner decision.
+- **Verification (Patients):** `POST /api/otp/send` (unchanged) then `POST /api/otp/verify-management`
+  `{challengeId, code, bookingReference}`. Same challenge security as booking verification (row lock, expiry, attempt
+  limit, keyed MAC, consumed once for either purpose), but read-only towards patients. It issues a separate
+  `patients.management_proofs` token (256 random bits, SHA-256 at rest, lifetime = the configured
+  `Patients:Otp:ProofLifetimeMinutes`) bound to the SHA-256 of the normalized reference and to the patient that already
+  owns the phone (or to none). The answer is identical either way. Booking-creation proofs and management proofs are
+  never accepted for each other. Contract `IPatientManagementVerification` (ids only).
+- **Lookup and cancel (Booking):** `POST /api/manage-booking/lookup` `{reference, managementToken}` and
+  `POST /api/manage-booking/cancel` `{reference, managementToken, expectedVersion}` + `Idempotency-Key`. Anonymous
+  routes, but nothing without a valid proof for the same reference and owner; JSON bodies only, `no-store`, the
+  `booking` per-client rate limit. Unknown reference, another patient's booking and an unowned phone all answer
+  `404 booking.manage_booking_not_found`. The lookup returns reference, status, version, doctor/service names, local
+  times, zone, duration, `canCancel` + reason and the deadline; no name, phone, internal ids or staff notes. There is no
+  list endpoint.
+- **Cancellation transaction:** advisory lock (patient, key) → replay check → appointment `FOR UPDATE` → its calendar
+  entry `FOR UPDATE` → fresh clock: proof lifetime, `expectedVersion` (`412`), status (`409
+  booking.appointment_already_cancelled` / `booking.patient_cancellation_not_allowed`), 6-hour rule (`422
+  booking.cancellation_notice_passed`) → status `cancelled` + entry inactive + history + outbox
+  `booking.appointment_cancelled.v1` (`actor: patient`, ids only, stays pending) + `booking.patient_operations` record,
+  one commit. 40P01 → bounded whole-attempt retry → `503`. Exact replay → stored `200` + `Idempotent-Replayed` (also
+  with an expired, authentic proof); different request with the same key → `409`; one patient cancellation per
+  appointment (unique).
+- **Audit actor:** `appointment_history.actor` (`staff` | `patient`) and `patient_actor_id`; `staff_account_id` is
+  nullable only for patient rows (CHECK: exactly one actor id; patients only cancel). Existing rows become `staff`
+  unchanged. The admin timeline shows "by the patient". No staff id is ever fabricated.
+- **Migrations:** Patients `PatientManagementProofs` (additive; rollback drops only short-lived proofs, which just
+  forces re-verification). Booking `PatientSelfService` (additive; rollback refused once a patient cancellation exists).
+- **Still open (owner):** clinic timezone confirmation, NoShow and late-arrival policy, notification content and
+  provider, any patient rescheduling, and all other Staff Booking rules.

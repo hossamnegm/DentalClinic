@@ -58,9 +58,11 @@ export interface AppointmentHistoryEntry {
   readonly fromStartLocal: string;
   readonly toStartLocal: string;
   readonly reason: string | null;
-  readonly staffAccountId: string;
+  /** Null when the patient acted (MVP-009 self-service cancellation). */
+  readonly staffAccountId: string | null;
   readonly versionAfter: number;
   readonly occurredAtUtc: string;
+  readonly actor: 'staff' | 'patient';
 }
 
 /** GET /api/admin/appointments/{reference} */
