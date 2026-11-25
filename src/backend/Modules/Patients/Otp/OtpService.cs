@@ -118,7 +118,39 @@ internal sealed partial class OtpService(
         return new OtpSendResult.Accepted(challengeId, challenge.ExpiresAtUtc, (int)policy.ResendCooldown.TotalSeconds);
     }
 
-    public async Task<OtpVerifyResult> VerifyAsync(Guid challengeId, string code, string fullName, CancellationToken cancellationToken)
+    public Task<OtpVerifyResult> VerifyAsync(Guid challengeId, string code, string fullName, CancellationToken cancellationToken) =>
+        VerifyAsync(challengeId, code, async (challenge, policy, now) =>
+        {
+            var patientId = await UpsertPatientAsync(challenge.PhoneE164, fullName.Trim(), now, cancellationToken);
+            var token = Base64Url(RandomNumberGenerator.GetBytes(32));
+            var proof = new VerificationProof(Guid.CreateVersion7(), HashToken(token), patientId, challenge.Id, now, now + policy.ProofLifetime);
+            db.VerificationProofs.Add(proof);
+            return (token, proof.Id, proof.ExpiresAtUtc);
+        }, cancellationToken);
+
+    /// <summary>
+    /// MVP-009 (DEC-022) booking-management verification: the same challenge checks (row lock, expiry, attempts,
+    /// keyed MAC, single consumption), but READ-ONLY towards patients: it never creates a patient and never changes a
+    /// name. The issued <see cref="ManagementProof"/> is bound to the patient that already owns the verified phone (or
+    /// to none) and to the booking reference; the response is the same either way, so it reveals nothing.
+    /// </summary>
+    public Task<OtpVerifyResult> VerifyForManagementAsync(Guid challengeId, string code, string bookingReference, CancellationToken cancellationToken) =>
+        VerifyAsync(challengeId, code, async (challenge, policy, now) =>
+        {
+            var patientId = await db.Patients.AsNoTracking()
+                .Where(p => p.PhoneE164 == challenge.PhoneE164)
+                .Select(p => (Guid?)p.Id)
+                .SingleOrDefaultAsync(cancellationToken);
+            var token = Base64Url(RandomNumberGenerator.GetBytes(32));
+            var proof = new ManagementProof(
+                Guid.CreateVersion7(), HashToken(token), patientId, challenge.Id, HashReference(bookingReference), now, now + policy.ProofLifetime);
+            db.ManagementProofs.Add(proof);
+            return (token, proof.Id, proof.ExpiresAtUtc);
+        }, cancellationToken);
+
+    private async Task<OtpVerifyResult> VerifyAsync(
+        Guid challengeId, string code, Func<OtpChallenge, OtpPolicy, DateTime, Task<(string Token, Guid ProofId, DateTime ExpiresAtUtc)>> issue,
+        CancellationToken cancellationToken)
     {
         if (policies.Current is not { } policy || !sender.IsConfigured)
         {
@@ -158,15 +190,12 @@ internal sealed partial class OtpService(
         challenge.Consume(now);
         await db.SaveChangesAsync(cancellationToken);
 
-        var patientId = await UpsertPatientAsync(challenge.PhoneE164, fullName.Trim(), now, cancellationToken);
-        var token = Base64Url(RandomNumberGenerator.GetBytes(32));
-        var proof = new VerificationProof(Guid.CreateVersion7(), HashToken(token), patientId, challenge.Id, now, now + policy.ProofLifetime);
-        db.VerificationProofs.Add(proof);
+        var (token, proofId, expiresAtUtc) = await issue(challenge, policy, now);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        LogVerified(logger, challenge.Id, proof.Id);
-        return new OtpVerifyResult.Verified(token, proof.ExpiresAtUtc);
+        LogVerified(logger, challenge.Id, proofId);
+        return new OtpVerifyResult.Verified(token, expiresAtUtc);
     }
 
     /// <summary>Race-safe create-or-update keyed by the unique phone. Returns the patient id.</summary>
@@ -192,6 +221,15 @@ internal sealed partial class OtpService(
     /// only low-entropy OTP codes need the keyed MAC.
     /// </summary>
     internal static byte[] HashToken(string token) => SHA256.HashData(Encoding.ASCII.GetBytes(token));
+
+    /// <summary>
+    /// Booking references are compared case-insensitively after trimming; the hash binds a management proof to the
+    /// reference without Patients storing or reading Booking data.
+    /// </summary>
+    internal static byte[] HashReference(string bookingReference) =>
+        SHA256.HashData(Encoding.UTF8.GetBytes("booking-reference:v1:" + NormalizeReference(bookingReference)));
+
+    internal static string NormalizeReference(string bookingReference) => bookingReference.Trim().ToUpperInvariant();
 
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 

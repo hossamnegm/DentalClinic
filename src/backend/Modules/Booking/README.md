@@ -310,3 +310,11 @@ an `Idempotency-Key` header and the body field `expectedVersion`.
 exclusion constraint decides overlaps (`409 booking.slot_unavailable`). Local times are entered and shown in the
 configured clinic zone; DST gaps and repeats are refused. The reason and staff ids are admin-only. Migration:
 `ManualCalendarBlocks` (rollback refused once blocks exist).
+
+## Patient self-service (MVP-009, DEC-022)
+`POST /api/manage-booking/lookup` and `POST /api/manage-booking/cancel` (`Features/PatientSelfService`). Authorized
+only by a Patients management proof for the same reference whose patient owns the appointment; all mismatches answer
+`404 booking.manage_booking_not_found`. Cancellation: one transaction per attempt (advisory lock on patient + key →
+appointment `FOR UPDATE` → entry `FOR UPDATE` → fresh-clock version/status/6-hour checks → appointment, entry, history
+with actor `patient`, pending outbox event, `patient_operations` record). The 6-hour rule is the owner-approved constant
+`PatientCancellationPolicy.MinimumNotice`. Test seam: `IPatientCancellationObserver.BeforeCommitAsync`.

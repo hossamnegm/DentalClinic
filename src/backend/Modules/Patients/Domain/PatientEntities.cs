@@ -108,3 +108,43 @@ internal sealed class VerificationProof
 
     public DateTime ExpiresAtUtc { get; private set; }
 }
+
+/// <summary>
+/// MVP-009 (DEC-022): proof that the phone of an OTP challenge was verified FOR MANAGING ONE BOOKING. Separate from
+/// <see cref="VerificationProof"/> (booking creation): a token of one kind is never accepted as the other. Bound to the
+/// SHA-256 of the normalized booking reference the patient typed, and to the patient that ALREADY owned the verified
+/// phone (null when no patient exists: the proof then authorizes nothing, but the response looks the same). Creating it
+/// never creates or changes a patient. The bearer token is 256 random bits; only its SHA-256 hash is stored.
+/// </summary>
+internal sealed class ManagementProof
+{
+    private ManagementProof()
+    {
+    }
+
+    public ManagementProof(Guid id, byte[] tokenHash, Guid? patientId, Guid challengeId, byte[] referenceHash, DateTime createdAtUtc, DateTime expiresAtUtc)
+    {
+        Id = id;
+        TokenHash = tokenHash;
+        PatientId = patientId;
+        ChallengeId = challengeId;
+        ReferenceHash = referenceHash;
+        CreatedAtUtc = createdAtUtc;
+        ExpiresAtUtc = expiresAtUtc;
+    }
+
+    public Guid Id { get; private set; }
+
+    public byte[] TokenHash { get; private set; } = [];
+
+    public Guid? PatientId { get; private set; }
+
+    public Guid ChallengeId { get; private set; }
+
+    /// <summary>SHA-256 of the normalized booking reference (Patients does not read Booking data).</summary>
+    public byte[] ReferenceHash { get; private set; } = [];
+
+    public DateTime CreatedAtUtc { get; private set; }
+
+    public DateTime ExpiresAtUtc { get; private set; }
+}

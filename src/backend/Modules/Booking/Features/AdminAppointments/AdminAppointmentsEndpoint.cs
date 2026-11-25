@@ -47,7 +47,10 @@ public record AdminAppointmentDto(
     DateTimeOffset CalendarStartLocal,
     DateTimeOffset CalendarEndLocal);
 
-/// <summary>One committed staff change. Times are clinic-local; the reason is staff-entered text (admin-only).</summary>
+/// <summary>
+/// One committed change. Times are clinic-local; the reason is staff-entered text (admin-only). <c>actor</c> is
+/// <c>staff</c> (with <c>staffAccountId</c>) or, MVP-009, <c>patient</c> (self-service cancellation; no staff id).
+/// </summary>
 public sealed record AdminAppointmentHistoryDto(
     Guid Id,
     string Action,
@@ -58,9 +61,10 @@ public sealed record AdminAppointmentHistoryDto(
     string FromTimeZone,
     string ToTimeZone,
     string? Reason,
-    Guid StaffAccountId,
+    Guid? StaffAccountId,
     int VersionAfter,
-    DateTime OccurredAtUtc);
+    DateTime OccurredAtUtc,
+    string Actor);
 
 /// <summary>
 /// Detail view: the list item plus its append-only history (oldest first) and the actions the CURRENT state allows
@@ -266,7 +270,7 @@ internal static class AdminAppointmentsEndpoint
             [.. history.Select(h => new AdminAppointmentHistoryDto(
                 h.Id, BookingDbContext.ActionToDatabase(h.Action), StatusName(h.FromStatus), StatusName(h.ToStatus),
                 Local(h.FromStartAtUtc, h.FromTimeZoneId), Local(h.ToStartAtUtc, h.ToTimeZoneId), h.FromTimeZoneId, h.ToTimeZoneId,
-                h.Reason, h.StaffAccountId, h.VersionAfter, h.OccurredAtUtc))],
+                h.Reason, h.StaffAccountId, h.VersionAfter, h.OccurredAtUtc, BookingDbContext.ActorToDatabase(h.Actor)))],
             AllowedActions(appointment, clock.GetUtcNow().UtcDateTime)));
     }
 

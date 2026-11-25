@@ -17,13 +17,22 @@ public sealed record OtpVerifyRequest(Guid? ChallengeId, string? Code, string? F
 /// <summary>The bearer token for <c>POST /api/appointments</c>. Returned once; keep it in memory only.</summary>
 public sealed record OtpVerifyResponse(string VerificationToken, DateTime ExpiresAtUtc);
 
+public sealed record OtpManagementVerifyRequest(Guid? ChallengeId, string? Code, string? BookingReference);
+
 /// <summary>
-/// <c>POST /api/otp/send</c> and <c>POST /api/otp/verify</c>. Anonymous, rate limited per client (policy
+/// The bearer token for <c>POST /api/manage-booking/lookup</c> and <c>…/cancel</c>, valid only for the booking reference
+/// it was issued for. Returned once; keep it in memory only. NOT accepted by <c>POST /api/appointments</c>.
+/// </summary>
+public sealed record OtpManagementVerifyResponse(string ManagementToken, DateTime ExpiresAtUtc);
+
+/// <summary>
+/// <c>POST /api/otp/send</c>, <c>POST /api/otp/verify</c> (booking creation) and <c>POST /api/otp/verify-management</c>
+/// (MVP-009: manage one existing booking; never creates or renames a patient). Anonymous, rate limited per client (policy
 /// <see cref="PatientsModule.OtpRateLimitPolicy"/>) and per phone (cooldown + hourly limit), small bodies only,
 /// <c>Cache-Control: no-store</c>. Nothing here reveals whether a phone belongs to an existing patient: every
 /// valid phone gets the same response shape.
 /// </summary>
-internal static class OtpEndpoints
+internal static partial class OtpEndpoints
 {
     private const long MaxBodyBytes = 1024;
 
@@ -45,6 +54,13 @@ internal static class OtpEndpoints
         otp.MapPost("/verify", VerifyAsync)
             .WithName("VerifyOtp")
             .Produces<OtpVerifyResponse>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        otp.MapPost("/verify-management", VerifyForManagementAsync)
+            .WithName("VerifyOtpForBookingManagement")
+            .Produces<OtpManagementVerifyResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
@@ -94,19 +110,55 @@ internal static class OtpEndpoints
         };
     }
 
-    private static Dictionary<string, string[]> Validate(OtpVerifyRequest? request)
+    internal static async Task<Results<Ok<OtpManagementVerifyResponse>, ProblemHttpResult>> VerifyForManagementAsync(
+        OtpManagementVerifyRequest? request, HttpContext http, OtpService otp, CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var errors = ValidateChallenge(request?.ChallengeId, request?.Code);
+        var reference = request?.BookingReference is { } raw ? OtpService.NormalizeReference(raw) : null;
+        if (reference is null || !ReferenceShape().IsMatch(reference))
+        {
+            errors["bookingReference"] = ["bookingReference is required, as printed on the booking confirmation."];
+        }
+
+        if (errors.Count > 0)
+        {
+            return OtpProblems.InvalidRequest(errors);
+        }
+
+        // The answer never depends on whether the phone has a patient or the reference a booking (DEC-022).
+        return await otp.VerifyForManagementAsync(request!.ChallengeId!.Value, request.Code!, reference!, cancellationToken) switch
+        {
+            OtpVerifyResult.Verified verified => TypedResults.Ok(new OtpManagementVerifyResponse(verified.Token, verified.ExpiresAtUtc)),
+            OtpVerifyResult.Incorrect incorrect => OtpProblems.CodeIncorrect(incorrect.AttemptsRemaining),
+            OtpVerifyResult.ChallengeUnavailable => OtpProblems.ChallengeUnavailable(),
+            _ => OtpProblems.Unavailable(),
+        };
+    }
+
+    /// <summary>Loose shape only (Patients does not own the reference format; Booking checks it exactly).</summary>
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Z0-9-]{6,32}$")]
+    private static partial System.Text.RegularExpressions.Regex ReferenceShape();
+
+    private static Dictionary<string, string[]> ValidateChallenge(Guid? challengeId, string? code)
     {
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
-        if (request?.ChallengeId is not { } id || id == Guid.Empty)
+        if (challengeId is not { } id || id == Guid.Empty)
         {
             errors["challengeId"] = ["challengeId is required."];
         }
 
-        if (request?.Code is not { Length: OtpOptions.CodeLength } code || !code.All(char.IsAsciiDigit))
+        if (code is not { Length: OtpOptions.CodeLength } || !code.All(char.IsAsciiDigit))
         {
             errors["code"] = [$"code must be {OtpOptions.CodeLength} digits (0-9)."];
         }
 
+        return errors;
+    }
+
+    private static Dictionary<string, string[]> Validate(OtpVerifyRequest? request)
+    {
+        var errors = ValidateChallenge(request?.ChallengeId, request?.Code);
         var name = request?.FullName?.Trim();
         if (name is null || name.Length < Patient.FullNameMinLength || name.Length > Patient.FullNameMaxLength || name.Any(char.IsControl))
         {

@@ -191,6 +191,9 @@
                 } @else {
                   {{ statusLabel[entry.fromStatus] }} ← {{ statusLabel[entry.toStatus] }}
                 }
+                @if (entry.actor === 'patient') {
+                  <span class="history__reason">— بواسطة المريض عبر الموقع</span>
+                }
                 @if (entry.reason) {
                   <span class="history__reason">— {{ entry.reason }}</span>
                 }

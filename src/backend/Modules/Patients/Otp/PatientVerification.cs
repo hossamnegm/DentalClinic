@@ -48,6 +48,36 @@ internal sealed class PatientVerification(IServiceProvider services, OtpPolicyPr
     private static bool IsBase64UrlChar(char c) => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_';
 }
 
+/// <summary>Patients' implementation of <see cref="IPatientManagementVerification"/> (MVP-009, DEC-022).</summary>
+internal sealed class PatientManagementVerification(IServiceProvider services, OtpPolicyProvider policies, IOtpSender sender, TimeProvider clock)
+    : IPatientManagementVerification
+{
+    private const int TokenLength = 43;
+
+    public bool IsEnabled => policies.Current is not null && sender.IsConfigured;
+
+    public async Task<Contracts.ManagementProof?> ResolveAsync(string token, string bookingReference, bool includeExpired, CancellationToken cancellationToken)
+    {
+        if (!IsEnabled || token is not { Length: TokenLength } || !token.All(c => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_'))
+        {
+            return null;
+        }
+
+        var hash = OtpService.HashToken(token);
+        var proof = await services.GetRequiredService<PatientsDbContext>().ManagementProofs.AsNoTracking()
+            .Where(p => p.TokenHash == hash)
+            .Select(p => new { p.Id, p.PatientId, p.ExpiresAtUtc, p.ReferenceHash })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (proof is null || !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(proof.ReferenceHash, OtpService.HashReference(bookingReference)))
+        {
+            return null;
+        }
+
+        var result = new Contracts.ManagementProof(proof.Id, proof.PatientId, proof.ExpiresAtUtc);
+        return includeExpired || !result.IsExpired(clock.GetUtcNow().UtcDateTime) ? result : null;
+    }
+}
+
 /// <summary>Patients' implementation of <see cref="IPatientContactReader"/>; used only by Notifications at dispatch time.</summary>
 /// <remarks>DbContext resolved lazily (see <see cref="PatientVerification"/>).</remarks>
 internal sealed class PatientContactReader(IServiceProvider services) : IPatientContactReader

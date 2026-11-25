@@ -97,7 +97,8 @@ internal sealed partial class OutboxDispatcher(
     {
         var now = clock.GetUtcNow().UtcDateTime;
         return await db.IdempotencyRecords.Where(r => r.ExpiresAtUtc <= now).ExecuteDeleteAsync(cancellationToken)
-               + await db.AdminOperations.Where(o => o.ExpiresAtUtc <= now).ExecuteDeleteAsync(cancellationToken);
+               + await db.AdminOperations.Where(o => o.ExpiresAtUtc <= now).ExecuteDeleteAsync(cancellationToken)
+               + await db.PatientOperations.Where(o => o.ExpiresAtUtc <= now).ExecuteDeleteAsync(cancellationToken);
     }
 
     /// <summary>

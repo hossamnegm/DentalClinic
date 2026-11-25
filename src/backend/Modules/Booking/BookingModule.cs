@@ -5,6 +5,7 @@ using DentalClinic.Modules.Booking.Features.AdminAppointments;
 using DentalClinic.Modules.Booking.Features.AdminCalendarBlocks;
 using DentalClinic.Modules.Booking.Features.CreateAppointment;
 using DentalClinic.Modules.Booking.Features.GetAvailability;
+using DentalClinic.Modules.Booking.Features.PatientSelfService;
 using DentalClinic.Modules.Booking.Outbox;
 using DentalClinic.Modules.Booking.Persistence;
 using Microsoft.AspNetCore.Builder;
@@ -69,6 +70,10 @@ public static class BookingModule
         services.AddScoped<CalendarBlockHandler>();
         services.TryAddSingleton<ICalendarBlockObserver, NoOpCalendarBlockObserver>();
 
+        // MVP-009 patient self-service lookup and cancellation (DEC-022).
+        services.AddScoped<PatientBookingHandler>();
+        services.TryAddSingleton<IPatientCancellationObserver, NoOpPatientCancellationObserver>();
+
         services.AddOptions<OutboxOptions>()
             .Bind(configuration.GetSection(OutboxOptions.SectionName))
             .Validate(o => o.PollIntervalSeconds is >= 1 and <= 300 && o.BatchSize is >= 1 and <= 500
@@ -98,6 +103,7 @@ public static class BookingModule
         // `api` is the host's "/api" route group; routes follow docs/BOOKING_WORKFLOW.md.
         GetAvailabilityEndpoint.Map(api);   // GET /api/availability
         CreateAppointmentEndpoint.Map(api); // POST /api/appointments, GET /api/booking/capabilities
+        PatientBookingEndpoints.Map(api);   // MVP-009: POST /api/manage-booking/lookup, POST /api/manage-booking/cancel
         return api;
     }
 

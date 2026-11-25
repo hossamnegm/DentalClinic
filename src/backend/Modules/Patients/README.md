@@ -24,6 +24,7 @@ There is no patient search, lookup, profile or admin endpoint.
 | `patients` | `id`, `full_name` (2–100 chars), `phone_e164` (**unique**, E.164 CHECK), `created_at_utc`, `updated_at_utc` |
 | `otp_challenges` | `id`, `phone_e164` (CHECK), `key_id` (which server key; CHECK), `code_salt` (16 bytes), `code_mac` (32 bytes, **HMAC-SHA256 with a server-side key**), `expires_at_utc` > `created_at_utc`, `attempt_count` ≤ `max_attempts`, `consumed_at_utc`; index `(phone_e164, created_at_utc)` |
 | `verification_proofs` | `id`, `token_hash` (32 bytes, **unique**), `patient_id` → patients, `challenge_id` → otp_challenges (**unique**: one proof per challenge), `expires_at_utc` |
+| `management_proofs` (MVP-009) | `id`, `token_hash` (32 bytes, **unique**), `patient_id` → patients (**nullable**: phone without patient), `challenge_id` (**unique**), `reference_hash` (SHA-256 of the normalized booking reference), `expires_at_utc` |
 
 No raw OTP code or proof token is ever stored, logged or returned twice.
 
@@ -124,3 +125,9 @@ If a key may have leaked, remove it immediately. Its outstanding codes stop work
 verified again (tested).
 
 Proof tokens are 256 random bits, so they stay unkeyed SHA-256: offline guessing is infeasible.
+
+## Booking management verification (MVP-009, DEC-022)
+`POST /api/otp/verify-management` `{challengeId, code, bookingReference}` uses the same challenge checks as
+`/api/otp/verify` but never writes `patients.patients`: it looks up the patient that already owns the phone and issues a
+management proof bound to that patient (or none) and to the reference hash. Same response either way. Booking resolves
+it through `IPatientManagementVerification` (ids only); booking-creation proofs are not management proofs and vice versa.
