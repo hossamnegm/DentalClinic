@@ -280,7 +280,8 @@ DEC-021 — Staff manual calendar blocks (MVP-008). **Proposed**.
   and concurrent inserts: 23P01 → `409 booking.slot_unavailable`. 40P01 → bounded whole-transaction retry (3) → `503`.
   Other errors propagate and roll back everything (no partial entry, metadata or history).
 - **Idempotency:** create keys are unique per (staff, key) with a request fingerprint and are kept with the block (no
-  expiry): exact replay → `201` + `Idempotent-Replayed` with the block's current state; changed payload → `409`.
+  expiry): exact replay → `201` + `Idempotent-Replayed` with the block's current state (never re-occupies a released block;
+  the admin UI reports a replayed `released` block as released, not as a new block); changed payload → `409`.
   Release locks the block row then its entry; a repeat or concurrent twin of a committed release returns `200`
   replayed without a second history row; other versions → `412 booking.block_version_mismatch`.
 - **Rules (technical bounds only):** a block must start after "now" (`422 booking.block_start_in_past`), end after its

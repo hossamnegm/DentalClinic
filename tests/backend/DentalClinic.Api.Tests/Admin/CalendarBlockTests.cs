@@ -128,6 +128,7 @@ public sealed class CalendarBlockTests(PostgresDatabaseFixture database) : Admin
 
         var released = await Release(s, id, 1);
         var again = await Release(s, id, 1);
+        var replayAfterRelease = await CreateBlock(s, "2030-01-06T10:00", "2030-01-06T11:00", key: key); // lost response, then retried
         var stale = await Release(s, id, 7);
         var (freedSlots, _) = await AvailabilityAsync(s);
         var rebooked = await BookAsync(s, "2030-01-06T08:30:00Z", 901);
@@ -139,6 +140,14 @@ public sealed class CalendarBlockTests(PostgresDatabaseFixture database) : Admin
         Assert.Equal(HttpStatusCode.OK, again.Status);
         Assert.Equal("true", again.Raw.Headers.GetValues("Idempotent-Replayed").Single());
         AssertProblem(stale, HttpStatusCode.PreconditionFailed, "booking.block_version_mismatch");
+        Assert.Equal(HttpStatusCode.Created, replayAfterRelease.Status);
+        Assert.Equal("true", replayAfterRelease.Raw.Headers.GetValues("Idempotent-Replayed").Single());
+        Assert.Equal(id, IdOf(replayAfterRelease));
+        Assert.Equal("released", replayAfterRelease.Body.RootElement.GetProperty("status").GetString()); // never re-occupies
+        Assert.False(replayAfterRelease.Body.RootElement.GetProperty("canRelease").GetBoolean());
+        Assert.Equal(0, await ScalarAsync("SELECT count(*) FROM booking.calendar_entries WHERE kind = 'block' AND is_active"));
+        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM booking.calendar_entries WHERE kind = 'block'"));
+        Assert.Equal(2, await CountAsync("booking.calendar_block_history")); // one created + one released, no duplicates
         Assert.Contains("2030-01-06T08:00:00Z", freedSlots);
         Assert.Equal(HttpStatusCode.Created, rebooked.Status);
         Assert.Equal(["created", "released"], await QueryStringsAsync(await OpenConnectionAsync(), $"SELECT action FROM booking.calendar_block_history WHERE block_id = '{id}' ORDER BY action"));

@@ -189,11 +189,17 @@ export class AdminAppointmentsPage {
     this.showBlockForm.set(true);
   }
 
-  /** The server's persisted interval is announced, then both appointments and blocks are reloaded. */
+  /**
+   * The server's persisted block is announced by its CURRENT status, then appointments and blocks are reloaded. A
+   * same-key retry (lost response) can return a block someone released meanwhile: never claim the time is blocked then.
+   */
   protected blockCreated(block: CalendarBlock): void {
     this.showBlockForm.set(false);
+    const interval = `${blockTimeLabel(block, formatDayMonth)} بتوقيت العيادة`;
     this.blockNotice.set(
-      `تم حجب الوقت لـ ${block.doctor.name ?? 'الطبيب'}: ${blockTimeLabel(block, formatDayMonth)} بتوقيت العيادة.`,
+      block.status === 'active'
+        ? `تم حجب الوقت لـ ${block.doctor.name ?? 'الطبيب'}: ${interval}.`
+        : `هذا الطلب أنشأ سابقًا وقتًا محجوبًا (${interval}) لكنه حُرِّر بعد ذلك، لذلك هذا الوقت غير محجوب الآن. أنشئ حجبًا جديدًا إن كنت ما زلت تحتاجه.`,
     );
     void this.load();
   }

@@ -163,6 +163,39 @@ describe('manual calendar blocks', () => {
       expect(all('dc-calendar-block-item').length).toBe(1);
     });
 
+    it('a same-key retry that replays an already-released block warns instead of claiming the time is blocked', async () => {
+      await loadWith([]);
+      button('حجب وقت').click();
+      await settle();
+      fill('#block-doctor', 'd-1', 'change');
+      fill('#block-start-date', '2030-01-06', 'change');
+      fill('#block-start-time', '10:00');
+      fill('#block-end-time', '11:00');
+      fill('#block-reason', 'Fictional staff training');
+      button('حجب الوقت').click();
+      await settle();
+      const lost = await nextRequest((r) => r.request.method === 'POST' && r.request.url === '/api/admin/calendar/blocks', 'POST block');
+      const key = lost.request.headers.get('Idempotency-Key');
+      await flush(lost, null, { status: 0, statusText: 'Unknown Error' }); // committed on the server, response lost
+
+      // Meanwhile another staff member released it; the retry replays the block's CURRENT state.
+      button('حجب الوقت').click();
+      await settle();
+      const retry = await nextRequest((r) => r.request.method === 'POST' && r.request.url === '/api/admin/calendar/blocks', 'POST retry');
+      expect(retry.request.headers.get('Idempotency-Key')).toBe(key);
+      retry.flush({ ...MORNING, status: 'released', version: 2, canRelease: false, releasedAtUtc: '2030-01-05T11:00:00Z', releasedByStaffId: 'staff-2' }, {
+        headers: { 'Idempotent-Replayed': 'true' },
+      });
+      await settle();
+
+      const notice = root().querySelector('[role=status].dc-notice')?.textContent ?? '';
+      expect(notice).not.toContain('تم حجب الوقت');
+      expect(notice).toContain('حُرِّر');
+      expect(notice).toContain('غير محجوب الآن');
+      await loadWith([]); // current calendar data reloaded: the released block is not shown as occupying time
+      expect(all('dc-calendar-block-item').length).toBe(0);
+    });
+
     it('releases only after confirmation with the loaded version and reloads; a stale version reloads too', async () => {
       await loadWith([MORNING]);
       button('تحرير الوقت').click();
