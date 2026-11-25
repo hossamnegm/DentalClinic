@@ -143,7 +143,7 @@ public sealed class ClinicAdminTests(PostgresDatabaseFixture database) : AdminTe
             new { name = "Checkup (fictional)", durationMinutes = 45, bufferMinutes = 15, price = 100.5, expectedVersion = 1 });
 
         Assert.Equal(HttpStatusCode.OK, updated.Status);
-        Assert.Equal(1, updated.Body.RootElement.GetProperty("upcomingAppointmentsKeepingPreviousLength").GetInt32());
+        Assert.Equal(1, updated.Body.RootElement.GetProperty("upcomingAppointmentsWithOtherLength").GetInt32());
         Assert.Equal(45, updated.Body.RootElement.GetProperty("service").GetProperty("durationMinutes").GetInt32());
         Assert.Equal(1, await ScalarAsync($"SELECT count(*) FROM booking.appointments WHERE reference = '{reference}' AND duration_minutes = 30 AND buffer_minutes = 0"));
         Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM clinic.services WHERE duration_minutes = 45 AND buffer_minutes = 15 AND price = 100.50 AND version = 2"));
@@ -179,6 +179,72 @@ public sealed class ClinicAdminTests(PostgresDatabaseFixture database) : AdminTe
             customize: r => r.Headers.Add("Idempotency-Key", NewKey()));
         Assert.Equal(HttpStatusCode.OK, cancel.Status);
         Assert.Equal(HttpStatusCode.OK, (await Send(s.Admin, HttpMethod.Post, $"/api/admin/doctors/{s.Doctor}/deactivate", new { expectedVersion = 1 })).Status);
+    }
+
+    private static Task<AdminResponse> LifecycleAsync(AdminBrowser admin, string reference, string action, object body) =>
+        admin.SendAsync(HttpMethod.Post, $"/api/admin/appointments/{reference}/{action}", body, customize: r => r.Headers.Add("Idempotency-Key", NewKey()));
+
+    [Fact]
+    public async Task A_future_appointment_marked_completed_still_occupies_its_slot_and_blocks_every_invalidating_change()
+    {
+        await using var s = await SeedAsync();
+        var (_, completed) = await BookAsync(s.Factory, s.Doctor, s.Service, SundayTen, 820);          // 10:00–10:30
+        var (_, cancelled) = await BookAsync(s.Factory, s.Doctor, s.Service, "2030-01-06T09:00:00Z", 821); // 11:00–11:30
+        Assert.Equal(HttpStatusCode.OK, (await LifecycleAsync(s.Admin, completed!, "status", new { status = "checked_in", expectedVersion = 1 })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await LifecycleAsync(s.Admin, completed!, "status", new { status = "in_progress", expectedVersion = 2 })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await LifecycleAsync(s.Admin, completed!, "status", new { status = "completed", expectedVersion = 3 })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await LifecycleAsync(s.Admin, cancelled!, "cancel", new { expectedVersion = 1, reason = "Fictional" })).Status);
+        var hours = (await QueryStringsAsync(await OpenConnectionAsync(), "SELECT id::text FROM clinic.doctor_working_hours"))[0];
+
+        var attempts = new[]
+        {
+            await Send(s.Admin, HttpMethod.Post, $"/api/admin/doctors/{s.Doctor}/deactivate", new { expectedVersion = 1 }),
+            await Send(s.Admin, HttpMethod.Post, $"/api/admin/services/{s.Service}/deactivate", new { expectedVersion = 1 }),
+            await Send(s.Admin, HttpMethod.Delete, $"/api/admin/doctors/{s.Doctor}/services/{s.Service}"),
+            await Send(s.Admin, HttpMethod.Delete, $"/api/admin/doctors/{s.Doctor}/working-hours/{hours}?expectedVersion=1"),
+            await Create(s.Admin, $"/api/admin/doctors/{s.Doctor}/closures", new { date = "2030-01-06", start = "10:00", end = "10:15" }),
+            await Create(s.Admin, $"/api/admin/doctors/{s.Doctor}/closures", new { date = "2030-01-06" }),
+        };
+        // The cancelled appointment released its interval: a closure over it alone is allowed.
+        var overCancelled = await Create(s.Admin, $"/api/admin/doctors/{s.Doctor}/closures", new { date = "2030-01-06", start = "11:00", end = "11:30" });
+
+        Assert.All(attempts, r =>
+        {
+            AssertProblem(r, HttpStatusCode.Conflict, "clinic.change_affects_bookings");
+            Assert.Equal([completed], r.Body.RootElement.GetProperty("references").EnumerateArray().Select(x => x.GetString()));
+        });
+        Assert.Equal(HttpStatusCode.Created, overCancelled.Status);
+        Assert.Equal(1, await ScalarAsync($"SELECT count(*) FROM booking.appointments a JOIN booking.calendar_entries c ON c.id = a.calendar_entry_id WHERE a.reference = '{completed}' AND a.status = 'completed' AND c.is_active"));
+        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM clinic.doctors WHERE is_active AND version = 1"));
+        Assert.Equal(1, await CountAsync("clinic.doctor_working_hours"));
+    }
+
+    [Fact]
+    public async Task The_incompatible_count_follows_each_bookings_snapshot_across_30_45_30_and_matching_bookings_stay_reschedulable()
+    {
+        await using var s = await SeedAsync();
+        var (_, thirty) = await BookAsync(s.Factory, s.Doctor, s.Service, SundayTen, 830); // booked at 30 min
+
+        async Task<int> UpdateAsync(int duration, int version, string name = "Checkup")
+        {
+            var r = await Send(s.Admin, HttpMethod.Put, $"/api/admin/services/{s.Service}", new { name, durationMinutes = duration, bufferMinutes = 0, expectedVersion = version });
+            Assert.Equal(HttpStatusCode.OK, r.Status);
+            return r.Body.RootElement.GetProperty("upcomingAppointmentsWithOtherLength").GetInt32();
+        }
+
+        var to45 = await UpdateAsync(45, 1);                                                       // 30-min booking now differs
+        var (_, fortyFive) = await BookAsync(s.Factory, s.Doctor, s.Service, "2030-01-06T09:00:00Z", 831); // booked at 45 min
+        var back30 = await UpdateAsync(30, 2);                                                     // only the 45-min booking differs
+        var renameOnly = await UpdateAsync(30, 3, "Checkup (renamed)");                           // length unchanged: same truth
+        var options = await s.Admin.GetAsync($"/api/admin/appointments/{thirty}/reschedule-options?date=2030-01-06");
+        var blocked = await s.Admin.GetAsync($"/api/admin/appointments/{fortyFive}/reschedule-options?date=2030-01-06");
+
+        Assert.Equal(1, to45);
+        Assert.Equal(1, back30);
+        Assert.Equal(1, renameOnly);
+        Assert.Equal(HttpStatusCode.OK, options.Status); // snapshot matches the current service: still movable
+        AssertProblem(new AdminResponse(blocked.Status, blocked.Body, blocked.Raw), HttpStatusCode.Conflict, "booking.service_duration_changed");
+        Assert.Equal(2, await ScalarAsync("SELECT count(*) FROM booking.appointments WHERE duration_minutes IN (30, 45)"));
     }
 
     [Fact]
@@ -411,7 +477,7 @@ public sealed class ClinicAdminTests(PostgresDatabaseFixture database) : AdminTe
     [InlineData("Africa/Cairo", "2030-01-06T21:30:00Z", "2030-01-06T22:30:00Z", false)]     // crosses local midnight
     public void Impact_checks_use_each_bookings_own_zone_per_date_including_dst(string zone, string start, string end, bool fits)
     {
-        var booking = new BookedInterval("DC-AAAAA-AAAAA", Guid.NewGuid(), Guid.NewGuid(), Utc(start), Utc(end), zone);
+        var booking = new BookedInterval("DC-AAAAA-AAAAA", Guid.NewGuid(), Guid.NewGuid(), Utc(start), Utc(end), zone, 30, 0);
         var windows = new[] { new ScheduleImpact.Window(DayOfWeek.Sunday, new TimeOnly(9, 0), new TimeOnly(23, 59)) };
 
         Assert.Equal(fits, ScheduleImpact.Fits(booking, windows, []));

@@ -21,10 +21,11 @@ public sealed record AdminDoctorDto(Guid Id, string Name, bool IsActive, int Ver
 public sealed record AdminServiceDto(
     Guid Id, string Name, int DurationMinutes, int BufferMinutes, decimal? Price, bool IsActive, int Version, IReadOnlyList<Guid> DoctorIds);
 
-/// <param name="UpcomingAppointmentsKeepingPreviousLength">
-/// Upcoming booked appointments of this service that keep their booked duration/buffer (they are never changed) and
-/// can therefore no longer be rescheduled (DEC-019); 0 when duration and buffer did not change.</param>
-public sealed record ServiceUpdateResult(AdminServiceDto Service, int UpcomingAppointmentsKeepingPreviousLength);
+/// <param name="UpcomingAppointmentsWithOtherLength">
+/// Upcoming booked appointments of this service whose booked duration/buffer snapshot differs from the service's
+/// values AFTER this update. Snapshots never change; exactly these cannot be rescheduled (DEC-019). Appointments whose
+/// snapshot matches the new values (e.g. after reverting 30 → 45 → 30) are not counted.</param>
+public sealed record ServiceUpdateResult(AdminServiceDto Service, int UpcomingAppointmentsWithOtherLength);
 
 public sealed record AdminWorkingHoursDto(Guid Id, int Weekday, string Start, string End, int Version);
 
@@ -219,11 +220,11 @@ internal static partial class ClinicAdminEndpoints
                 return new ClinicOutcome.Failed(ClinicFailure.VersionMismatch);
             }
 
-            var lengthChanged = service.DurationMinutes != fields.Duration || service.BufferMinutes != fields.Buffer;
-            var keeping = lengthChanged ? (await c.BookedAsync(doctorIds, serviceId, token)).Count : 0;
+            var otherLength = (await c.BookedAsync(doctorIds, serviceId, token))
+                .Count(b => b.DurationMinutes != fields.Duration || b.BufferMinutes != fields.Buffer);
             service.Update(fields.Name!, fields.Duration, fields.Buffer, fields.Price);
             c.Audit("service", service.Id, null, "updated", service.Version);
-            return new ClinicOutcome.Ok(StatusCodes.Status200OK, new ServiceUpdateResult(ToDto(service, doctorIds), keeping));
+            return new ClinicOutcome.Ok(StatusCodes.Status200OK, new ServiceUpdateResult(ToDto(service, doctorIds), otherLength));
         });
     }
 

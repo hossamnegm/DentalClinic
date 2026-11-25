@@ -11,8 +11,9 @@ public interface IFutureAppointmentReader
     const int MaxDoctorsPerCall = 500;
 
     /// <summary>
-    /// Appointments of the given doctors (optionally one service) that still hold calendar time: status confirmed,
-    /// checked in or in progress, and an occupied interval ending after <paramref name="afterUtc"/>.
+    /// Appointments of the given doctors (optionally one service) that still OCCUPY calendar time: their calendar entry
+    /// is active (every status except cancelled, including completed, which keeps its interval) and the occupied
+    /// interval ends after <paramref name="afterUtc"/>.
     /// </summary>
     Task<IReadOnlyList<BookedInterval>> GetActiveAsync(
         IReadOnlyCollection<Guid> doctorIds, Guid? serviceId, DateTime afterUtc, CancellationToken cancellationToken);
@@ -20,6 +21,8 @@ public interface IFutureAppointmentReader
 
 /// <summary>
 /// One booked interval: [StartAtUtc, EndAtUtc) includes the buffer. <see cref="TimeZoneId"/> is the zone the interval
-/// was validated in (DEC-019). No patient data.
+/// was validated in (DEC-019); <see cref="DurationMinutes"/>/<see cref="BufferMinutes"/> are the booked snapshot.
+/// No patient data.
 /// </summary>
-public sealed record BookedInterval(string Reference, Guid DoctorId, Guid ServiceId, DateTime StartAtUtc, DateTime EndAtUtc, string TimeZoneId);
+public sealed record BookedInterval(
+    string Reference, Guid DoctorId, Guid ServiceId, DateTime StartAtUtc, DateTime EndAtUtc, string TimeZoneId, int DurationMinutes, int BufferMinutes);

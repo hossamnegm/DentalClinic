@@ -122,9 +122,10 @@ export class AdminServicesPage {
     const editing = this.editing();
     if (editing) {
       await this.run(editing.id, '', () => this.http.put<ServiceUpdateResult>(`${CLINIC_ADMIN}/services/${editing.id}`, { ...body, expectedVersion: editing.version }), (result) => {
-        const kept = (result as ServiceUpdateResult).upcomingAppointmentsKeepingPreviousLength;
-        return kept > 0
-          ? `تم حفظ الخدمة. ${kept} موعدًا قادمًا يحتفظ بمدته المحجوزة سابقًا ولا يمكن نقله إلى وقت آخر.`
+        // Server count of upcoming visits whose booked length differs from the NEW values (only those can't move).
+        const other = (result as ServiceUpdateResult).upcomingAppointmentsWithOtherLength;
+        return other > 0
+          ? `تم حفظ الخدمة. ${other} موعدًا قادمًا محجوزًا بمدة مختلفة عن المدة الجديدة؛ يحتفظ بمدته ولا يمكن نقله إلى وقت آخر.`
           : 'تم حفظ الخدمة.';
       });
     } else {

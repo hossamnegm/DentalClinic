@@ -24,7 +24,7 @@ export interface AdminService {
 
 export interface ServiceUpdateResult {
   readonly service: AdminService;
-  readonly upcomingAppointmentsKeepingPreviousLength: number;
+  readonly upcomingAppointmentsWithOtherLength: number;
 }
 
 export interface WorkingHours {

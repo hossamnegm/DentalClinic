@@ -228,7 +228,9 @@ DEC-020 — Staff clinic configuration: writer locks, admin operations and booki
     service row → doctor locks → rows.
 - **Booking safety:**
   - These changes are refused with `409 clinic.change_affects_bookings` (count, up to 10 references, earliest start)
-    if they would invalidate an upcoming booking (status confirmed, checked in or in progress, interval not ended):
+    if they would invalidate an upcoming booking. A booking counts while it occupies calendar time: its calendar entry
+    is active, which means any status except cancelled, **including completed**, and its interval has not ended.
+    These changes are:
     deactivating a doctor or service, unassigning, editing or deleting hours, and adding or editing closures.
   - The impact check uses a narrow Booking-owned read contract (`Booking.Contracts.IFutureAppointmentReader`), called
     under the writer's exclusive locks. Clinic never touches the Booking schema.
@@ -237,7 +239,8 @@ DEC-020 — Staff clinic configuration: writer locks, admin operations and booki
   - Staff resolve affected bookings first with the appointment lifecycle UI. **No override workflow exists (owner
     decision).**
 - **Service length:** changing duration or buffer never changes booked appointments (snapshots). The response reports
-  how many upcoming appointments keep their booked length; those can no longer be rescheduled.
+  how many upcoming appointments have a snapshot that **differs from the new values**; exactly those can no longer be
+  rescheduled. Bookings that match the new values again (e.g. 30 → 45 → 30) are not counted.
 - **Concurrency and idempotency:**
   - Doctors, services, hours and closures carry `version`. Edits, (de)activation and deletes require
     `expectedVersion` → `412 clinic.version_mismatch`.

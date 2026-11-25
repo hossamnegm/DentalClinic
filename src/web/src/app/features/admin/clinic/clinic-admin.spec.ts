@@ -121,15 +121,27 @@ describe('clinic admin pages', () => {
     button('تعديل').click();
     await settle();
     await type('#service-duration', '45');
-    expect(query('[role="note"]')?.textContent).toContain('المواعيد المحجوزة تحتفظ بمدتها الأصلية');
+    expect(query('[role="note"]')?.textContent).toContain('المواعيد المحجوزة تحتفظ بمدتها');
     button('حفظ التعديلات').click();
     const put = await req('PUT', '/api/admin/services/s-1');
     expect(put.request.body).toEqual({ name: 'Checkup', durationMinutes: 45, bufferMinutes: 15, price: null, expectedVersion: 2 });
-    put.flush({ service: { ...SERVICE, durationMinutes: 45, version: 3 }, upcomingAppointmentsKeepingPreviousLength: 4 });
+    put.flush({ service: { ...SERVICE, durationMinutes: 45, version: 3 }, upcomingAppointmentsWithOtherLength: 4 });
     (await req('GET', '/api/admin/services')).flush({ items: [{ ...SERVICE, durationMinutes: 45, version: 3 }] });
     (await req('GET', '/api/admin/doctors')).flush({ items: [DOCTOR] });
     await settle();
-    expect(query('[role="status"]')?.textContent).toContain('4 موعدًا قادمًا يحتفظ بمدته');
+    expect(query('[role="status"]')?.textContent).toContain('4 موعدًا قادمًا محجوزًا بمدة مختلفة');
+
+    // Reverting the length: the server says 0 bookings differ, so the UI must not claim any cannot be moved.
+    button('تعديل').click();
+    await settle();
+    await type('#service-duration', '30');
+    button('حفظ التعديلات').click();
+    (await req('PUT', '/api/admin/services/s-1')).flush({ service: { ...SERVICE, version: 4 }, upcomingAppointmentsWithOtherLength: 0 });
+    (await req('GET', '/api/admin/services')).flush({ items: [{ ...SERVICE, version: 4 }] });
+    (await req('GET', '/api/admin/doctors')).flush({ items: [DOCTOR] });
+    await settle();
+    expect(query('[role="status"]')?.textContent?.trim()).toBe('تم حفظ الخدمة.');
+    expect(text()).not.toContain('لا يمكن نقله');
 
     button('تعديل').click();
     await settle();
