@@ -301,3 +301,12 @@ an `Idempotency-Key` header and the body field `expectedVersion`.
 - Its local times, the command receipts and the events all use that zone.
 - History entries carry `fromTimeZone` and `toTimeZone`. The list
 `status` filter accepts every status.
+
+## Staff manual calendar blocks (MVP-008, DEC-021)
+
+`GET /api/admin/calendar/blocks`, `POST /api/admin/calendar/blocks` (Idempotency-Key) and
+`POST /api/admin/calendar/blocks/{id}/release` (`expectedVersion`), on the protected admin group. A block is a
+`calendar_entries` row of kind `block` plus `calendar_blocks` metadata and append-only `calendar_block_history`; the
+exclusion constraint decides overlaps (`409 booking.slot_unavailable`). Local times are entered and shown in the
+configured clinic zone; DST gaps and repeats are refused. The reason and staff ids are admin-only. Migration:
+`ManualCalendarBlocks` (rollback refused once blocks exist).

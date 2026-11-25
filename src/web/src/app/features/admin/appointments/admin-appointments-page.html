@@ -64,7 +64,27 @@
         <span class="dc-hint" id="appointments-search-hint">اسم المريض أو رقم الهاتف أو الخدمة، أو رقم الحجز كاملًا (DC-…).</span>
       </div>
     </div>
+    <div class="toolbar__blocks">
+      @if (!showBlockForm()) {
+        <button type="button" class="dc-btn dc-btn--secondary" (click)="openBlockForm()" [disabled]="!page()">
+          <dc-icon name="clock" [size]="18" /> حجب وقت
+        </button>
+      } @else {
+        <dc-calendar-block-form
+          [doctors]="doctors()"
+          [timeZone]="page()?.timeZone ?? null"
+          [initialDate]="anchor() ?? page()?.from ?? null"
+          [initialDoctorId]="doctorId()"
+          (created)="blockCreated($event)"
+          (closed)="showBlockForm.set(false)"
+        />
+      }
+    </div>
   </section>
+
+  @if (blockNotice()) {
+    <p class="dc-notice" role="status"><dc-icon name="check" [size]="20" /><span>{{ blockNotice() }}</span></p>
+  }
 
   <section class="results" aria-labelledby="results-title" [attr.aria-busy]="loading()">
     <header class="results__header">
@@ -90,7 +110,7 @@
           }
         </div>
       </div>
-    } @else if (visible().length === 0) {
+    } @else if (nothingToShow()) {
       <dc-empty-state icon="calendar" [headingLevel]="3" [title]="search() ? 'لا توجد نتائج مطابقة' : 'لا توجد مواعيد في هذه الفترة'">
         <p>
           @if (search()) {
@@ -115,6 +135,13 @@
               }
               <span class="day__count" [attr.aria-label]="column.items.length + ' مواعيد'">{{ column.items.length }}</span>
             </h3>
+            @if (column.blocks.length > 0) {
+              <ul class="day__list" aria-label="أوقات محجوبة">
+                @for (block of column.blocks; track block.id) {
+                  <li><dc-calendar-block-item [block]="block" [compact]="!!doctorId()" (changed)="blockChanged($event)" /></li>
+                }
+              </ul>
+            }
             @if (column.items.length === 0) {
               <p class="day__empty">لا مواعيد</p>
             } @else {
@@ -128,11 +155,25 @@
         }
       </ol>
     } @else {
+      @if (dayBlocks().length > 0) {
+        <ul class="list" aria-label="أوقات محجوبة">
+          @for (block of dayBlocks(); track block.id) {
+            <li><dc-calendar-block-item [block]="block" (changed)="blockChanged($event)" /></li>
+          }
+        </ul>
+      }
       <ul class="list">
         @for (item of visible(); track item.id) {
           <li><dc-appointment-item [appointment]="item" [actionable]="true" (openDetails)="openDetails($event)" /></li>
         }
       </ul>
+    }
+
+    @if (!loading() && !error() && blocksFailed()) {
+      <p class="dc-notice dc-notice--warning" role="alert">تعذّر تحميل الأوقات المحجوبة؛ قد تكون بعض الفترات محجوبة دون أن تظهر هنا. أعد المحاولة.</p>
+    }
+    @if (!loading() && !error() && blocksTruncated()) {
+      <p class="dc-hint">تُعرض أول 500 فترة محجوبة فقط في هذه الفترة؛ اختر طبيبًا أو فترة أقصر.</p>
     }
 
     @if (!loading() && !error() && page()?.nextCursor) {

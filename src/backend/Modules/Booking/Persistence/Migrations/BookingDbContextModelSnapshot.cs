@@ -305,6 +305,133 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.CalendarBlock", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CalendarEntryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("calendar_entry_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("CreatedByStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_staff_id");
+
+                    b.Property<Guid>("DoctorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("doctor_id");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTime?>("ReleasedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_at_utc");
+
+                    b.Property<Guid?>("ReleasedByStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("released_by_staff_id");
+
+                    b.Property<byte[]>("RequestFingerprint")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("request_fingerprint");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("time_zone_id");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_calendar_blocks");
+
+                    b.HasIndex("CalendarEntryId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_calendar_blocks_calendar_entry_id");
+
+                    b.HasIndex("DoctorId")
+                        .HasDatabaseName("ix_calendar_blocks_doctor_id");
+
+                    b.HasIndex("CreatedByStaffId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_calendar_blocks_created_by_staff_id_idempotency_key");
+
+                    b.ToTable("calendar_blocks", "booking", t =>
+                        {
+                            t.HasCheckConstraint("ck_calendar_blocks_fingerprint_length", "octet_length(request_fingerprint) = 32");
+
+                            t.HasCheckConstraint("ck_calendar_blocks_key_format", "idempotency_key ~ '^[A-Za-z0-9_-]{16,100}$'");
+
+                            t.HasCheckConstraint("ck_calendar_blocks_reason", "char_length(reason) BETWEEN 1 AND 500");
+
+                            t.HasCheckConstraint("ck_calendar_blocks_release", "(released_at_utc IS NULL AND released_by_staff_id IS NULL AND version = 1) OR (released_at_utc IS NOT NULL AND released_by_staff_id IS NOT NULL AND version = 2)");
+                        });
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.CalendarBlockHistoryEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("BlockId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("block_id");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at_utc");
+
+                    b.Property<Guid>("StaffAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_account_id");
+
+                    b.Property<int>("VersionAfter")
+                        .HasColumnType("integer")
+                        .HasColumnName("version_after");
+
+                    b.HasKey("Id")
+                        .HasName("pk_calendar_block_history");
+
+                    b.HasIndex("BlockId", "Action")
+                        .IsUnique()
+                        .HasDatabaseName("ix_calendar_block_history_block_id_action");
+
+                    b.ToTable("calendar_block_history", "booking", t =>
+                        {
+                            t.HasCheckConstraint("ck_calendar_block_history_action", "action IN ('created', 'released')");
+
+                            t.HasCheckConstraint("ck_calendar_block_history_version", "version_after IN (1, 2)");
+                        });
+                });
+
             modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.CalendarEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -530,6 +657,26 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_appointment_history_appointments_appointment_id");
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.CalendarBlock", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.Booking.Domain.CalendarEntry", null)
+                        .WithMany()
+                        .HasForeignKey("CalendarEntryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_calendar_blocks_calendar_entries_calendar_entry_id");
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.CalendarBlockHistoryEntry", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.Booking.Domain.CalendarBlock", null)
+                        .WithMany()
+                        .HasForeignKey("BlockId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_calendar_block_history_calendar_blocks_block_id");
                 });
 
             modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.IdempotencyRecord", b =>

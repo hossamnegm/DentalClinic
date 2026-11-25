@@ -206,3 +206,13 @@
   gap: var(--dc-space-2);
   text-align: center;
 }
+
+.toolbar__blocks {
+  display: grid;
+  justify-items: start;
+  min-inline-size: 0;
+
+  > dc-calendar-block-form {
+    inline-size: 100%;
+  }
+}

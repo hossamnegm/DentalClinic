@@ -27,6 +27,11 @@ export async function nextRequest(match: (r: TestRequest) => boolean, descriptio
     for (const csrf of http.match((request) => request.url === '/api/admin/auth/csrf' && !match({ request } as TestRequest))) {
       csrf.flush({ token: 'test-csrf-token' });
     }
+    // The appointments calendar loads manual blocks alongside appointments (MVP-008): answer "no blocks" unless this
+    // caller is waiting for that request.
+    for (const blocks of http.match((request) => request.url === '/api/admin/calendar/blocks' && request.method === 'GET' && !match({ request } as TestRequest))) {
+      blocks.flush({ from: '2030-01-05', to: '2030-01-11', timeZone: 'Africa/Cairo', items: [], truncated: false });
+    }
     // match() removes what it returns from the queue, so only take the requests this caller is waiting for.
     const found = http.match((request) => match({ request } as TestRequest));
     for (const extra of found.slice(1)) extra.flush({});

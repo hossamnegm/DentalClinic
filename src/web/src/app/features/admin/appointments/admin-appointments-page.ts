@@ -27,6 +27,8 @@ import {
   matchesSearch,
 } from './admin-appointments-api';
 import { AppointmentDetailDialog } from './appointment-detail-dialog';
+import { CALENDAR_BLOCKS_URL, CalendarBlock, CalendarBlockPage, blockTimeLabel, blockTouches } from './calendar-blocks-api';
+import { CalendarBlockForm, CalendarBlockItem } from './calendar-blocks';
 import { AppointmentItem } from './appointment-item';
 
 type View = 'week' | 'day';
@@ -37,6 +39,7 @@ interface DayColumn {
   readonly dayMonth: string;
   readonly isToday: boolean;
   readonly items: readonly AdminAppointment[];
+  readonly blocks: readonly CalendarBlock[];
 }
 
 /**
@@ -47,7 +50,7 @@ interface DayColumn {
  */
 @Component({
   selector: 'dc-admin-appointments-page',
-  imports: [EmptyState, Icon, SectionHeading, AppointmentItem, AppointmentDetailDialog],
+  imports: [EmptyState, Icon, SectionHeading, AppointmentItem, AppointmentDetailDialog, CalendarBlockForm, CalendarBlockItem],
   templateUrl: './admin-appointments-page.html',
   styleUrl: './admin-appointments-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -71,6 +74,12 @@ export class AdminAppointmentsPage {
   /** Clinic "today", learned from the server's default range (the browser time zone is never trusted). */
   protected readonly clinicToday = signal<string | null>(null);
   protected readonly status = signal('');
+  /** Persisted manual blocks overlapping the loaded range (MVP-008); reloaded with the appointments. */
+  protected readonly blocks = signal<readonly CalendarBlock[]>([]);
+  protected readonly blocksFailed = signal(false);
+  protected readonly blocksTruncated = signal(false);
+  protected readonly showBlockForm = signal(false);
+  protected readonly blockNotice = signal('');
 
   protected readonly doctorsResource = httpResource<ItemsResponse<PublicDoctor>>(() => '/api/doctors');
   protected readonly doctors = computed(() => (this.doctorsResource.hasValue() ? this.doctorsResource.value().items : []));
@@ -88,6 +97,12 @@ export class AdminAppointmentsPage {
     if (!page) return '';
     return page.from === page.to ? formatLongDate(page.from) : `${formatLongDate(page.from)} – ${formatLongDate(page.to)}`;
   });
+  /** Blocks are hidden only while a booking reference is searched (they have none). */
+  protected readonly shownBlocks = computed(() => (this.referenceSearch() ? [] : this.blocks()));
+  protected readonly dayBlocks = computed(() => {
+    const day = this.page()?.from;
+    return day ? this.shownBlocks().filter((b) => blockTouches(b, day)) : [];
+  });
   protected readonly columns = computed<DayColumn[]>(() => {
     const page = this.page();
     if (!page) return [];
@@ -98,8 +113,12 @@ export class AdminAppointmentsPage {
       dayMonth: formatDayMonth(date),
       isToday: date === this.clinicToday(),
       items: groups.get(date) ?? [],
+      blocks: this.shownBlocks().filter((b) => blockTouches(b, date)),
     }));
   });
+  protected readonly nothingToShow = computed(() =>
+    this.visible().length === 0 && (this.view() === 'week' ? this.shownBlocks().length === 0 : this.dayBlocks().length === 0),
+  );
 
   constructor() {
     void this.load();
@@ -107,6 +126,7 @@ export class AdminAppointmentsPage {
     inject(DestroyRef).onDestroy(() => {
       this.requestId++;
       this.items.set([]);
+      this.blocks.set([]);
       this.page.set(null);
     });
   }
@@ -164,6 +184,25 @@ export class AdminAppointmentsPage {
     void this.load();
   }
 
+  protected openBlockForm(): void {
+    this.blockNotice.set('');
+    this.showBlockForm.set(true);
+  }
+
+  /** The server's persisted interval is announced, then both appointments and blocks are reloaded. */
+  protected blockCreated(block: CalendarBlock): void {
+    this.showBlockForm.set(false);
+    this.blockNotice.set(
+      `تم حجب الوقت لـ ${block.doctor.name ?? 'الطبيب'}: ${blockTimeLabel(block, formatDayMonth)} بتوقيت العيادة.`,
+    );
+    void this.load();
+  }
+
+  protected blockChanged(message: string): void {
+    this.blockNotice.set(message);
+    void this.load();
+  }
+
   protected retry(): void {
     void this.load();
   }
@@ -186,11 +225,15 @@ export class AdminAppointmentsPage {
     }
   }
 
-  private params(cursor?: string) {
+  private range(): { from?: string; to?: string } {
     const anchor = this.anchor();
-    const to = anchor ? (this.view() === 'week' ? addDays(anchor, 6) : anchor) : undefined;
+    return anchor ? { from: anchor, to: this.view() === 'week' ? addDays(anchor, 6) : anchor } : {};
+  }
+
+  private params(cursor?: string) {
+    const { from, to } = this.range();
     return appointmentParams({
-      from: anchor ?? undefined,
+      from,
       to,
       doctorId: this.doctorId() || undefined,
       reference: this.referenceSearch() ?? undefined,
@@ -205,9 +248,20 @@ export class AdminAppointmentsPage {
     this.loadingMore.set(false);
     this.error.set(null);
     this.status.set('جارٍ تحميل المواعيد…');
+    // Blocks load in parallel for the same range and doctor; a blocks failure never hides the appointments.
+    const blocks = firstValueFrom(
+      this.http.get<CalendarBlockPage>(CALENDAR_BLOCKS_URL, { params: appointmentParams({ ...this.range(), doctorId: this.doctorId() || undefined }) }),
+    ).then(
+      (result) => result,
+      () => null,
+    );
     try {
       const page = await firstValueFrom(this.http.get<AdminAppointmentPage>(ADMIN_APPOINTMENTS_URL, { params: this.params() }));
+      const blockPage = await blocks;
       if (id !== this.requestId) return;
+      this.blocks.set(blockPage?.items ?? []);
+      this.blocksFailed.set(blockPage === null);
+      this.blocksTruncated.set(blockPage?.truncated ?? false);
       if (this.anchor() === null) this.clinicToday.set(page.from);
       if (this.view() === 'day' && this.anchor() === null) this.anchor.set(page.from);
       this.page.set(page);
@@ -217,6 +271,7 @@ export class AdminAppointmentsPage {
       if (id !== this.requestId) return;
       this.page.set(null);
       this.items.set([]);
+      this.blocks.set([]);
       this.error.set(adminLoadError(error));
       this.status.set('تعذّر تحميل المواعيد.');
     } finally {

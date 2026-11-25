@@ -2,6 +2,7 @@ using System.Threading.RateLimiting;
 using DentalClinic.BuildingBlocks.Persistence;
 using DentalClinic.Modules.Booking.Availability;
 using DentalClinic.Modules.Booking.Features.AdminAppointments;
+using DentalClinic.Modules.Booking.Features.AdminCalendarBlocks;
 using DentalClinic.Modules.Booking.Features.CreateAppointment;
 using DentalClinic.Modules.Booking.Features.GetAvailability;
 using DentalClinic.Modules.Booking.Outbox;
@@ -64,6 +65,10 @@ public static class BookingModule
         services.AddScoped<DentalClinic.Modules.Booking.Contracts.IFutureAppointmentReader, Features.FutureAppointmentReader>();
         services.TryAddSingleton<ILifecycleAttemptObserver, NoOpLifecycleAttemptObserver>();
 
+        // MVP-008 staff manual calendar blocks (DEC-021).
+        services.AddScoped<CalendarBlockHandler>();
+        services.TryAddSingleton<ICalendarBlockObserver, NoOpCalendarBlockObserver>();
+
         services.AddOptions<OutboxOptions>()
             .Bind(configuration.GetSection(OutboxOptions.SectionName))
             .Validate(o => o.PollIntervalSeconds is >= 1 and <= 300 && o.BatchSize is >= 1 and <= 500
@@ -103,6 +108,7 @@ public static class BookingModule
     public static IEndpointRouteBuilder MapBookingAdminEndpoints(this IEndpointRouteBuilder admin)
     {
         AdminAppointmentsEndpoint.Map(admin); // GET /api/admin/appointments, GET /api/admin/appointments/{reference}
+        CalendarBlockEndpoints.Map(admin);    // MVP-008: GET/POST /api/admin/calendar/blocks, POST …/{id}/release
         return admin;
     }
 }
