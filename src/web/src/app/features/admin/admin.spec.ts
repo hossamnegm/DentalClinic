@@ -168,9 +168,9 @@ describe('admin portal', () => {
       await answerDashboard();
 
       const nav = query('nav#admin-nav')!;
-      expect([...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/admin', '/admin/appointments', '/']);
+      expect([...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/admin', '/admin/appointments', '/admin/doctors', '/admin/services', '/']);
       const disabled = [...nav.querySelectorAll('[aria-disabled="true"]')];
-      expect(disabled.length).toBe(4);
+      expect(disabled.length).toBe(2);
       expect(disabled.every((item) => item.tagName !== 'A')).toBe(true);
       expect(text()).not.toContain('واجهة معاينة فقط');
     });
@@ -226,6 +226,20 @@ describe('admin portal', () => {
   });
 
   describe('interceptor', () => {
+    it('after a page reload (session restored, no token in memory) a write first fetches the CSRF token, then sends it', async () => {
+      await navigateAs(harness, '/admin/login', TEST_SESSION); // signed in from the cookie, never logged in here
+      const client = TestBed.inject(HttpClient);
+
+      void firstValueFrom(client.post('/api/admin/doctors', { name: 'x' })).catch(() => undefined);
+      const csrf = await nextRequest((r) => r.request.url === '/api/admin/auth/csrf', 'csrf');
+      expect(http().match((r) => r.url === '/api/admin/doctors')).toEqual([]); // the write waits for the token
+      csrf.flush({ token: 'restored-token' });
+      const post = await nextRequest((r) => r.request.url === '/api/admin/doctors', 'write');
+
+      expect(post.request.headers.get('X-CSRF-TOKEN')).toBe('restored-token');
+      post.flush({});
+    });
+
     it('adds the CSRF header only to state-changing admin requests', async () => {
       await navigateAs(harness, '/admin/login', null);
       const client = TestBed.inject(HttpClient);

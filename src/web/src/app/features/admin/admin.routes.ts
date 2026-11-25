@@ -31,6 +31,21 @@ export const ADMIN_ROUTES: Routes = [
         loadComponent: () => import('./appointments/admin-appointments-page').then((m) => m.AdminAppointmentsPage),
       },
       {
+        path: 'doctors',
+        title: 'الأطباء',
+        loadComponent: () => import('./clinic/admin-doctors-page').then((m) => m.AdminDoctorsPage),
+      },
+      {
+        path: 'doctors/:id/schedule',
+        title: 'جدول الطبيب',
+        loadComponent: () => import('./clinic/admin-doctor-schedule-page').then((m) => m.AdminDoctorSchedulePage),
+      },
+      {
+        path: 'services',
+        title: 'الخدمات',
+        loadComponent: () => import('./clinic/admin-services-page').then((m) => m.AdminServicesPage),
+      },
+      {
         path: '**',
         title: 'الصفحة غير موجودة',
         data: { backLink: '/admin', backLabel: 'العودة إلى لوحة الإدارة' },

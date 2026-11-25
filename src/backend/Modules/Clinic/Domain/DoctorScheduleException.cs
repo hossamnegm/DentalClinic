@@ -60,6 +60,22 @@ internal sealed class DoctorScheduleException
     /// <summary>Internal note for staff. Never exposed by public APIs.</summary>
     public string? Reason { get; private set; }
 
+    /// <summary>Optimistic concurrency version for staff edits (MVP-007).</summary>
+    public int Version { get; private set; } = 1;
+
+    public bool IsFullDay => StartLocalTime is null;
+
+    /// <summary>Replaces the closure's period and note (same validation as creation).</summary>
+    public void Update(DateOnly localDate, TimeOnly? start, TimeOnly? end, string? reason)
+    {
+        var check = new DoctorScheduleException(DoctorId, localDate, ScheduleExceptionKind.Closed, start, end, reason);
+        LocalDate = check.LocalDate;
+        StartLocalTime = check.StartLocalTime;
+        EndLocalTime = check.EndLocalTime;
+        Reason = check.Reason;
+        Version++;
+    }
+
     public static DoctorScheduleException FullDayClosure(Guid doctorId, DateOnly localDate, string? reason = null) =>
         new(doctorId, localDate, ScheduleExceptionKind.Closed, null, null, reason);
 

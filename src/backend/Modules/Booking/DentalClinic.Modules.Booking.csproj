@@ -14,6 +14,7 @@
     <ProjectReference Include="..\Clinic.Contracts\DentalClinic.Modules.Clinic.Contracts.csproj" />
     <ProjectReference Include="..\Patients.Contracts\DentalClinic.Modules.Patients.Contracts.csproj" />
     <ProjectReference Include="..\Notifications.Contracts\DentalClinic.Modules.Notifications.Contracts.csproj" />
+    <ProjectReference Include="..\Booking.Contracts\DentalClinic.Modules.Booking.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

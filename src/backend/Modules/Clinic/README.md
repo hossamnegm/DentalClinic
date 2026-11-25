@@ -103,3 +103,28 @@ Both directions are tested with real concurrent transactions:
 - a booking waits for an uncommitted writer and then validates against its change.
 
 The calendar exclusion constraint remains the final protection against overlapping occupancy.
+
+## Staff configuration API (MVP-007, DEC-020)
+Mapped by the host on the protected `/api/admin` group (`MapClinicAdminEndpoints`). Creates need an
+`Idempotency-Key`; edits, (de)activation and deletes need `expectedVersion`.
+
+| Route | Notes |
+|---|---|
+| `GET /doctors`, `POST /doctors`, `PUT /doctors/{id}`, `POST /doctors/{id}/activate\|deactivate` | No hard delete |
+| `PUT\|DELETE /doctors/{id}/services/{serviceId}` | Assign / unassign (idempotent) |
+| `GET /doctors/{id}/schedule` | Hours plus closures from yesterday on |
+| `POST /doctors/{id}/working-hours`, `PUT\|DELETE /doctors/{id}/working-hours/{hoursId}?expectedVersion=` | Weekday 0 = Sunday, local `HH:mm`, no overnight periods |
+| `POST /doctors/{id}/closures`, `PUT\|DELETE /doctors/{id}/closures/{closureId}?expectedVersion=` | Full day (no times) or partial; `closed` only |
+| `GET /services`, `POST /services`, `PUT /services/{id}`, `POST /services/{id}/activate\|deactivate` | Duration 1–720 min, buffer 0–240 min, optional price (no currency) |
+
+**Errors:**
+
+| Status | Codes |
+|---|---|
+| 400 | `clinic.invalid_request`, `clinic.idempotency_key_required` |
+| 404 | `clinic.*_not_found` |
+| 409 | `clinic.working_hours_overlap`, `clinic.closure_overlap`, `clinic.change_affects_bookings` (with `affectedAppointments`, `references`, `earliestStartAtUtc`), `clinic.idempotency_key_conflict` |
+| 412 | `clinic.version_mismatch` |
+| 503 | `clinic.temporarily_unavailable` |
+
+Locking and booking-safety rules: DEC-020.

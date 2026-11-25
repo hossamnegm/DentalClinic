@@ -51,7 +51,33 @@ internal sealed class Service
 
     public bool IsActive { get; private set; }
 
-    public void Deactivate() => IsActive = false;
+    /// <summary>Optimistic concurrency version for staff edits (MVP-007); +1 on every change.</summary>
+    public int Version { get; private set; } = 1;
 
-    public void Activate() => IsActive = true;
+    public void Deactivate()
+    {
+        IsActive = false;
+        Version++;
+    }
+
+    public void Activate()
+    {
+        IsActive = true;
+        Version++;
+    }
+
+    /// <summary>
+    /// Edits the catalog entry. Existing appointments keep their booked duration/buffer snapshot (Booking); a changed
+    /// duration or buffer only applies to new bookings and makes affected appointments non-reschedulable (DEC-019).
+    /// </summary>
+    public void Update(string name, int durationMinutes, int bufferMinutes, decimal? price)
+    {
+        var checkedName = ClinicGuard.RequiredName(name, NameMaxLength, nameof(name));
+        _ = new Service(checkedName, durationMinutes, bufferMinutes, price); // same validation as creation
+        Name = checkedName;
+        DurationMinutes = durationMinutes;
+        BufferMinutes = bufferMinutes;
+        Price = price;
+        Version++;
+    }
 }

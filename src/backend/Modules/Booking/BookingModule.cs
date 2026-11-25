@@ -59,6 +59,9 @@ public static class BookingModule
             .Validate(o => o.IdempotencyRetentionHours is >= 1 and <= 168, "Booking:AdminOperations:IdempotencyRetentionHours must be 1-168.")
             .ValidateOnStart();
         services.AddScoped<AppointmentLifecycleHandler>();
+
+        // MVP-007: read-only contract for Clinic schedule writers (impact checks under the exclusive schedule lock).
+        services.AddScoped<DentalClinic.Modules.Booking.Contracts.IFutureAppointmentReader, Features.FutureAppointmentReader>();
         services.TryAddSingleton<ILifecycleAttemptObserver, NoOpLifecycleAttemptObserver>();
 
         services.AddOptions<OutboxOptions>()

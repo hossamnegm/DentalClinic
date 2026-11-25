@@ -15,6 +15,8 @@ public sealed partial class ClinicMigrationTests(PostgresDatabaseFixture databas
     private static readonly string[] ExpectedTables =
     [
         "__ef_migrations_history",
+        "admin_operations",
+        "configuration_audit",
         "doctor_schedule_exceptions",
         "doctor_services",
         "doctor_working_hours",
@@ -31,12 +33,12 @@ public sealed partial class ClinicMigrationTests(PostgresDatabaseFixture databas
         await using var scope = services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ClinicDbContext>();
 
-        Assert.Equal(["20261123190250_InitialClinicSchema"], await context.Database.GetPendingMigrationsAsync(Ct));
+        Assert.Equal(["20261123190250_InitialClinicSchema", "20261125055641_ClinicAdministration"], await context.Database.GetPendingMigrationsAsync(Ct));
 
         await context.Database.MigrateAsync(Ct);
 
         Assert.Empty(await context.Database.GetPendingMigrationsAsync(Ct));
-        Assert.Equal(["20261123190250_InitialClinicSchema"], await context.Database.GetAppliedMigrationsAsync(Ct));
+        Assert.Equal(["20261123190250_InitialClinicSchema", "20261125055641_ClinicAdministration"], await context.Database.GetAppliedMigrationsAsync(Ct));
         Assert.False(context.Database.HasPendingModelChanges(), "The EF model has changes not captured in a migration.");
 
         await using var connection = new NpgsqlConnection(connectionString);

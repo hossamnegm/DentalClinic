@@ -26,7 +26,24 @@ internal sealed class Doctor
 
     public bool IsActive { get; private set; }
 
-    public void Deactivate() => IsActive = false;
+    /// <summary>Optimistic concurrency version for staff edits (MVP-007); +1 on every change.</summary>
+    public int Version { get; private set; } = 1;
 
-    public void Activate() => IsActive = true;
+    public void Deactivate()
+    {
+        IsActive = false;
+        Version++;
+    }
+
+    public void Activate()
+    {
+        IsActive = true;
+        Version++;
+    }
+
+    public void Rename(string name)
+    {
+        Name = ClinicGuard.RequiredName(name, NameMaxLength, nameof(name));
+        Version++;
+    }
 }
