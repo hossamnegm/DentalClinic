@@ -168,9 +168,9 @@ describe('admin portal', () => {
       await answerDashboard();
 
       const nav = query('nav#admin-nav')!;
-      expect([...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/admin', '/admin/appointments', '/']);
+      expect([...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/admin', '/admin/appointments', '/admin/doctors', '/admin/services', '/']);
       const disabled = [...nav.querySelectorAll('[aria-disabled="true"]')];
-      expect(disabled.length).toBe(4);
+      expect(disabled.length).toBe(2);
       expect(disabled.every((item) => item.tagName !== 'A')).toBe(true);
       expect(text()).not.toContain('واجهة معاينة فقط');
     });

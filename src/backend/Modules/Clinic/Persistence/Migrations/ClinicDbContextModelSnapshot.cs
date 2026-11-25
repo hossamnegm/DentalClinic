@@ -23,6 +23,116 @@ namespace DentalClinic.Modules.Clinic.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("DentalClinic.Modules.Clinic.Domain.ClinicAdminOperation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("key");
+
+                    b.Property<byte[]>("RequestFingerprint")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("request_fingerprint");
+
+                    b.Property<string>("ResponseBody")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("response_body");
+
+                    b.Property<int>("ResponseStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("response_status");
+
+                    b.Property<Guid>("StaffAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_account_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_admin_operations");
+
+                    b.HasIndex("ExpiresAtUtc")
+                        .HasDatabaseName("ix_admin_operations_expires_at_utc");
+
+                    b.HasIndex("StaffAccountId", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_admin_operations_staff_account_id_key");
+
+                    b.ToTable("admin_operations", "clinic", t =>
+                        {
+                            t.HasCheckConstraint("ck_admin_operations_expiry", "expires_at_utc > created_at_utc");
+
+                            t.HasCheckConstraint("ck_admin_operations_fingerprint_length", "octet_length(request_fingerprint) = 32");
+
+                            t.HasCheckConstraint("ck_admin_operations_key_format", "key ~ '^[A-Za-z0-9_-]{16,100}$'");
+                        });
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Clinic.Domain.ConfigurationAuditEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Change")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("change");
+
+                    b.Property<Guid?>("DoctorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("doctor_id");
+
+                    b.Property<Guid>("EntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at_utc");
+
+                    b.Property<Guid>("StaffAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_account_id");
+
+                    b.Property<int?>("VersionAfter")
+                        .HasColumnType("integer")
+                        .HasColumnName("version_after");
+
+                    b.HasKey("Id")
+                        .HasName("pk_configuration_audit");
+
+                    b.HasIndex("EntityType", "EntityId", "OccurredAtUtc")
+                        .HasDatabaseName("ix_configuration_audit_entity_type_entity_id_occurred_at_utc");
+
+                    b.ToTable("configuration_audit", "clinic", t =>
+                        {
+                            t.HasCheckConstraint("ck_configuration_audit_change", "change IN ('created', 'updated', 'activated', 'deactivated', 'deleted', 'assigned', 'unassigned')");
+
+                            t.HasCheckConstraint("ck_configuration_audit_entity_type", "entity_type IN ('doctor', 'service', 'doctor_service', 'working_hours', 'closure')");
+                        });
+                });
+
             modelBuilder.Entity("DentalClinic.Modules.Clinic.Domain.Doctor", b =>
                 {
                     b.Property<Guid>("Id")
@@ -38,6 +148,12 @@ namespace DentalClinic.Modules.Clinic.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
+
+                    b.Property<int>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
 
                     b.HasKey("Id")
                         .HasName("pk_doctors");
@@ -80,6 +196,12 @@ namespace DentalClinic.Modules.Clinic.Persistence.Migrations
                     b.Property<TimeOnly?>("StartLocalTime")
                         .HasColumnType("time without time zone")
                         .HasColumnName("start_local_time");
+
+                    b.Property<int>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
 
                     b.HasKey("Id")
                         .HasName("pk_doctor_schedule_exceptions");
@@ -132,6 +254,12 @@ namespace DentalClinic.Modules.Clinic.Persistence.Migrations
                         .HasColumnType("time without time zone")
                         .HasColumnName("start_local_time");
 
+                    b.Property<int>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
                     b.Property<short>("Weekday")
                         .HasColumnType("smallint")
                         .HasColumnName("weekday");
@@ -178,6 +306,12 @@ namespace DentalClinic.Modules.Clinic.Persistence.Migrations
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)")
                         .HasColumnName("price");
+
+                    b.Property<int>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
 
                     b.HasKey("Id")
                         .HasName("pk_services");

@@ -1,5 +1,6 @@
 using DentalClinic.BuildingBlocks.Persistence;
 using DentalClinic.Modules.Clinic.Contracts;
+using DentalClinic.Modules.Clinic.Features.Admin;
 using DentalClinic.Modules.Clinic.Features.ListDoctors;
 using DentalClinic.Modules.Clinic.Features.ListServices;
 using DentalClinic.Modules.Clinic.Features.Schedules;
@@ -26,6 +27,14 @@ public static class ClinicModule
         // Clinic-owned read contract for other modules (DentalClinic.Modules.Clinic.Contracts).
         services.AddScoped<IClinicScheduleReader, ClinicScheduleReader>();
         services.AddScoped<IClinicDirectory, ClinicDirectory>();
+
+        // MVP-007 staff configuration (DEC-020).
+        services.AddOptions<ClinicAdminOptions>()
+            .Bind(configuration.GetSection(ClinicAdminOptions.SectionName))
+            .Validate(o => o.IdempotencyRetentionHours is >= 1 and <= 168, "Clinic:AdminOperations:IdempotencyRetentionHours must be 1-168.")
+            .ValidateOnStart();
+        services.AddScoped<ClinicAdminRunner>();
+        services.AddSingleton<IClinicAdminObserver, NoOpClinicAdminObserver>();
         return services;
     }
 
@@ -35,5 +44,15 @@ public static class ClinicModule
         ListDoctorsEndpoint.Map(api);   // GET /api/doctors
         ListServicesEndpoint.Map(api);  // GET /api/services
         return api;
+    }
+
+    /// <summary>
+    /// Maps staff configuration endpoints onto the host's protected <c>/api/admin</c> group (clinic_admin policy,
+    /// no-store, CSRF-checked writes). There is no public write endpoint.
+    /// </summary>
+    public static IEndpointRouteBuilder MapClinicAdminEndpoints(this IEndpointRouteBuilder admin)
+    {
+        ClinicAdminEndpoints.Map(admin);
+        return admin;
     }
 }

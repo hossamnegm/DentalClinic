@@ -8,8 +8,6 @@ import { Icon, IconName } from '../../shared/ui/icon/icon';
 
 /** Admin areas planned in docs/PRD.md that do not exist yet. Shown as disabled, never as links. */
 export const UPCOMING_ADMIN_SECTIONS: readonly { readonly icon: IconName; readonly label: string }[] = [
-  { icon: 'clipboard', label: 'الأطباء والخدمات' },
-  { icon: 'clock', label: 'ساعات العمل' },
   { icon: 'bell', label: 'الإشعارات' },
   { icon: 'sliders', label: 'الإعدادات' },
 ];

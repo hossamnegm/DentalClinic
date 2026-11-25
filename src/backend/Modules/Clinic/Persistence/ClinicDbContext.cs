@@ -27,6 +27,10 @@ internal sealed class ClinicDbContext(DbContextOptions<ClinicDbContext> options)
 
     public DbSet<DoctorScheduleException> DoctorScheduleExceptions => Set<DoctorScheduleException>();
 
+    public DbSet<ConfigurationAuditEntry> ConfigurationAudit => Set<ConfigurationAuditEntry>();
+
+    public DbSet<ClinicAdminOperation> AdminOperations => Set<ClinicAdminOperation>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
@@ -39,6 +43,7 @@ internal sealed class ClinicDbContext(DbContextOptions<ClinicDbContext> options)
             doctor.Property(d => d.Id).ValueGeneratedNever();
             doctor.Property(d => d.Name).HasMaxLength(Doctor.NameMaxLength).IsRequired();
             doctor.Property(d => d.IsActive).IsRequired();
+            doctor.Property(d => d.Version).HasDefaultValue(1).IsRequired();
         });
 
         modelBuilder.Entity<Service>(service =>
@@ -57,6 +62,7 @@ internal sealed class ClinicDbContext(DbContextOptions<ClinicDbContext> options)
             service.Property(s => s.BufferMinutes).IsRequired();
             service.Property(s => s.Price).HasPrecision(12, 2);
             service.Property(s => s.IsActive).IsRequired();
+            service.Property(s => s.Version).HasDefaultValue(1).IsRequired();
         });
 
         modelBuilder.Entity<DoctorService>(link =>
@@ -81,6 +87,7 @@ internal sealed class ClinicDbContext(DbContextOptions<ClinicDbContext> options)
             hours.Property(h => h.Weekday).HasConversion<short>().IsRequired();
             hours.Property(h => h.StartLocalTime).IsRequired();
             hours.Property(h => h.EndLocalTime).IsRequired();
+            hours.Property(h => h.Version).HasDefaultValue(1).IsRequired();
             hours.HasOne<Doctor>().WithMany().HasForeignKey(h => h.DoctorId).OnDelete(DeleteBehavior.Restrict);
             hours.HasIndex(h => new { h.DoctorId, h.Weekday });
         });
@@ -100,8 +107,43 @@ internal sealed class ClinicDbContext(DbContextOptions<ClinicDbContext> options)
             exception.Property(e => e.LocalDate).IsRequired();
             exception.Property(e => e.Kind).HasConversion(KindConverter).HasMaxLength(32).IsRequired();
             exception.Property(e => e.Reason).HasMaxLength(DoctorScheduleException.ReasonMaxLength);
+            exception.Property(e => e.Version).HasDefaultValue(1).IsRequired();
             exception.HasOne<Doctor>().WithMany().HasForeignKey(e => e.DoctorId).OnDelete(DeleteBehavior.Restrict);
             exception.HasIndex(e => new { e.DoctorId, e.LocalDate });
+        });
+
+        modelBuilder.Entity<ConfigurationAuditEntry>(audit =>
+        {
+            audit.ToTable("configuration_audit", t =>
+            {
+                t.HasCheckConstraint("ck_configuration_audit_entity_type", "entity_type IN ('doctor', 'service', 'doctor_service', 'working_hours', 'closure')");
+                t.HasCheckConstraint("ck_configuration_audit_change", "change IN ('created', 'updated', 'activated', 'deactivated', 'deleted', 'assigned', 'unassigned')");
+            });
+            audit.HasKey(a => a.Id);
+            audit.Property(a => a.Id).ValueGeneratedNever();
+            audit.Property(a => a.EntityType).HasMaxLength(32).IsRequired();
+            audit.Property(a => a.Change).HasMaxLength(32).IsRequired();
+            audit.Property(a => a.OccurredAtUtc).HasColumnType("timestamp with time zone");
+            audit.HasIndex(a => new { a.EntityType, a.EntityId, a.OccurredAtUtc });
+        });
+
+        modelBuilder.Entity<ClinicAdminOperation>(operation =>
+        {
+            operation.ToTable("admin_operations", t =>
+            {
+                t.HasCheckConstraint("ck_admin_operations_key_format", "key ~ '^[A-Za-z0-9_-]{16,100}$'");
+                t.HasCheckConstraint("ck_admin_operations_fingerprint_length", "octet_length(request_fingerprint) = 32");
+                t.HasCheckConstraint("ck_admin_operations_expiry", "expires_at_utc > created_at_utc");
+            });
+            operation.HasKey(o => o.Id);
+            operation.Property(o => o.Id).ValueGeneratedNever();
+            operation.Property(o => o.Key).HasMaxLength(100).IsRequired();
+            operation.Property(o => o.RequestFingerprint).IsRequired();
+            operation.Property(o => o.ResponseBody).HasColumnType("jsonb").IsRequired();
+            operation.Property(o => o.CreatedAtUtc).HasColumnType("timestamp with time zone");
+            operation.Property(o => o.ExpiresAtUtc).HasColumnType("timestamp with time zone");
+            operation.HasIndex(o => new { o.StaffAccountId, o.Key }).IsUnique();
+            operation.HasIndex(o => o.ExpiresAtUtc);
         });
 
         modelBuilder.UseSnakeCaseNames();

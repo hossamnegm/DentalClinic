@@ -1,0 +1,109 @@
+<div class="page">
+  <dc-section-heading [level]="1" eyebrow="الإدارة" title="الأطباء" lead="أضف الأطباء وعدّل أسماءهم وحدّد الخدمات التي يقدّمها كل طبيب. لا يُحذف طبيب؛ يمكن إيقافه فقط." />
+
+  <p class="dc-visually-hidden" aria-live="polite">{{ notice() }}</p>
+  @if (notice()) {
+    <p class="dc-notice" role="status"><dc-icon name="check" [size]="20" /><span>{{ notice() }}</span></p>
+  }
+  @if (error(); as e) {
+    <div class="dc-notice dc-notice--warning" role="alert" id="clinic-error">
+      <dc-icon name="info" [size]="20" />
+      <div class="stack">
+        <p>{{ e.message }}</p>
+        @if (e.references.length) {
+          <p class="dc-hint">المواعيد المتأثرة: @for (r of e.references; track r) {<bdi class="dc-ltr" dir="ltr">{{ r }}</bdi>&nbsp;}</p>
+          <a class="dc-link" routerLink="/admin/appointments">فتح صفحة المواعيد</a>
+        }
+        @if (e.stale) {
+          <button type="button" class="dc-btn dc-btn--secondary" (click)="load()">إعادة التحميل</button>
+        }
+      </div>
+    </div>
+  }
+
+  <form class="dc-card create" novalidate (submit)="create($event)" aria-labelledby="create-doctor-title">
+    <h2 id="create-doctor-title" class="dc-card__title">إضافة طبيب</h2>
+    <div class="row">
+      <div class="dc-field grow">
+        <label class="dc-label" for="new-doctor-name">اسم الطبيب</label>
+        <input id="new-doctor-name" class="dc-input" maxlength="200" aria-required="true" [value]="newName()" (input)="setNewName($any($event.target).value)" />
+      </div>
+      <button type="submit" class="dc-btn dc-btn--primary" [disabled]="!!busy()">{{ busy() === 'create' ? 'جارٍ الحفظ…' : 'إضافة' }}</button>
+    </div>
+    @if (newName().trim()) {
+      <p class="dc-hint">تغييرات غير محفوظة.</p>
+    }
+  </form>
+
+  <section aria-labelledby="doctors-title" [attr.aria-busy]="loading()">
+    <h2 id="doctors-title" class="section-title">قائمة الأطباء</h2>
+    @if (loading() && !doctors().length) {
+      <div class="stack" aria-hidden="true"><span class="dc-skeleton"></span><span class="dc-skeleton"></span></div>
+    } @else if (loadFailed()) {
+      <div class="dc-notice dc-notice--warning" role="alert">
+        <dc-icon name="info" [size]="20" />
+        <div class="stack"><p>تعذّر تحميل الأطباء.</p><button type="button" class="dc-btn dc-btn--secondary" (click)="load()">إعادة المحاولة</button></div>
+      </div>
+    } @else if (!doctors().length) {
+      <dc-empty-state icon="user" title="لا يوجد أطباء بعد" [headingLevel]="3"><p>أضف أول طبيب من النموذج أعلاه.</p></dc-empty-state>
+    } @else {
+      <ul class="cards">
+        @for (doctor of doctors(); track doctor.id) {
+          <li class="dc-card item" [class.is-inactive]="!doctor.isActive">
+            <div class="item__head">
+              @if (editing()?.id === doctor.id) {
+                <form class="row grow" novalidate (submit)="saveRename($event, doctor)">
+                  <label class="dc-visually-hidden" [attr.for]="'rename-' + doctor.id">الاسم الجديد</label>
+                  <input [id]="'rename-' + doctor.id" class="dc-input grow" maxlength="200" [value]="editing()!.name" (input)="setEditName($any($event.target).value)" />
+                  <button type="submit" class="dc-btn dc-btn--primary" [disabled]="!!busy()">حفظ</button>
+                  <button type="button" class="dc-btn dc-btn--ghost" (click)="editing.set(null)">تراجع</button>
+                </form>
+              } @else {
+                <h3 class="item__title">{{ doctor.name }}</h3>
+                <span class="dc-badge dc-badge--neutral">{{ doctor.isActive ? 'نشِط' : 'موقوف' }}</span>
+              }
+            </div>
+
+            <fieldset class="services">
+              <legend class="dc-label">الخدمات التي يقدّمها</legend>
+              @if (!services().length) {
+                <p class="dc-hint">لا توجد خدمات بعد. أضفها من صفحة الخدمات.</p>
+              }
+              @for (service of services(); track service.id) {
+                <label class="check">
+                  <input
+                    type="checkbox"
+                    [checked]="doctor.serviceIds.includes(service.id)"
+                    [disabled]="!!busy()"
+                    (change)="toggleService(doctor, service.id, $any($event.target).checked)"
+                  />
+                  <span>{{ service.name }}@if (!service.isActive) { <span class="dc-hint">(موقوفة)</span>}</span>
+                </label>
+              }
+            </fieldset>
+
+            <div class="actions">
+              <a class="dc-btn dc-btn--secondary" [routerLink]="['/admin/doctors', doctor.id, 'schedule']">ساعات العمل والإغلاقات</a>
+              @if (editing()?.id !== doctor.id) {
+                <button type="button" class="dc-btn dc-btn--ghost" [disabled]="!!busy()" (click)="startRename(doctor)">تعديل الاسم</button>
+              }
+              @if (doctor.isActive) {
+                @if (confirming() === doctor.id) {
+                  <span class="confirm" role="group" aria-label="تأكيد الإيقاف">
+                    <span class="dc-hint">لن يظهر للحجز بعد الإيقاف. المواعيد القائمة تمنع الإيقاف.</span>
+                    <button type="button" class="dc-btn dc-btn--primary danger" [disabled]="!!busy()" (click)="setActive(doctor, false)">تأكيد الإيقاف</button>
+                    <button type="button" class="dc-btn dc-btn--ghost" (click)="confirming.set(null)">تراجع</button>
+                  </span>
+                } @else {
+                  <button type="button" class="dc-btn dc-btn--ghost danger" [disabled]="!!busy()" (click)="confirming.set(doctor.id)">إيقاف الطبيب</button>
+                }
+              } @else {
+                <button type="button" class="dc-btn dc-btn--secondary" [disabled]="!!busy()" (click)="setActive(doctor, true)">إعادة التفعيل</button>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+</div>

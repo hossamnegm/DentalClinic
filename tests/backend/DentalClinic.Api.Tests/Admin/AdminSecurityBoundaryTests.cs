@@ -56,7 +56,8 @@ public sealed class AdminSecurityBoundaryTests(PostgresDatabaseFixture database)
 
         foreach (var (method, route, _) in AdminEndpoints(factory).Where(e => !AnonymousAdminRoutes.Contains($"{e.Method} {e.Route}")))
         {
-            var path = route.Replace("{reference}", reference, StringComparison.Ordinal);
+            var path = System.Text.RegularExpressions.Regex.Replace(
+                route.Replace("{reference}", reference, StringComparison.Ordinal), @"\{[A-Za-z]+\}", Guid.NewGuid().ToString());
             var response = await anonymous.SendAsync(new HttpMethod(method), path);
 
             Assert.True(response.Status == HttpStatusCode.Unauthorized, $"{method} {path} returned {(int)response.Status}");

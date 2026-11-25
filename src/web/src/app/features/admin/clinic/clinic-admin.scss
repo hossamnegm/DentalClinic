@@ -1,0 +1,148 @@
+// Shared layout of the clinic configuration pages (doctors, services, schedule). Mobile first.
+.page {
+  display: grid;
+  gap: var(--dc-space-5);
+  min-inline-size: 0;
+}
+
+.stack {
+  display: grid;
+  gap: var(--dc-space-2);
+  justify-items: start;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--dc-space-3);
+}
+
+.grow {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+}
+
+.create {
+  display: grid;
+  gap: var(--dc-space-3);
+}
+
+.section-title {
+  margin-block-end: var(--dc-space-3);
+  font-size: var(--dc-text-lg);
+}
+
+.cards {
+  display: grid;
+  gap: var(--dc-space-3);
+  list-style: none;
+
+  @media (min-width: 64rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.item {
+  display: grid;
+  gap: var(--dc-space-3);
+  min-inline-size: 0;
+
+  &.is-inactive {
+    opacity: 0.8;
+    border-style: dashed;
+  }
+}
+
+.item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-space-2);
+}
+
+.item__title {
+  font-size: var(--dc-text-base);
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  color: var(--dc-color-text-muted);
+  font-size: var(--dc-text-sm);
+}
+
+.services {
+  display: grid;
+  gap: var(--dc-space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-space-2);
+  min-block-size: 2.5rem;
+
+  input {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+  }
+}
+
+.actions,
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-space-2);
+}
+
+.danger {
+  color: var(--dc-color-danger);
+}
+
+.dc-btn--primary.danger {
+  background: var(--dc-color-danger);
+  border-color: var(--dc-color-danger);
+  color: var(--dc-color-on-primary);
+}
+
+.week {
+  display: grid;
+  gap: var(--dc-space-3);
+  list-style: none;
+}
+
+.day {
+  display: grid;
+  gap: var(--dc-space-2);
+}
+
+.periods {
+  display: grid;
+  gap: var(--dc-space-2);
+  list-style: none;
+}
+
+.period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-space-2);
+  padding: var(--dc-space-2) var(--dc-space-3);
+  border: 1px solid var(--dc-color-border);
+  border-radius: var(--dc-radius-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.fields {
+  display: grid;
+  gap: var(--dc-space-3);
+
+  @media (min-width: 40rem) {
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    align-items: end;
+  }
+}

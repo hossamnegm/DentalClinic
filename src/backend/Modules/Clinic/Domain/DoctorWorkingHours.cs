@@ -41,4 +41,16 @@ internal sealed class DoctorWorkingHours
     public TimeOnly StartLocalTime { get; private set; }
 
     public TimeOnly EndLocalTime { get; private set; }
+
+    /// <summary>Optimistic concurrency version for staff edits (MVP-007).</summary>
+    public int Version { get; private set; } = 1;
+
+    public void Update(DayOfWeek weekday, TimeOnly startLocalTime, TimeOnly endLocalTime)
+    {
+        _ = new DoctorWorkingHours(DoctorId, weekday, startLocalTime, endLocalTime); // same validation
+        Weekday = weekday;
+        StartLocalTime = startLocalTime;
+        EndLocalTime = endLocalTime;
+        Version++;
+    }
 }

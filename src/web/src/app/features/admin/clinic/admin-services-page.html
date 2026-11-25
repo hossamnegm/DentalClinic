@@ -1,0 +1,110 @@
+<div class="page">
+  <dc-section-heading [level]="1" eyebrow="الإدارة" title="الخدمات" lead="مدة كل خدمة ووقت الفاصل بعدها، والأطباء الذين يقدّمونها. لا تُحذف خدمة؛ يمكن إيقافها فقط." />
+
+  <p class="dc-visually-hidden" aria-live="polite">{{ notice() }}</p>
+  @if (notice()) {
+    <p class="dc-notice" role="status"><dc-icon name="check" [size]="20" /><span>{{ notice() }}</span></p>
+  }
+  @if (error(); as e) {
+    <div class="dc-notice dc-notice--warning" role="alert" id="clinic-error">
+      <dc-icon name="info" [size]="20" />
+      <div class="stack">
+        <p>{{ e.message }}</p>
+        @if (e.references.length) {
+          <p class="dc-hint">المواعيد المتأثرة: @for (r of e.references; track r) {<bdi class="dc-ltr" dir="ltr">{{ r }}</bdi>&nbsp;}</p>
+          <a class="dc-link" routerLink="/admin/appointments">فتح صفحة المواعيد</a>
+        }
+        @if (e.stale) {
+          <button type="button" class="dc-btn dc-btn--secondary" (click)="load()">إعادة التحميل</button>
+        }
+      </div>
+    </div>
+  }
+
+  <form class="dc-card create" novalidate (submit)="submit($event)" aria-labelledby="service-form-title">
+    <h2 id="service-form-title" class="dc-card__title">{{ editing() ? 'تعديل خدمة: ' + editing()!.name : 'إضافة خدمة' }}</h2>
+    <div class="fields">
+      <div class="dc-field">
+        <label class="dc-label" for="service-name">اسم الخدمة</label>
+        <input id="service-name" class="dc-input" maxlength="200" aria-required="true" [value]="form().name" (input)="setField('name', $any($event.target).value)" />
+      </div>
+      <div class="dc-field">
+        <label class="dc-label" for="service-duration">المدة (دقيقة)</label>
+        <input id="service-duration" class="dc-input dc-ltr" type="number" min="1" max="720" step="1" inputmode="numeric" aria-required="true" [value]="form().durationMinutes" (input)="setField('durationMinutes', $any($event.target).value)" />
+      </div>
+      <div class="dc-field">
+        <label class="dc-label" for="service-buffer">وقت الفاصل بعدها (دقيقة)</label>
+        <input id="service-buffer" class="dc-input dc-ltr" type="number" min="0" max="240" step="1" inputmode="numeric" [value]="form().bufferMinutes" (input)="setField('bufferMinutes', $any($event.target).value)" />
+      </div>
+      <div class="dc-field">
+        <label class="dc-label" for="service-price">السعر (اختياري، بلا عملة)</label>
+        <input id="service-price" class="dc-input dc-ltr" type="number" min="0" step="0.01" inputmode="decimal" [value]="form().price" (input)="setField('price', $any($event.target).value)" />
+      </div>
+    </div>
+    @if (lengthChanged()) {
+      <p class="dc-notice dc-notice--warning" role="note">
+        <dc-icon name="info" [size]="20" />
+        <span>تغيير المدة أو الفاصل ينطبق على الحجوزات الجديدة فقط. المواعيد المحجوزة تحتفظ بمدتها الأصلية ولن يمكن نقلها إلى وقت آخر.</span>
+      </p>
+    }
+    <div class="actions">
+      <button type="submit" class="dc-btn dc-btn--primary" [disabled]="!!busy()">{{ busy() ? 'جارٍ الحفظ…' : editing() ? 'حفظ التعديلات' : 'إضافة' }}</button>
+      @if (editing()) {
+        <button type="button" class="dc-btn dc-btn--ghost" (click)="cancelEdit()">تراجع</button>
+      }
+      @if (dirty()) {
+        <span class="dc-hint">تغييرات غير محفوظة.</span>
+      }
+    </div>
+  </form>
+
+  <section aria-labelledby="services-title" [attr.aria-busy]="loading()">
+    <h2 id="services-title" class="section-title">قائمة الخدمات</h2>
+    @if (loading() && !services().length) {
+      <div class="stack" aria-hidden="true"><span class="dc-skeleton"></span><span class="dc-skeleton"></span></div>
+    } @else if (loadFailed()) {
+      <div class="dc-notice dc-notice--warning" role="alert">
+        <dc-icon name="info" [size]="20" />
+        <div class="stack"><p>تعذّر تحميل الخدمات.</p><button type="button" class="dc-btn dc-btn--secondary" (click)="load()">إعادة المحاولة</button></div>
+      </div>
+    } @else if (!services().length) {
+      <dc-empty-state icon="clipboard" title="لا توجد خدمات بعد" [headingLevel]="3"><p>أضف أول خدمة من النموذج أعلاه.</p></dc-empty-state>
+    } @else {
+      <ul class="cards">
+        @for (service of services(); track service.id) {
+          <li class="dc-card item" [class.is-inactive]="!service.isActive">
+            <div class="item__head">
+              <h3 class="item__title">{{ service.name }}</h3>
+              <span class="dc-badge dc-badge--neutral">{{ service.isActive ? 'نشِطة' : 'موقوفة' }}</span>
+            </div>
+            <p class="facts">
+              المدة {{ minutes(service.durationMinutes) }} · الفاصل {{ minutes(service.bufferMinutes) }}
+              @if (service.price !== null) {
+                · السعر <bdi dir="ltr">{{ service.price }}</bdi>
+              }
+            </p>
+            <p class="facts">
+              الأطباء: {{ doctorsOf(service) }}
+            </p>
+            <div class="actions">
+              <button type="button" class="dc-btn dc-btn--ghost" [disabled]="!!busy()" (click)="edit(service)">تعديل</button>
+              @if (service.isActive) {
+                @if (confirming() === service.id) {
+                  <span class="confirm" role="group" aria-label="تأكيد الإيقاف">
+                    <span class="dc-hint">لن تُعرض للحجز بعد الإيقاف. المواعيد القائمة تمنع الإيقاف.</span>
+                    <button type="button" class="dc-btn dc-btn--primary danger" [disabled]="!!busy()" (click)="setActive(service, false)">تأكيد الإيقاف</button>
+                    <button type="button" class="dc-btn dc-btn--ghost" (click)="confirming.set(null)">تراجع</button>
+                  </span>
+                } @else {
+                  <button type="button" class="dc-btn dc-btn--ghost danger" [disabled]="!!busy()" (click)="confirming.set(service.id)">إيقاف الخدمة</button>
+                }
+              } @else {
+                <button type="button" class="dc-btn dc-btn--secondary" [disabled]="!!busy()" (click)="setActive(service, true)">إعادة التفعيل</button>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+</div>

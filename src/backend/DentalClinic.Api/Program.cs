@@ -97,7 +97,8 @@ api.MapClinicEndpoints()
 // opts out (only /api/admin/auth/csrf and /api/admin/auth/login do). Tests enumerate this group to enforce it.
 var admin = api.MapGroup("/admin").RequireAuthorization(AdminAuthentication.PolicyName);
 admin.MapIdentityAccessAdminEndpoints()
-     .MapBookingAdminEndpoints();
+     .MapBookingAdminEndpoints()
+     .MapClinicAdminEndpoints();
 
 await app.RunAsync();
 return 0;

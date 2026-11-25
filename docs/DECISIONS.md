@@ -208,4 +208,51 @@ rules marked below remain owner decisions.
   whether in-progress appointments can be cancelled (not allowed here); notification content and delivery for
   staff changes; staff names in the history (only account ids are shown).
 
+DEC-020 — Staff clinic configuration: writer locks, admin operations and booking safety (MVP-007). **Proposed**.
+
+- **Routes:** Clinic-owned routes on the protected `/api/admin` group (`clinic_admin`, origin + antiforgery on every
+  write, `no-store`):
+  - doctors: create, rename, activate/deactivate;
+  - services: create, edit, activate/deactivate;
+  - assignments: `PUT`/`DELETE /doctors/{id}/services/{serviceId}`;
+  - weekly working hours and dated closures: create, edit, delete;
+  - reads: `/doctors`, `/services`, `/doctors/{id}/schedule`.
+
+  There is no public write route, and doctors and services are never deleted.
+- **Writer locks:** every write that can change bookability holds the **exclusive** `ClinicScheduleLock` of every
+  affected doctor in one transaction, taken in ascending GUID (ordinal text) order. Booking and reschedule hold the
+  same lock **shared**, so writers and bookings serialize per doctor.
+  - Service writers and assignment writers first take the **service row lock** (`FOR UPDATE`). They then read the
+    doctors offering it and lock those doctors.
+  - So the affected set cannot change between reading and locking (no TOCTOU), and the global lock order is always
+    service row → doctor locks → rows.
+- **Booking safety:**
+  - These changes are refused with `409 clinic.change_affects_bookings` (count, up to 10 references, earliest start)
+    if they would invalidate an upcoming booking (status confirmed, checked in or in progress, interval not ended):
+    deactivating a doctor or service, unassigning, editing or deleting hours, and adding or editing closures.
+  - The impact check uses a narrow Booking-owned read contract (`Booking.Contracts.IFutureAppointmentReader`), called
+    under the writer's exclusive locks. Clinic never touches the Booking schema.
+  - Fit is evaluated in each booking's stored zone (DEC-019): the interval must lie inside one working window of its
+    local weekday, outside closures. Only bookings that fit before the change and would not fit after it count.
+  - Staff resolve affected bookings first with the appointment lifecycle UI. **No override workflow exists (owner
+    decision).**
+- **Service length:** changing duration or buffer never changes booked appointments (snapshots). The response reports
+  how many upcoming appointments keep their booked length; those can no longer be rescheduled.
+- **Concurrency and idempotency:**
+  - Doctors, services, hours and closures carry `version`. Edits, (de)activation and deletes require
+    `expectedVersion` → `412 clinic.version_mismatch`.
+  - Creates require `Idempotency-Key`, unique per (staff, key) with a request fingerprint, 24 h retention: an exact
+    replay returns the stored result, a changed payload returns `409`.
+  - Assign and unassign are naturally idempotent.
+  - Overlapping hours: `ex_doctor_working_hours_no_overlap` decides (23P01 → `409 clinic.working_hours_overlap`).
+  - Overlapping closures of a doctor and date are refused under the doctor's lock (`409 clinic.closure_overlap`).
+  - 40P01 retries the whole transaction (3 attempts, then 503).
+- **Audit:** `clinic.configuration_audit` is append-only (a trigger rejects UPDATE and DELETE). It records the staff
+  id from claims, entity type and id, doctor, change and version, written in the same transaction. It holds no names,
+  notes, prices or patient data.
+- **Migration** `ClinicAdministration` is additive (version columns, two tables, trigger). Its rollback is refused
+  once audit rows exist.
+- **Unresolved (owner):** an override workflow for changes that affect bookings; currency and real prices; the real
+  clinic time zone (DEC-008); "extra opening" exceptions; staff roles and permissions.
+
 Any change to an approved decision requires an explicit owner decision and an update here.

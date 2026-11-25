@@ -108,11 +108,11 @@ describe('layouts', () => {
     it('links to the dashboard, appointments and the public site; upcoming sections are disabled, not links', () => {
       const nav = query('nav#admin-nav')!;
       const hrefs = [...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'));
-      expect(hrefs).toEqual(['/admin', '/admin/appointments', '/']);
+      expect(hrefs).toEqual(['/admin', '/admin/appointments', '/admin/doctors', '/admin/services', '/']);
       expect(nav.querySelector('[aria-current="page"]')?.getAttribute('href')).toBe('/admin');
 
       const disabled = [...nav.querySelectorAll('[aria-disabled="true"]')];
-      expect(disabled.length).toBe(4);
+      expect(disabled.length).toBe(2);
       for (const item of disabled) {
         expect(item.tagName).not.toBe('A');
         expect(item.hasAttribute('tabindex')).toBe(false);
