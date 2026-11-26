@@ -26,10 +26,10 @@ public abstract class BookingFlowTestBase(PostgresDatabaseFixture database) : Da
         var settings = new Dictionary<string, string?>
         {
             ["Notifications:DevelopmentTransport:Enabled"] = "true",
-            ["Booking:Availability:TimeZoneId"] = "Africa/Cairo",
-            ["Booking:Availability:SlotIncrementMinutes"] = "30",
-            ["Booking:Availability:MinimumLeadTimeMinutes"] = "0",
-            ["Booking:Availability:MaximumDaysAhead"] = "14",
+            ["TestPolicy:TimeZoneId"] = "Africa/Cairo",
+            ["TestPolicy:SlotIncrementMinutes"] = "30",
+            ["TestPolicy:MinimumLeadTimeMinutes"] = "0",
+            ["TestPolicy:MaximumDaysAhead"] = "14",
             ["Booking:Appointments:RequestsPerMinutePerClient"] = "200",
             ["Patients:Otp:CodeLifetimeMinutes"] = "5",
             ["Patients:Otp:MaxAttempts"] = "3",
@@ -53,6 +53,13 @@ public abstract class BookingFlowTestBase(PostgresDatabaseFixture database) : Da
         IReadOnlyDictionary<string, string?>? settings = null,
         Action<IServiceCollection>? configure = null) =>
         new("Development", Database.ConnectionString, settings ?? DevSettings(), clock ?? new ManualTimeProvider(Now), configure);
+
+    /// <summary>
+    /// Replaces the shared database's booking policy row (version 1) mid-test. Every host on this database sees it at
+    /// once: the policy is read fresh per request (MVP-012).
+    /// </summary>
+    protected void SetPolicy(string timeZoneId = "Africa/Cairo", int slot = 30, int lead = 0, int days = 14) =>
+        ApiFactory.ReplacePolicy(Database.ConnectionString, timeZoneId, slot, lead, days);
 
     protected static DevelopmentMessageInbox Inbox(ApiFactory factory) => factory.Services.GetRequiredService<DevelopmentMessageInbox>();
 

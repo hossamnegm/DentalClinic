@@ -158,5 +158,7 @@ or `IdentityAccess`). The last command prints the migration SQL. Review it befor
 - OpenAPI document at `GET /openapi/v1.json`, **Development environment only**.
 - `TimeProvider` is registered as a singleton; use it instead of `DateTime.UtcNow` so time-dependent rules are
   testable.
-- Business-policy settings that are not approved yet (for example `Booking:Availability`) have no code
-  defaults. Features that need them fail closed with 503 and a stable `code` until they are configured.
+- Business-policy settings that are not approved yet (for example the OTP policy) have no code defaults. Features
+  that need them fail closed with 503 and a stable `code` until they are configured. The booking policy (grid, lead
+  time, horizon, clinic zone) is NOT configuration since MVP-012: it is the database row `booking.booking_policy`
+  (DEC-024), and a leftover `Booking:Availability` setting makes the API refuse to start.

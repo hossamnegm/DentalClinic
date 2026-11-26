@@ -16,10 +16,10 @@ public sealed class AvailabilityApiTests(PostgresDatabaseFixture database) : Dat
 
     private static readonly Dictionary<string, string?> CairoPolicy = new()
     {
-        ["Booking:Availability:TimeZoneId"] = "Africa/Cairo",
-        ["Booking:Availability:SlotIncrementMinutes"] = "30",
-        ["Booking:Availability:MinimumLeadTimeMinutes"] = "0",
-        ["Booking:Availability:MaximumDaysAhead"] = "14",
+        ["TestPolicy:TimeZoneId"] = "Africa/Cairo",
+        ["TestPolicy:SlotIncrementMinutes"] = "30",
+        ["TestPolicy:MinimumLeadTimeMinutes"] = "0",
+        ["TestPolicy:MaximumDaysAhead"] = "14",
     };
 
     [Fact]
@@ -94,7 +94,7 @@ public sealed class AvailabilityApiTests(PostgresDatabaseFixture database) : Dat
     {
         await ArrangeEmptyDatabaseAsync();
         var (doctor, service) = await SeedAsync(duration: 60, buffer: 0, ("01:00", "05:00"));
-        var berlin = new Dictionary<string, string?>(CairoPolicy) { ["Booking:Availability:TimeZoneId"] = "Europe/Berlin", ["Booking:Availability:MaximumDaysAhead"] = "60" };
+        var berlin = new Dictionary<string, string?>(CairoPolicy) { ["TestPolicy:TimeZoneId"] = "Europe/Berlin", ["TestPolicy:MaximumDaysAhead"] = "60" };
 
         // Sunday 2026-03-29 in Berlin: 02:00–02:59 do not exist. 01:00 CET + 60 min ends exactly at the jump (allowed);
         // 01:30 CET + 60 min would cross it (skipped); 02:00/02:30 do not exist; 03:00, 03:30, 04:00 CEST follow.
@@ -134,11 +134,22 @@ public sealed class AvailabilityApiTests(PostgresDatabaseFixture database) : Dat
         Assert.NotEmpty(body.RootElement.GetProperty("errors").EnumerateObject());
     }
 
-    [Fact]
-    public async Task Missing_policy_configuration_fails_closed_with_503_and_no_slots()
+    [Theory]
+    [InlineData("missing-row")]
+    [InlineData("invalid-zone")]
+    [InlineData("unreachable-database")]
+    public async Task A_missing_or_invalid_policy_row_or_an_unreachable_database_fails_closed_with_503_and_no_slots(string scenario)
     {
-        // A database is configured (never contacted) but the policy is not: availability refuses to guess.
-        await using var factory = new ApiFactory("Production", "Host=unused", settings: null, new FixedTimeProvider(Now));
+        // MVP-012: the policy is the database row; there is no configuration fallback to guess from.
+        if (scenario != "unreachable-database")
+        {
+            await ArrangeEmptyDatabaseAsync();
+            ApiFactory.ReplacePolicy(Database.ConnectionString, scenario == "missing-row" ? "" : "Mars/Olympus_Mons", 30, 0, 14);
+        }
+
+        await using var factory = new ApiFactory(
+            "Production", scenario == "unreachable-database" ? "Host=127.0.0.1;Port=1;Database=x;Username=u;Password=p;Timeout=2" : Database.ConnectionString,
+            settings: null, new FixedTimeProvider(Now));
         using var client = factory.CreateClient();
 
         using var response = await client.GetAsync($"/api/availability?doctorId={Guid.CreateVersion7()}&serviceId={Guid.CreateVersion7()}&date={Sunday}", Ct);
@@ -146,7 +157,8 @@ public sealed class AvailabilityApiTests(PostgresDatabaseFixture database) : Dat
 
         AssertProblem(response, body, HttpStatusCode.ServiceUnavailable, "booking.availability_not_configured");
         Assert.False(body.RootElement.TryGetProperty("slots", out _));
-        Assert.DoesNotContain("TimeZoneId", body.RootElement.GetRawText(), StringComparison.Ordinal); // config details stay in logs
+        Assert.DoesNotContain("time_zone", body.RootElement.GetRawText(), StringComparison.Ordinal); // details stay in logs
+        Assert.DoesNotContain("Mars", body.RootElement.GetRawText(), StringComparison.Ordinal);
     }
 
     [Theory]

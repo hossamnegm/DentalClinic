@@ -23,7 +23,7 @@ Not here yet: cancellation, rescheduling, check-in, booking lookup and admin API
 ## Layout
 ```
 Availability/
-  AvailabilityOptions.cs        Booking:Availability settings + validation (fail closed)
+  BookingPolicyStore.cs         database policy row: fresh reads, validation (fail closed), booking:policy lock
   AvailabilityCalculator.cs     pure slot computation (no I/O, no clock)
 Domain/CalendarEntry.cs         occupied interval (appointment or block)
 Features/
@@ -101,32 +101,42 @@ Output is sorted by start with no duplicates.
 | 422 | `booking.service_not_offered_by_doctor` | both active, but the doctor does not offer the service |
 | 422 | `booking.date_in_past` | date before clinic-local today; includes `bookingWindow` |
 | 422 | `booking.date_beyond_booking_window` | date after today + `MaximumDaysAhead`; includes `bookingWindow` |
-| 503 | `booking.availability_not_configured` | policy configuration missing or invalid (details only in the server log) |
+| 503 | `booking.availability_not_configured` | policy row missing or invalid, or the database unreachable (details only in the server log) |
 
-## Configuration: `Booking:Availability` (unapproved business policy)
-All four values are required and bounded. **There are no built-in defaults.** When any value is missing or
-invalid, the endpoint returns 503 and offers no slots (fail closed).
+## Booking policy: `booking.booking_policy` (MVP-012, DEC-024)
+One database row (id 1), read fresh by every consumer (no cache, no configuration fallback). Migration
+`BookingSettings` creates it once with the owner-approved baseline; `clinic_admin` edits the three numbers at
+`/admin/booking-settings` (`GET`/`PUT /api/admin/booking-settings`, optimistic `expectedVersion`, audited in
+`booking.booking_policy_history`). The zone is read-only (a trigger keeps it on UPDATE).
 
-| Key | Bounds | Meaning |
-| --- | --- | --- |
-| `TimeZoneId` | IANA id, e.g. `Africa/Cairo` | Clinic time zone. Windows ids and the server's own zone are never used. |
-| `SlotIncrementMinutes` | 5–240 | Grid step between candidate starts |
-| `MinimumLeadTimeMinutes` | 0–10080 | Earliest bookable start relative to now |
-| `MaximumDaysAhead` | 0–90 | Last bookable date, counted in days from clinic-local today. Also caps workload. |
+| Column | Bounds | Baseline | Meaning |
+| --- | --- | --- | --- |
+| `time_zone_id` | IANA id | `Africa/Cairo` | Clinic time zone. Windows ids and the server's own zone are never used. |
+| `slot_increment_minutes` | 5–240 | 15 | Grid step between candidate starts (from each permitted segment's start) |
+| `minimum_lead_time_minutes` | 0–10080 | 60 | Earliest bookable start relative to the server's UTC now |
+| `maximum_days_ahead` | 0–90 | 30 | Last bookable clinic-local date: today + this many days (inclusive) |
 
-`appsettings.Development.json` holds **provisional local-development placeholders**:
-- `Africa/Cairo` (DEC-008, unconfirmed)
-- 15-minute grid
-- 60-minute lead time
-- 30 days ahead
+A missing table/row, an unknown zone or an unreachable database makes availability, booking, staff booking and
+reschedules fail closed (503) and `/api/booking/capabilities` report `onlineBooking: false`. Admin calendar and blocks
+answer `503 admin.clinic_timezone_not_configured`. The host must have time zone data (the official .NET images include
+`tzdata`).
 
-`appsettings.json`, used for production, holds none. For any other environment, set them with environment
-variables, for example `Booking__Availability__TimeZoneId=Africa/Cairo`. The host must have time zone data;
-the official .NET images include `tzdata`.
+**Lock protocol (`booking:policy`):** patient booking, staff booking and reschedule take this advisory lock SHARED as the
+first lock of their transaction and read the policy only after it; the admin update takes it EXCLUSIVE and touches only
+the policy row and its audit. See DEC-024 for the per-path lock order.
+
+### Rollout (replacing `Booking:Availability`)
+1. Before deploying, note any `Booking__Availability__*` values of the environment (they are no longer read).
+2. Apply the Booking migrations explicitly (no migration runs at startup). The row starts as `Africa/Cairo` / 15 / 60 / 30.
+3. Remove every `Booking__Availability__*` setting. While one is set (non-empty) the API **refuses to start** with a
+   message naming the keys, so an old value can neither silently win nor be silently dropped.
+4. If an old value differs from the baseline and the owner wants it, sign in and set it at `/admin/booking-settings`.
+5. Rollback: `dotnet ef database update StaffBooking` works only while `booking_policy_history` is empty (no edit
+   audited); afterwards it is refused, so the audit is never destroyed. Restore the previous build's configuration
+   values if you roll back the code.
 
 ## Deferred (explicitly not assumed)
-- **Policy values:** the real grid increment, lead time, booking horizon and clinic time zone are owner
-  decisions (PRD "unresolved product decisions").
+- **Policy values:** owner-approved in Issue #26 (DEC-024) and editable in the admin portal.
 - **Schedule exceptions:** `open` or override semantics, and precedence beyond `closed` closures.
 - **Booking command:** OTP, the transactional `POST /api/appointments`, idempotency, the outbox, and mapping
   conflicts to 409. When several writers race for the same interval, PostgreSQL rejects losers with `23P01`

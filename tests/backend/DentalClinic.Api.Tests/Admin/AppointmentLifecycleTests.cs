@@ -443,7 +443,7 @@ public sealed class AppointmentLifecycleTests(PostgresDatabaseFixture database) 
         var untouched = await BookAsync(cairo.Factory, cairo.Doctor, cairo.Service, Noon, 710);
 
         // The clinic zone setting changes to B (Riyadh, UTC+3); same database, same doctor hours (now Riyadh-local).
-        await using var riyadh = DevFactory(settings: DevSettings(("Booking:Availability:TimeZoneId", "Asia/Riyadh")));
+        await using var riyadh = DevFactory(settings: DevSettings(("TestPolicy:TimeZoneId", "Asia/Riyadh")));
         using var admin = await SignedInAsync(riyadh);
         const string RiyadhNoon = "2030-01-06T09:00:00Z"; // 12:00 Riyadh
 
@@ -484,7 +484,7 @@ public sealed class AppointmentLifecycleTests(PostgresDatabaseFixture database) 
         const string CairoLate = "2030-01-06T21:00:00Z";    // Sun 23:00 Cairo  = Mon 00:00 Riyadh
         const string RiyadhEarly = "2030-01-06T21:30:00Z";  // Mon 00:30 Riyadh = Sun 23:30 Cairo
         await using var cairoHost = DevFactory();
-        await using var riyadhHost = DevFactory(settings: DevSettings(("Booking:Availability:TimeZoneId", "Asia/Riyadh")));
+        await using var riyadhHost = DevFactory(settings: DevSettings(("TestPolicy:TimeZoneId", "Asia/Riyadh")));
         var bookedInCairo = await BookAsync(cairoHost, doctor, service, CairoLate, 720);
         var bookedInRiyadh = await BookAsync(riyadhHost, doctor, service, RiyadhEarly, 721);
         await ProvisionAsync(cairoHost);
@@ -509,7 +509,8 @@ public sealed class AppointmentLifecycleTests(PostgresDatabaseFixture database) 
         Assert.Equal("Africa/Cairo", a.GetProperty("timeZone").GetString());
         Assert.Equal(2, riyadhMonday.Count);
 
-        // Calendar in Cairo: both are Sunday Jan 6; Monday is empty.
+        // Calendar in Cairo: both are Sunday Jan 6; Monday is empty. One database = one policy (MVP-012): switch it back.
+        SetPolicy("Africa/Cairo");
         var cairoSunday = await ListAsync(cairoHost, "2030-01-06");
         Assert.Empty(await ListAsync(cairoHost, "2030-01-07"));
         var b = cairoSunday.Single(i => i.GetProperty("reference").GetString() == bookedInRiyadh);

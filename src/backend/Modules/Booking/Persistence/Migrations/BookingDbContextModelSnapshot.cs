@@ -331,6 +331,136 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.BookingPolicyHistoryEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("ChangedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at_utc");
+
+                    b.Property<Guid>("ChangedByStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("changed_by_staff_id");
+
+                    b.Property<int>("FromMaximumDaysAhead")
+                        .HasColumnType("integer")
+                        .HasColumnName("from_maximum_days_ahead");
+
+                    b.Property<int>("FromMinimumLeadTimeMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("from_minimum_lead_time_minutes");
+
+                    b.Property<int>("FromSlotIncrementMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("from_slot_increment_minutes");
+
+                    b.Property<int>("FromVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("from_version");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("time_zone_id");
+
+                    b.Property<int>("ToMaximumDaysAhead")
+                        .HasColumnType("integer")
+                        .HasColumnName("to_maximum_days_ahead");
+
+                    b.Property<int>("ToMinimumLeadTimeMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("to_minimum_lead_time_minutes");
+
+                    b.Property<int>("ToSlotIncrementMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("to_slot_increment_minutes");
+
+                    b.Property<int>("ToVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("to_version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_booking_policy_history");
+
+                    b.HasIndex("ToVersion")
+                        .IsUnique()
+                        .HasDatabaseName("ix_booking_policy_history_to_version");
+
+                    b.ToTable("booking_policy_history", "booking", t =>
+                        {
+                            t.HasCheckConstraint("ck_booking_policy_history_changed", "from_slot_increment_minutes <> to_slot_increment_minutes OR from_minimum_lead_time_minutes <> to_minimum_lead_time_minutes OR from_maximum_days_ahead <> to_maximum_days_ahead");
+
+                            t.HasCheckConstraint("ck_booking_policy_history_days_ahead", "to_maximum_days_ahead BETWEEN 0 AND 90");
+
+                            t.HasCheckConstraint("ck_booking_policy_history_lead_time", "to_minimum_lead_time_minutes BETWEEN 0 AND 10080");
+
+                            t.HasCheckConstraint("ck_booking_policy_history_slot_increment", "to_slot_increment_minutes BETWEEN 5 AND 240");
+
+                            t.HasCheckConstraint("ck_booking_policy_history_versions", "from_version >= 1 AND to_version = from_version + 1");
+                        });
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.BookingPolicySettings", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint")
+                        .HasColumnName("id");
+
+                    b.Property<int>("MaximumDaysAhead")
+                        .HasColumnType("integer")
+                        .HasColumnName("maximum_days_ahead");
+
+                    b.Property<int>("MinimumLeadTimeMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("minimum_lead_time_minutes");
+
+                    b.Property<int>("SlotIncrementMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("slot_increment_minutes");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("time_zone_id");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedByStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_staff_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_booking_policy");
+
+                    b.ToTable("booking_policy", "booking", t =>
+                        {
+                            t.HasCheckConstraint("ck_booking_policy_actor", "updated_by_staff_id IS NOT NULL OR version = 1");
+
+                            t.HasCheckConstraint("ck_booking_policy_days_ahead", "maximum_days_ahead BETWEEN 0 AND 90");
+
+                            t.HasCheckConstraint("ck_booking_policy_lead_time", "minimum_lead_time_minutes BETWEEN 0 AND 10080");
+
+                            t.HasCheckConstraint("ck_booking_policy_singleton", "id = 1");
+
+                            t.HasCheckConstraint("ck_booking_policy_slot_increment", "slot_increment_minutes BETWEEN 5 AND 240");
+
+                            t.HasCheckConstraint("ck_booking_policy_time_zone_id", "time_zone_id ~ '^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$'");
+
+                            t.HasCheckConstraint("ck_booking_policy_version", "version >= 1");
+                        });
+                });
+
             modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.CalendarBlock", b =>
                 {
                     b.Property<Guid>("Id")

@@ -312,7 +312,7 @@ public sealed class StaffBookingTests(PostgresDatabaseFixture database) : AdminT
     [Fact]
     public async Task Eligibility_closures_blocks_and_lead_time_are_enforced()
     {
-        await using var s = await SeedAsync(settings: DevSettings(("Booking:Availability:MinimumLeadTimeMinutes", "60")));
+        await using var s = await SeedAsync(settings: DevSettings(("TestPolicy:MinimumLeadTimeMinutes", "60")));
         var unlinked = await InsertServiceAsync("Not offered", duration: 30);
         AssertProblem(await BookAsync(s, Ten, "Valid Name", Phone(709), service: unlinked), HttpStatusCode.UnprocessableEntity, "booking.service_not_offered_by_doctor");
         AssertProblem(await s.Admin.SendAsync(HttpMethod.Post, Url, Body(s, Ten, "Valid Name", Phone(709), doctor: Guid.NewGuid()), customize: r => r.Headers.Add("Idempotency-Key", NewKey())),
@@ -325,7 +325,7 @@ public sealed class StaffBookingTests(PostgresDatabaseFixture database) : AdminT
         AssertProblem(await BookAsync(s, Eleven, "Valid Name", Phone(709)), HttpStatusCode.Conflict, "booking.slot_unavailable");
 
         // Lead time: with 25 h required, Sunday 10:00 (22 h ahead) is no longer bookable.
-        await using var strict = DevFactory(settings: DevSettings(("Booking:Availability:MinimumLeadTimeMinutes", "1500")));
+        await using var strict = DevFactory(settings: DevSettings(("TestPolicy:MinimumLeadTimeMinutes", "1500")));
         using var strictAdmin = await SignedInAsync(strict);
         AssertProblem(await strictAdmin.SendAsync(HttpMethod.Post, Url, Body(s, Ten, "Valid Name", Phone(709)), customize: r => r.Headers.Add("Idempotency-Key", NewKey())),
             HttpStatusCode.UnprocessableEntity, "booking.slot_not_bookable");
@@ -340,7 +340,7 @@ public sealed class StaffBookingTests(PostgresDatabaseFixture database) : AdminT
         await ArrangeEmptyDatabaseAsync();
         var (doctor, service) = await SeedBookableAsync(duration: 30, buffer: 0, weekday: 0, start: "01:00", end: "04:00");
         await using var factory = DevFactory(clock: new ManualTimeProvider(DateTimeOffset.Parse(now, System.Globalization.CultureInfo.InvariantCulture)),
-            settings: DevSettings(("Booking:Availability:TimeZoneId", "Europe/Berlin")));
+            settings: DevSettings(("TestPolicy:TimeZoneId", "Europe/Berlin")));
         await ProvisionAsync(factory);
         using var admin = await SignedInAsync(factory);
         using var client = factory.CreateClient();
@@ -384,7 +384,7 @@ public sealed class StaffBookingTests(PostgresDatabaseFixture database) : AdminT
             Assert.Equal(1, await RowsAsync("booking.outbox_messages WHERE status = 'pending'")); // no transport: stays pending, nothing invented
         }
 
-        await using var noPolicy = DevFactory(settings: DevSettings(("Booking:Availability:TimeZoneId", "")));
+        await using var noPolicy = DevFactory(settings: DevSettings(("TestPolicy:TimeZoneId", "")));
         using var admin2 = await SignedInAsync(noPolicy);
         var refused = await admin2.SendAsync(HttpMethod.Post, Url,
             new { patientName = "No Policy Patient", phone = Phone(721), doctorId = doctor, serviceId = service, startAtUtc = Eleven }, customize: r => r.Headers.Add("Idempotency-Key", NewKey()));

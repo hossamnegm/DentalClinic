@@ -30,7 +30,7 @@ DEC-014 — Verification while GitHub Actions is unavailable: GitHub Actions is 
 
 DEC-015 — Cross-module reads through owner-defined contracts projects. Each module may publish a `DentalClinic.Modules.<Owner>.Contracts` project containing only interfaces, records and enums. It has no project or package references and contains no entities or persistence. The owning module implements and registers the contract through DI. Other modules may reference contracts projects only, never another module's implementation or tables, and `ModuleBoundaryTests` enforces this. The first contract is `IClinicScheduleReader` (Clinic → Booking, Issue #10). **Proposed** in the MVP-003 PR; pending architect and owner approval.
 
-DEC-016 — Availability policy and DST handling. The clinic time zone (IANA id), slot grid increment, minimum lead time and maximum days ahead are explicit `Booking:Availability` settings with bounds and **no code defaults**. Production fails closed (HTTP 503 `booking.availability_not_configured`) until they are set. `appsettings.Development.json` holds provisional local-only placeholders: `Africa/Cairo`, 15, 60 and 30. These are not approved policy. DST: candidates whose local start is non-existent or ambiguous, or whose occupied interval spans an offset change, are not offered. Candidate starts begin at each permitted segment's start. **Proposed** in the MVP-003 PR; the policy values and the grid-anchoring rule await owner decisions (PRD "unresolved product decisions", DEC-008).
+DEC-016 — Availability policy and DST handling. The clinic time zone (IANA id), slot grid increment, minimum lead time and maximum days ahead are explicit `Booking:Availability` settings with bounds and **no code defaults**. Production fails closed (HTTP 503 `booking.availability_not_configured`) until they are set. `appsettings.Development.json` holds provisional local-only placeholders: `Africa/Cairo`, 15, 60 and 30. These are not approved policy. DST: candidates whose local start is non-existent or ambiguous, or whose occupied interval spans an offset change, are not offered. Candidate starts begin at each permitted segment's start. **Proposed** in the MVP-003 PR; the policy values and the grid-anchoring rule await owner decisions (PRD "unresolved product decisions", DEC-008). **The storage part is superseded by DEC-024 (MVP-012):** the four values now live in the database (`booking.booking_policy`), not in `Booking:Availability`; the bounds, the fail-closed rule and the DST/grid rules above are unchanged.
 
 DEC-017 — Patient verification and booking transaction design (MVP-004).
 
@@ -373,3 +373,65 @@ DEC-023 — Staff booking from the admin portal (MVP-010). **Proposed** (impleme
   whether staff may book patients without a mobile phone in the future, notification content and provider, SMS to
   staff-entered (unverified) phones once a provider exists, rate limits for authenticated admin writes (none today),
   and the other pending items (clinic timezone confirmation, NoShow, late arrival).
+
+DEC-024 — Database-backed booking policy edited in the admin portal (MVP-012, Issue #26). **Proposed** (implements owner-approved policies).
+- **Owner-approved (Issue #26), not reopened here:** single clinic, time zone **`Africa/Cairo`** shown **read-only**;
+  defaults **15-minute grid, 60-minute minimum lead time, 30-day horizon**, adjustable by `clinic_admin` in the UI and
+  persisted in PostgreSQL (no code edit or redeploy). Service lengths and the per-service 10-minute buffer stay in
+  service administration. New values apply to **new** bookings and future reschedules only; existing appointments keep
+  their time, status, duration/buffer snapshots, zone and occupancy. Patient and staff bookings keep the same lead-time
+  rule (the staff urgent exception is Phase 2).
+- **One source of truth:** `booking.booking_policy`, one row (`id = 1`): `time_zone_id`, `slot_increment_minutes`,
+  `minimum_lead_time_minutes`, `maximum_days_ahead`, `version`, `updated_at_utc`, `updated_by_staff_id` (null only for the
+  migration baseline, version 1). CHECKs enforce the unchanged technical bounds (grid 5–240, lead 0–10080, horizon 0–90)
+  and an IANA-shaped zone. Every consumer reads the row fresh (no cache, no configuration fallback, no process state):
+  public availability and window, booking capabilities/readiness, patient booking, staff booking, reschedule options and
+  commit, admin calendar list/detail projections and manual blocks. A missing/invalid row or an unreachable database
+  fails closed (`503 booking.availability_not_configured`, `503 admin.clinic_timezone_not_configured`, capabilities
+  `onlineBooking=false`); nothing falls back to Development placeholders.
+- **Superseded configuration:** `Booking:Availability:*` is no longer read. If any of its keys is set (non-empty) the API
+  **refuses to start** with an operator message, so an old deployment value is neither silently authoritative nor
+  silently ignored. Operator action before rollout: record the current `Booking__Availability__*` values, deploy and
+  migrate, compare with `GET /api/admin/booking-settings`, apply any owner-approved difference in the admin UI, remove the
+  settings. Changing the clinic zone is not part of this feature (a DB trigger keeps it immutable on UPDATE).
+- **Audit:** `booking.booking_policy_history`, append-only (trigger), one row per committed edit: server-derived staff
+  id, UTC time, from/to version and from/to values (+ the zone). Written in the same transaction as the update; DB
+  triggers refuse an update that does not bump the version by exactly 1, lacks an actor, changes the zone or is not
+  committed with its matching audit row (deferred constraint trigger), and an audit row that runs ahead of the policy.
+  The row cannot be deleted. No patient, OTP or token data.
+- **Admin API** (protected `/api/admin` group: `clinic_admin`, same-origin + antiforgery on the PUT, `no-store`):
+  `GET /api/admin/booking-settings` → `{timeZoneId, slotIncrementMinutes, minimumLeadTimeMinutes, maximumDaysAhead,
+  version, updatedAtUtc, updatedByStaffId, limits}`. `PUT` body is exactly `{slotIncrementMinutes,
+  minimumLeadTimeMinutes, maximumDaysAhead, expectedVersion}` (integers; unknown, missing or duplicate members refused;
+  at most 1 KB) → `200 {changed, settings}`. Errors: `400 admin.invalid_booking_settings` (field names only; `413` with the
+  same code for an oversized body), `412 admin.booking_settings_version_mismatch`, `503 admin.booking_settings_unavailable`.
+  The version is checked after the lock and before the no-op check: an identical save with the current version returns
+  `changed: false` without a version bump or audit row; a stale version always gets 412. No Idempotency-Key: after an
+  uncertain outcome the client must reload (its old `expectedVersion` would be refused anyway).
+- **Lock protocol `booking:policy`** (transaction-scoped advisory lock): booking commands take it **SHARED as the first
+  lock of their transaction** and read the policy only after it (READ COMMITTED fresh read); the admin writer takes it
+  **EXCLUSIVE** (bounded `lock_timeout` 5 s → 503) and then only the policy row lock and the audit insert. Per path:
+  - patient booking: policy (S) → idempotency key → doctor schedule (S) → validation (fresh policy) → calendar entry →
+    appointment + idempotency record + outbox → commit;
+  - staff booking: policy (S) → (staff, key) → doctor schedule (S) → validation → patient row → calendar entry →
+    appointment + staff record + outbox → commit;
+  - reschedule: policy (S) → (staff, key) → doctor schedule (S) → appointment row `FOR UPDATE` → calendar entry
+    `FOR UPDATE` → validation (fresh policy) → writes → commit. (The policy used to be read after the row locks with no
+    lock at all; the lock is now taken first, the read stays where it was. Status changes and cancellations do not read
+    the policy and do not take the lock.);
+  - admin settings update: policy (X) → policy row `FOR UPDATE` → version check → update + audit → commit.
+  A transaction waiting for `booking:policy` holds no other lock, and the writer waits for nothing else, so no waits-for
+  cycle can include it. A command that started first commits under the policy it validated (current at its commit); a
+  command that starts while an edit is uncommitted waits and validates the new values. No booking validated against
+  older values can commit after a newer edit commits. Read-only previews (availability, reschedule options,
+  capabilities) do not lock and may briefly show either version; commands always revalidate.
+- **Migration:** Booking `BookingSettings` (additive; creates the two tables, triggers and the baseline row
+  `Africa/Cairo / 15 / 60 / 30`, version 1, via `INSERT … ON CONFLICT DO NOTHING`). No other row is touched; no
+  doctors, services, hours or patients are seeded. Not applied at startup. Rollback drops the two tables while no edit
+  is audited and is refused afterwards.
+- **UI:** `/admin/booking-settings` (sidebar «إعدادات الحجز»): loads values, version and last update from the API, client
+  bounds from the server's `limits`, sends `expectedVersion`; 412 and uncertain outcomes block saving until an explicit
+  reload; nothing in browser storage.
+- **Deferred:** clinic doctor/service/hours data provisioning, the per-service buffer set-up (existing service UI), the
+  staff-only immediate booking exception, No-show grace, reports, public brand/content, notification provider, a
+  clinic time zone editor, and prelaunch stabilization.

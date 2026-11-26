@@ -68,7 +68,7 @@ internal abstract record StaffBookingOutcome
 /// <summary>Test seams inside each commit attempt. Production registers <see cref="NoOpStaffBookingObserver"/>.</summary>
 internal interface IStaffBookingObserver
 {
-    /// <summary>The staff-key and doctor schedule locks are held; nothing has been read or written yet.</summary>
+    /// <summary>The policy, staff-key and doctor schedule locks are held; the policy has not been read and nothing written yet.</summary>
     Task AfterLocksAsync(int attempt, CancellationToken cancellationToken);
 
     /// <summary>The slot was validated and the patient registered (same transaction); the calendar entry is not inserted yet.</summary>
@@ -91,11 +91,12 @@ internal sealed class NoOpStaffBookingObserver : IStaffBookingObserver
 /// Staff-created booking (MVP-010, proposed DEC-023). Authorized by the staff session; NO OTP proof is required, used
 /// or invented. Each attempt is ONE PostgreSQL transaction on Booking's connection that, in this fixed order:
 /// <list type="number">
+/// <item>takes the global policy lock in SHARED mode (<see cref="BookingPolicyLock"/>, MVP-012) as its first lock;</item>
 /// <item>locks (staff account, Idempotency-Key) with an advisory lock and answers an existing record as a replay
 ///   (identical fingerprint) or a conflict;</item>
 /// <item>takes the doctor's schedule lock in SHARED mode (<see cref="ClinicScheduleLock"/>), exactly like public
 ///   booking: Clinic schedule writers (exclusive) wait, so the schedule read next cannot change before commit;</item>
-/// <item>revalidates with a FRESH clock and the configured policy: eligibility, working hours, closures, grid, lead time,
+/// <item>revalidates with a FRESH clock and the persisted policy (read after the policy lock): eligibility, working hours, closures, grid, lead time,
 ///   horizon, duration + buffer and DST (the same <see cref="AvailabilityCalculator"/> as public availability);</item>
 /// <item>registers or reuses the patient through Patients' <see cref="IStaffPatientRegistry"/> IN THIS SAME
 ///   TRANSACTION (the patient row lock comes after the schedule lock, never before);</item>
@@ -108,7 +109,6 @@ internal sealed class NoOpStaffBookingObserver : IStaffBookingObserver
 /// </summary>
 internal sealed partial class StaffBookingHandler(
     IServiceScopeFactory scopes,
-    AvailabilityPolicyProvider policies,
     IStaffBookingObserver observer,
     TimeProvider clock,
     ILogger<StaffBookingHandler> logger)
@@ -162,6 +162,9 @@ internal sealed partial class StaffBookingHandler(
         var db = services.GetRequiredService<BookingDbContext>();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
+        // 0. Policy protocol (DEC-024): shared, FIRST lock of the transaction, held until commit.
+        await BookingPolicyLock.AcquireSharedAsync(db.Database, cancellationToken);
+
         // 1. Same staff + key serialized until commit; a committed twin is answered as a replay or a conflict.
         await db.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({"staff-booking:" + command.StaffAccountId.ToString("N") + ":" + command.IdempotencyKey}, 0))",
@@ -180,8 +183,8 @@ internal sealed partial class StaffBookingHandler(
             $"SELECT pg_advisory_xact_lock_shared(hashtextextended({ClinicScheduleLock.KeyFor(command.DoctorId)}, 0))", cancellationToken);
         await observer.AfterLocksAsync(attempt, cancellationToken);
 
-        // 3. Fresh clock and policy for THIS attempt; fail closed without a configured clinic zone/policy.
-        if (policies.Get().Policy is not { } policy)
+        // 3. Fresh clock and policy for THIS attempt (read under the policy lock); fail closed without a valid policy row.
+        if ((await services.GetRequiredService<BookingPolicyStore>().GetPolicyAsync(cancellationToken)).Policy is not { } policy)
         {
             return (new StaffBookingOutcome.NotConfigured(), null);
         }
@@ -263,7 +266,7 @@ internal sealed partial class StaffBookingHandler(
         var labels = await services.GetRequiredService<IClinicDirectory>().GetLabelsAsync([appointment.DoctorId], [appointment.ServiceId], cancellationToken);
         var contact = await services.GetRequiredService<IPatientContactReader>().GetContactAsync(appointment.PatientId, cancellationToken);
         var zone = TimeZoneInfo.FindSystemTimeZoneById(appointment.TimeZoneId);
-        var calendarZone = services.GetRequiredService<ClinicTimeZoneProvider>().Current ?? zone;
+        var calendarZone = await services.GetRequiredService<BookingPolicyStore>().GetTimeZoneAsync(cancellationToken) ?? zone;
         DateTimeOffset Local(DateTime utc, TimeZoneInfo z) => TimeZoneInfo.ConvertTime(new DateTimeOffset(utc, TimeSpan.Zero), z);
         return new StaffBookingReceipt(
             appointment.Reference,

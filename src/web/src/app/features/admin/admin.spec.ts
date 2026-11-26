@@ -163,14 +163,14 @@ describe('admin portal', () => {
       expect(text()).not.toMatch(FABRICATED_FACT_PATTERN);
     });
 
-    it('navigation has the dashboard, appointments and the public site; future sections stay disabled', async () => {
+    it('navigation has the dashboard, appointments, clinic pages, booking settings and the public site; future sections stay disabled', async () => {
       await navigateAs(harness, '/admin', TEST_SESSION);
       await answerDashboard();
 
       const nav = query('nav#admin-nav')!;
-      expect([...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/admin', '/admin/appointments', '/admin/doctors', '/admin/services', '/']);
+      expect([...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/admin', '/admin/appointments', '/admin/doctors', '/admin/services', '/admin/booking-settings', '/']);
       const disabled = [...nav.querySelectorAll('[aria-disabled="true"]')];
-      expect(disabled.length).toBe(2);
+      expect(disabled.length).toBe(1);
       expect(disabled.every((item) => item.tagName !== 'A')).toBe(true);
       expect(text()).not.toContain('واجهة معاينة فقط');
     });

@@ -39,6 +39,10 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
 
     public DbSet<CalendarBlockHistoryEntry> CalendarBlockHistory => Set<CalendarBlockHistoryEntry>();
 
+    public DbSet<BookingPolicySettings> BookingPolicy => Set<BookingPolicySettings>();
+
+    public DbSet<BookingPolicyHistoryEntry> BookingPolicyHistory => Set<BookingPolicyHistoryEntry>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
@@ -280,6 +284,53 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
             h.Property(x => x.OccurredAtUtc).HasColumnType("timestamp with time zone");
             h.HasIndex(x => new { x.BlockId, x.Action }).IsUnique(); // one created + at most one released: no double-release audit
             h.HasOne<CalendarBlock>().WithMany().HasForeignKey(x => x.BlockId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // MVP-012 (DEC-024): the single authoritative booking policy + its append-only edit audit. Bounds are
+        // BookingPolicyLimits; triggers (migration BookingSettings) enforce version +1 per edit, audit-with-edit and
+        // append-only history.
+        modelBuilder.Entity<BookingPolicySettings>(p =>
+        {
+            p.ToTable("booking_policy", t =>
+            {
+                t.HasCheckConstraint("ck_booking_policy_singleton", $"id = {BookingPolicySettings.SingletonId}");
+                t.HasCheckConstraint("ck_booking_policy_time_zone_id", "time_zone_id ~ '^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$'");
+                t.HasCheckConstraint("ck_booking_policy_slot_increment",
+                    $"slot_increment_minutes BETWEEN {BookingPolicyLimits.MinSlotIncrementMinutes} AND {BookingPolicyLimits.MaxSlotIncrementMinutes}");
+                t.HasCheckConstraint("ck_booking_policy_lead_time",
+                    $"minimum_lead_time_minutes BETWEEN {BookingPolicyLimits.MinLeadTimeMinutes} AND {BookingPolicyLimits.MaxLeadTimeMinutes}");
+                t.HasCheckConstraint("ck_booking_policy_days_ahead",
+                    $"maximum_days_ahead BETWEEN {BookingPolicyLimits.MinDaysAhead} AND {BookingPolicyLimits.MaxDaysAhead}");
+                t.HasCheckConstraint("ck_booking_policy_version", "version >= 1");
+                // Only the migration baseline (version 1) has no staff actor.
+                t.HasCheckConstraint("ck_booking_policy_actor", "updated_by_staff_id IS NOT NULL OR version = 1");
+            });
+            p.HasKey(x => x.Id);
+            p.Property(x => x.Id).ValueGeneratedNever();
+            p.Property(x => x.TimeZoneId).HasMaxLength(64).IsRequired();
+            p.Property(x => x.UpdatedAtUtc).HasColumnType("timestamp with time zone");
+        });
+
+        modelBuilder.Entity<BookingPolicyHistoryEntry>(h =>
+        {
+            h.ToTable("booking_policy_history", t =>
+            {
+                t.HasCheckConstraint("ck_booking_policy_history_versions", "from_version >= 1 AND to_version = from_version + 1");
+                t.HasCheckConstraint("ck_booking_policy_history_changed",
+                    "from_slot_increment_minutes <> to_slot_increment_minutes OR from_minimum_lead_time_minutes <> to_minimum_lead_time_minutes " +
+                    "OR from_maximum_days_ahead <> to_maximum_days_ahead");
+                t.HasCheckConstraint("ck_booking_policy_history_slot_increment",
+                    $"to_slot_increment_minutes BETWEEN {BookingPolicyLimits.MinSlotIncrementMinutes} AND {BookingPolicyLimits.MaxSlotIncrementMinutes}");
+                t.HasCheckConstraint("ck_booking_policy_history_lead_time",
+                    $"to_minimum_lead_time_minutes BETWEEN {BookingPolicyLimits.MinLeadTimeMinutes} AND {BookingPolicyLimits.MaxLeadTimeMinutes}");
+                t.HasCheckConstraint("ck_booking_policy_history_days_ahead",
+                    $"to_maximum_days_ahead BETWEEN {BookingPolicyLimits.MinDaysAhead} AND {BookingPolicyLimits.MaxDaysAhead}");
+            });
+            h.HasKey(x => x.Id);
+            h.Property(x => x.Id).ValueGeneratedNever();
+            h.Property(x => x.TimeZoneId).HasMaxLength(64).IsRequired();
+            h.Property(x => x.ChangedAtUtc).HasColumnType("timestamp with time zone");
+            h.HasIndex(x => x.ToVersion).IsUnique(); // exactly one audit entry per committed version
         });
 
         modelBuilder.UseSnakeCaseNames();

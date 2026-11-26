@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace DentalClinic.Api.Tests;
 
@@ -11,7 +12,9 @@ namespace DentalClinic.Api.Tests;
 /// Hosts the real API in-memory. The environment, connection string and any extra settings are explicit per test
 /// so results never depend on the developer machine's environment variables or user-secrets.
 /// </summary>
-/// <param name="settings">Extra configuration (for example <c>Booking:Availability:*</c>).</param>
+/// <param name="settings">Extra configuration. Keys <c>TestPolicy:*</c> (TimeZoneId, SlotIncrementMinutes,
+/// MinimumLeadTimeMinutes, MaximumDaysAhead) are NOT configuration: they are a test seam that writes the database booking
+/// policy row (MVP-012) when the host starts; an empty <c>TestPolicy:TimeZoneId</c> removes the row (not configured).</param>
 /// <param name="timeProvider">Replaces the system clock, so time-dependent results are deterministic.</param>
 public sealed class ApiFactory(
     string environment,
@@ -42,6 +45,7 @@ public sealed class ApiFactory(
         builder.UseSetting("ConnectionStrings:DentalClinic", connectionString ?? string.Empty);
 
         // Policies and transports are never taken from the machine: empty/off unless the test supplies them.
+        // (The booking policy is a database row since MVP-012; Booking:Availability is only checked for leftovers.)
         builder.UseSetting("Booking:Availability:TimeZoneId", string.Empty);
         builder.UseSetting("Patients:Otp:CodeLifetimeMinutes", string.Empty);
         builder.UseSetting("Patients:OtpSecrets:CurrentKeyId", string.Empty);
@@ -49,7 +53,10 @@ public sealed class ApiFactory(
         builder.UseSetting("Booking:Outbox:WorkerEnabled", "false"); // tests dispatch explicitly
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
         {
-            builder.UseSetting(key, value);
+            if (!key.StartsWith(TestPolicyPrefix, StringComparison.Ordinal))
+            {
+                builder.UseSetting(key, value);
+            }
         }
 
         builder.ConfigureTestServices(services =>
@@ -63,6 +70,55 @@ public sealed class ApiFactory(
 
             configureServices?.Invoke(services);
         });
+    }
+
+    public const string TestPolicyPrefix = "TestPolicy:";
+
+    /// <summary>Writes the requested test policy (if any) into the database before the host starts.</summary>
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        var policy = (settings ?? new Dictionary<string, string?>())
+            .Where(p => p.Key.StartsWith(TestPolicyPrefix, StringComparison.Ordinal))
+            .ToDictionary(p => p.Key[TestPolicyPrefix.Length..], p => p.Value, StringComparer.Ordinal);
+        if (policy.Count > 0 && !string.IsNullOrEmpty(connectionString) && !connectionString.StartsWith("Host=unused", StringComparison.Ordinal))
+        {
+            try
+            {
+                ReplacePolicy(
+                    connectionString,
+                    policy.GetValueOrDefault("TimeZoneId") ?? "Africa/Cairo",
+                    int.Parse(policy.GetValueOrDefault("SlotIncrementMinutes") ?? "15", System.Globalization.CultureInfo.InvariantCulture),
+                    int.Parse(policy.GetValueOrDefault("MinimumLeadTimeMinutes") ?? "60", System.Globalization.CultureInfo.InvariantCulture),
+                    int.Parse(policy.GetValueOrDefault("MaximumDaysAhead") ?? "30", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            catch (Npgsql.NpgsqlException ex) when (ex is not Npgsql.PostgresException)
+            {
+                // A deliberately unreachable database (fail-closed tests): there is no row to write.
+            }
+        }
+
+        return base.CreateHost(builder);
+    }
+
+    /// <summary>
+    /// Replaces the singleton policy row (version 1, no actor) and empties its audit, or removes the row when
+    /// <paramref name="timeZoneId"/> is empty. TRUNCATE is the only way around the row's UPDATE/DELETE guards (test-only).
+    /// </summary>
+    public static void ReplacePolicy(string connectionString, string timeZoneId, int slot, int lead, int days)
+    {
+        using var connection = new Npgsql.NpgsqlConnection(connectionString);
+        connection.Open();
+        using var command = new Npgsql.NpgsqlCommand(
+            "TRUNCATE booking.booking_policy_history, booking.booking_policy; " +
+            (timeZoneId.Length == 0
+                ? string.Empty
+                : "INSERT INTO booking.booking_policy VALUES (1, @zone, @slot, @lead, @days, 1, now(), NULL);"),
+            connection);
+        command.Parameters.AddWithValue("zone", timeZoneId);
+        command.Parameters.AddWithValue("slot", slot);
+        command.Parameters.AddWithValue("lead", lead);
+        command.Parameters.AddWithValue("days", days);
+        command.ExecuteNonQuery();
     }
 
     /// <summary>

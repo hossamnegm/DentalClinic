@@ -13,6 +13,12 @@
 - BookingIdempotency: Id, KeyScope, Key, Fingerprint, AppointmentId?, ResponseData?, ExpiresAtUtc. Unique (KeyScope, Key).
 - OtpChallenges: Id, PhoneE164, HashedCode, ExpiresAtUtc, Attempts, ConsumedAtUtc, CreatedAtUtc.
 - OutboxMessages: Id, Type, Payload, OccurredAtUtc, ProcessedAtUtc?, Attempts, LastError?.
+- BookingPolicy (MVP-012, DEC-024; `booking.booking_policy`): single row id 1 — TimeZoneId (IANA, read-only),
+  SlotIncrementMinutes (5–240), MinimumLeadTimeMinutes (0–10080), MaximumDaysAhead (0–90), Version, UpdatedAtUtc,
+  UpdatedByStaffId? (null only for the migration baseline). Triggers: no DELETE; UPDATE = version + 1, staff actor, same
+  zone, committed with its audit row.
+- BookingPolicyHistory (`booking.booking_policy_history`): append-only — FromVersion, ToVersion (unique), ChangedByStaffId,
+  ChangedAtUtc, TimeZoneId, From/To for each of the three values.
 
 ## Non-overlap invariant
 Enable btree_gist extension. Add a CHECK that EndAtUtc > StartAtUtc. Add a partial exclusion constraint on CalendarEntries with DoctorId equality and tstzrange(StartAtUtc, EndAtUtc, '[)') overlap, WHERE IsActive = true. Applies to appointment occupations and blocks; overlapping different doctors remain valid.
