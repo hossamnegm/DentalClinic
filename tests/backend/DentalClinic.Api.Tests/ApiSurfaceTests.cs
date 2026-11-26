@@ -45,6 +45,7 @@ public sealed class ApiSurfaceTests
                 "GET /api/booking/capabilities",
                 "GET /api/doctors",
                 "GET /api/services",
+                "POST /api/admin/appointments",
                 "POST /api/admin/appointments/{reference}/cancel",
                 "POST /api/admin/appointments/{reference}/reschedule",
                 "POST /api/admin/appointments/{reference}/status",

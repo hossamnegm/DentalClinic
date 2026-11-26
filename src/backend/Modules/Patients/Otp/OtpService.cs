@@ -205,8 +205,8 @@ internal sealed partial class OtpService(
         await using var command = connection.CreateCommand();
         command.Transaction = (NpgsqlTransaction?)db.Database.CurrentTransaction?.GetDbTransaction();
         command.CommandText =
-            "INSERT INTO patients.patients (id, full_name, phone_e164, created_at_utc, updated_at_utc) " +
-            "VALUES (@id, @name, @phone, @now, @now) " +
+            "INSERT INTO patients.patients (id, full_name, phone_e164, created_at_utc, updated_at_utc, registered_via) " +
+            "VALUES (@id, @name, @phone, @now, @now, 'otp') " +
             "ON CONFLICT (phone_e164) DO UPDATE SET full_name = EXCLUDED.full_name, updated_at_utc = EXCLUDED.updated_at_utc " +
             "RETURNING id";
         command.Parameters.AddWithValue("id", Guid.CreateVersion7());

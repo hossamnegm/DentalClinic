@@ -3,9 +3,11 @@ using System.Security.Cryptography;
 namespace DentalClinic.Modules.Booking.Domain;
 
 /// <summary>
-/// A booked appointment. Created only by <c>POST /api/appointments</c>, in the same transaction as its calendar
-/// entry, its idempotency record and its outbox message. The booked duration and buffer are copied from the
-/// service at booking time and never change afterwards.
+/// A booked appointment. Created by <c>POST /api/appointments</c> (patient, OTP proof) or, MVP-010, by
+/// <c>POST /api/admin/appointments</c> (staff, no proof), in the same transaction as its calendar entry, its
+/// idempotency/audit record and its outbox message. The booked duration and buffer are copied from the service at
+/// booking time and never change afterwards. <see cref="Source"/>, <see cref="CreatedByStaffId"/> and
+/// <see cref="VerificationProofId"/> are fixed at creation (CHECK + immutability trigger).
 /// </summary>
 internal sealed class Appointment
 {
@@ -28,6 +30,7 @@ internal sealed class Appointment
         string timeZoneId,
         DateTime createdAtUtc)
     {
+        Source = AppointmentSource.Patient;
         Id = id;
         Reference = reference;
         PatientId = patientId;
@@ -52,8 +55,16 @@ internal sealed class Appointment
 
     public Guid PatientId { get; private set; }
 
-    /// <summary>The verification proof spent on this appointment. Unique: a proof books at most one appointment.</summary>
-    public Guid VerificationProofId { get; private set; }
+    /// <summary>
+    /// The verification proof spent on this appointment (patient source only). Unique: a proof books at most one
+    /// appointment. Null exactly for staff-created appointments: no proof is ever invented for them.
+    /// </summary>
+    public Guid? VerificationProofId { get; private set; }
+
+    public AppointmentSource Source { get; private set; }
+
+    /// <summary>The authenticated staff account that created it (staff source only).</summary>
+    public Guid? CreatedByStaffId { get; private set; }
 
     public Guid DoctorId { get; private set; }
 
@@ -81,6 +92,31 @@ internal sealed class Appointment
 
     /// <summary>Optimistic concurrency version: 1 at booking, +1 on every staff change (expected by admin commands).</summary>
     public int Version { get; private set; } = 1;
+
+    /// <summary>MVP-010: a confirmed appointment created by staff for a registered patient (no OTP proof).</summary>
+    public static Appointment CreateByStaff(
+        Guid id, string reference, Guid patientId, Guid staffAccountId, Guid doctorId, Guid serviceId, Guid calendarEntryId,
+        DateTime startAtUtc, DateTime endAtUtc, int durationMinutes, int bufferMinutes, string timeZoneId, DateTime createdAtUtc) =>
+        new()
+        {
+            Id = id,
+            Reference = reference,
+            PatientId = patientId,
+            VerificationProofId = null,
+            Source = AppointmentSource.Staff,
+            CreatedByStaffId = staffAccountId,
+            DoctorId = doctorId,
+            ServiceId = serviceId,
+            CalendarEntryId = calendarEntryId,
+            Status = AppointmentStatus.Confirmed,
+            StartAtUtc = startAtUtc,
+            EndAtUtc = endAtUtc,
+            DurationMinutes = durationMinutes,
+            BufferMinutes = bufferMinutes,
+            TimeZoneId = timeZoneId,
+            CreatedAtUtc = createdAtUtc,
+            UpdatedAtUtc = createdAtUtc,
+        };
 
     /// <summary>Applies an allowed status change (see <see cref="AppointmentTransitions"/>); bumps the version.</summary>
     public void ChangeStatus(AppointmentStatus target, DateTime nowUtc)
@@ -117,6 +153,16 @@ internal sealed class Appointment
         UpdatedAtUtc = nowUtc;
         Version++;
     }
+}
+
+/// <summary>Who created an appointment (MVP-010, DEC-023). Rows created before MVP-010 are all <see cref="Patient"/>.</summary>
+internal enum AppointmentSource
+{
+    /// <summary>The patient booked online with a verified phone (OTP proof).</summary>
+    Patient = 1,
+
+    /// <summary>Clinic staff booked it from the admin portal (staff session; no OTP proof).</summary>
+    Staff = 2,
 }
 
 /// <summary>Only <c>Confirmed</c> exists in this slice; the rest of the state machine arrives with check-in/cancel.</summary>
@@ -189,4 +235,53 @@ internal static class BookingReference
 
         return $"DC-{chars[..5]}-{chars[5..]}";
     }
+}
+
+/// <summary>
+/// Append-only creation audit and idempotency record of one staff-created appointment (MVP-010, DEC-023): who created
+/// it (server-derived staff account), for which patient, whether that patient was created or reused, and the
+/// (staff, Idempotency-Key) with a SHA-256 request fingerprint. No name or phone is stored. Written in the booking
+/// transaction; the database rejects UPDATE/DELETE and checks it matches its staff-source appointment. Kept with the
+/// appointment (no expiry), so an exact retry always replays instead of booking twice.
+/// </summary>
+internal sealed class StaffBookingRecord
+{
+    public const string PatientCreated = "created";
+    public const string PatientReused = "reused";
+
+    private StaffBookingRecord()
+    {
+    }
+
+    public StaffBookingRecord(
+        Guid id, Guid appointmentId, Guid staffAccountId, string idempotencyKey, byte[] requestFingerprint, Guid patientId,
+        string patientRegistration, DateTime createdAtUtc)
+    {
+        Id = id;
+        AppointmentId = appointmentId;
+        StaffAccountId = staffAccountId;
+        IdempotencyKey = idempotencyKey;
+        RequestFingerprint = requestFingerprint;
+        PatientId = patientId;
+        PatientRegistration = patientRegistration;
+        CreatedAtUtc = createdAtUtc;
+    }
+
+    public Guid Id { get; private set; }
+
+    public Guid AppointmentId { get; private set; }
+
+    public Guid StaffAccountId { get; private set; }
+
+    public string IdempotencyKey { get; private set; } = string.Empty;
+
+    /// <summary>SHA-256 of the canonical request (doctor, service, start, phone, name): no plaintext PII.</summary>
+    public byte[] RequestFingerprint { get; private set; } = [];
+
+    public Guid PatientId { get; private set; }
+
+    /// <summary><see cref="PatientCreated"/> or <see cref="PatientReused"/> (existing patient, stored name kept).</summary>
+    public string PatientRegistration { get; private set; } = string.Empty;
+
+    public DateTime CreatedAtUtc { get; private set; }
 }

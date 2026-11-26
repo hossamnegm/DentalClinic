@@ -1,6 +1,19 @@
 namespace DentalClinic.Modules.Patients.Domain;
 
-/// <summary>A person who verified a phone number. One row per E.164 phone (unique), created race-safely by upsert.</summary>
+/// <summary>How a patient row was first created (MVP-010, DEC-023). Rows created before MVP-010 are all <see cref="Otp"/>.</summary>
+internal enum PatientRegistrationSource
+{
+    /// <summary>Created by a successful OTP verification of the phone (online booking).</summary>
+    Otp = 1,
+
+    /// <summary>Entered by clinic staff for a staff-created booking: the phone was NOT verified by OTP.</summary>
+    Staff = 2,
+}
+
+/// <summary>
+/// A patient, one row per E.164 phone (unique), created race-safely by upsert: by an OTP verification or (MVP-010) by
+/// staff entry. <see cref="RegisteredVia"/> records which; it never changes afterwards.
+/// </summary>
 internal sealed class Patient
 {
     public const int FullNameMinLength = 2;
@@ -12,7 +25,7 @@ internal sealed class Patient
 
     public Guid Id { get; private set; }
 
-    /// <summary>Name as last given by the verified phone's owner.</summary>
+    /// <summary>Name as entered at creation, or as last given by the owner of the phone during an OTP verification.</summary>
     public string FullName { get; private set; } = string.Empty;
 
     /// <summary>Normalized E.164 (DEC-012).</summary>
@@ -21,6 +34,11 @@ internal sealed class Patient
     public DateTime CreatedAtUtc { get; private set; }
 
     public DateTime UpdatedAtUtc { get; private set; }
+
+    public PatientRegistrationSource RegisteredVia { get; private set; }
+
+    /// <summary>The staff account that entered this patient (staff registrations only).</summary>
+    public Guid? RegisteredByStaffId { get; private set; }
 }
 
 /// <summary>

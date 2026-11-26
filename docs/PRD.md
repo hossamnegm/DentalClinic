@@ -21,9 +21,11 @@ A public Arabic-first dental clinic website with self-service online booking and
    in the outbox, not sent until a messaging provider is approved; verification never creates or renames a patient.
 5. Admin: appointment calendar, list/filter, schedule management, manual blocks, check-in and appointment status updates.
 6. Notifications: transactional outbox with a replaceable SMS/WhatsApp provider; external provider selection pending.
-7. Staff Booking (owner-approved, later phase, not implemented): patient name and a mandatory E.164 mobile phone; the staff
-   session replaces the OTP; normal timing, occupancy, versioning, idempotency and audit rules apply. Other Staff Booking
-   policies remain open.
+7. Staff Booking (owner-approved, DEC-023, MVP-010): `clinic_admin` staff create confirmed appointments with a mandatory
+   patient name and E.164 mobile phone; the staff session replaces the OTP; an existing patient (same phone) is reused
+   without renaming; the normal slot, occupancy, versioning, idempotency and audit rules apply, with no override or
+   walk-in exception; the confirmation is recorded in the outbox and not sent until a provider is approved. The
+   receptionist role and any other Staff Booking policy remain open.
 
 ## Non-goals for first release
 Medical records, prescriptions, payments, inventory, multi-clinic tenancy, loyalty, and native apps.

@@ -27,6 +27,8 @@ public sealed record AdminPatientRef(Guid Id, string? FullName, string? PhoneE16
 /// same date the <c>from</c>/<c>to</c> filter used. Calendars group by this, so every returned item is in exactly one column.</param>
 /// <param name="CalendarStartLocal">Start in the configured clinic zone (calendar display).</param>
 /// <param name="CalendarEndLocal">Start + duration in the configured clinic zone (calendar display).</param>
+/// <param name="Source">MVP-010: <c>patient</c> (online booking with an OTP-verified phone) or <c>staff</c> (created in the
+/// admin portal by <paramref name="CreatedByStaffId"/>).</param>
 public record AdminAppointmentDto(
     Guid Id,
     string Reference,
@@ -45,7 +47,9 @@ public record AdminAppointmentDto(
     string TimeZone,
     DateOnly CalendarDate,
     DateTimeOffset CalendarStartLocal,
-    DateTimeOffset CalendarEndLocal);
+    DateTimeOffset CalendarEndLocal,
+    string Source,
+    Guid? CreatedByStaffId);
 
 /// <summary>
 /// One committed change. Times are clinic-local; the reason is staff-entered text (admin-only). <c>actor</c> is
@@ -94,8 +98,8 @@ public sealed record AdminAppointmentPage(
 
 /// <summary>
 /// Read-only staff views of appointments (MVP-005). Mapped on the host's <c>/api/admin</c> group, which requires the
-/// <c>clinic_admin</c> policy; responses are <c>no-store</c>. There is NO admin write route for appointments here:
-/// cancellation, rescheduling and status changes are out of scope.
+/// <c>clinic_admin</c> policy; responses are <c>no-store</c>. Writes live elsewhere: lifecycle commands
+/// (<see cref="AppointmentCommandEndpoints"/>) and staff booking (<c>StaffBookingEndpoint</c>, MVP-010).
 /// <list type="bullet">
 /// <item><c>GET /api/admin/appointments?from=&amp;to=&amp;doctorId=&amp;status=&amp;reference=&amp;limit=&amp;cursor=</c>:
 ///   clinic-local inclusive date range (default today … today+6, at most 31 days), ordered by start then id, keyset
@@ -326,7 +330,9 @@ internal static class AdminAppointmentsEndpoint
                 zone.Id,
                 DateOnly.FromDateTime(calendarStart.DateTime),
                 calendarStart,
-                TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc.AddMinutes(a.DurationMinutes), TimeSpan.Zero), timeZone));
+                TimeZoneInfo.ConvertTime(new DateTimeOffset(a.StartAtUtc.AddMinutes(a.DurationMinutes), TimeSpan.Zero), timeZone),
+                BookingDbContext.SourceToDatabase(a.Source),
+                a.CreatedByStaffId);
         })];
     }
 

@@ -35,6 +35,7 @@ public static class PatientsModule
         services.AddScoped<OtpService>();
         services.AddScoped<IPatientVerification, PatientVerification>();
         services.AddScoped<IPatientManagementVerification, PatientManagementVerification>(); // MVP-009 (DEC-022)
+        services.AddScoped<IStaffPatientRegistry, StaffPatientRegistry>(); // MVP-010 (DEC-023)
         services.AddScoped<IPatientContactReader, PatientContactReader>();
 
         // Per-client fixed window (all OTP endpoints together). Unconfigured policy = endpoints answer 503 anyway.

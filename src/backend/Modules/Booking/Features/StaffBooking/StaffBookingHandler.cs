@@ -1,0 +1,311 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using DentalClinic.Modules.Booking.Availability;
+using DentalClinic.Modules.Booking.Domain;
+using DentalClinic.Modules.Booking.Features.AdminAppointments;
+using DentalClinic.Modules.Booking.Features.CreateAppointment;
+using DentalClinic.Modules.Booking.Persistence;
+using DentalClinic.Modules.Clinic.Contracts;
+using DentalClinic.Modules.Notifications.Contracts;
+using DentalClinic.Modules.Patients.Contracts;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+
+namespace DentalClinic.Modules.Booking.Features.StaffBooking;
+
+/// <summary>
+/// Committed staff booking (admin only; also the idempotent replay body). Patient name and phone are the STORED values
+/// read from Patients: for a reused patient that is the existing name, never the typed one.
+/// </summary>
+/// <param name="PatientRegistration"><c>created</c> (new patient from the typed name) or <c>reused</c> (existing patient
+/// with this phone; its stored name was kept).</param>
+/// <param name="EnteredNameMatches">False when the typed name differs from the stored name of a reused patient: the
+/// typed name was NOT saved.</param>
+/// <param name="CalendarDate">Clinic-local date in the configured zone (the admin calendar's day).</param>
+public sealed record StaffBookingReceipt(
+    string Reference,
+    string Status,
+    int Version,
+    AdminNamedRef Doctor,
+    AdminNamedRef Service,
+    AdminPatientRef Patient,
+    string PatientRegistration,
+    bool EnteredNameMatches,
+    DateTime StartAtUtc,
+    DateTime OccupiedUntilUtc,
+    DateTimeOffset StartLocal,
+    DateTimeOffset AppointmentEndLocal,
+    int DurationMinutes,
+    string TimeZone,
+    DateOnly CalendarDate,
+    string Source,
+    Guid CreatedByStaffId,
+    DateTime CreatedAtUtc);
+
+/// <param name="PhoneE164">Normalized E.164.</param>
+/// <param name="FullName">Trimmed.</param>
+internal sealed record StaffBookingCommand(
+    Guid StaffAccountId, string IdempotencyKey, Guid DoctorId, Guid ServiceId, DateTime StartAtUtc, string PhoneE164, string FullName)
+{
+    /// <summary>Never print PII.</summary>
+    public override string ToString() => $"StaffBookingCommand {{ StaffAccountId = {StaffAccountId}, DoctorId = {DoctorId} }}";
+}
+
+internal abstract record StaffBookingOutcome
+{
+    public sealed record Booked(Guid AppointmentId, bool Replayed) : StaffBookingOutcome;
+
+    public sealed record Failed(BookingFailure Failure) : StaffBookingOutcome;
+
+    /// <summary>No availability policy / clinic time zone: fail closed (no speculative slot).</summary>
+    public sealed record NotConfigured : StaffBookingOutcome;
+}
+
+/// <summary>Test seams inside each commit attempt. Production registers <see cref="NoOpStaffBookingObserver"/>.</summary>
+internal interface IStaffBookingObserver
+{
+    /// <summary>The staff-key and doctor schedule locks are held; nothing has been read or written yet.</summary>
+    Task AfterLocksAsync(int attempt, CancellationToken cancellationToken);
+
+    /// <summary>The slot was validated and the patient registered (same transaction); the calendar entry is not inserted yet.</summary>
+    Task BeforeWriteAsync(int attempt, CancellationToken cancellationToken);
+
+    /// <summary>Every write was flushed; COMMIT has not run.</summary>
+    Task BeforeCommitAsync(int attempt, CancellationToken cancellationToken);
+}
+
+internal sealed class NoOpStaffBookingObserver : IStaffBookingObserver
+{
+    public Task AfterLocksAsync(int attempt, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task BeforeWriteAsync(int attempt, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task BeforeCommitAsync(int attempt, CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+/// <summary>
+/// Staff-created booking (MVP-010, proposed DEC-023). Authorized by the staff session; NO OTP proof is required, used
+/// or invented. Each attempt is ONE PostgreSQL transaction on Booking's connection that, in this fixed order:
+/// <list type="number">
+/// <item>locks (staff account, Idempotency-Key) with an advisory lock and answers an existing record as a replay
+///   (identical fingerprint) or a conflict;</item>
+/// <item>takes the doctor's schedule lock in SHARED mode (<see cref="ClinicScheduleLock"/>), exactly like public
+///   booking: Clinic schedule writers (exclusive) wait, so the schedule read next cannot change before commit;</item>
+/// <item>revalidates with a FRESH clock and the configured policy: eligibility, working hours, closures, grid, lead time,
+///   horizon, duration + buffer and DST (the same <see cref="AvailabilityCalculator"/> as public availability);</item>
+/// <item>registers or reuses the patient through Patients' <see cref="IStaffPatientRegistry"/> IN THIS SAME
+///   TRANSACTION (the patient row lock comes after the schedule lock, never before);</item>
+/// <item>inserts calendar entry → appointment (source staff, real staff id, no proof) + append-only staff booking
+///   record + confirmation outbox message, then commits.</item>
+/// </list>
+/// The exclusion constraint is the final overlap arbiter against appointments, manual blocks and concurrent inserts
+/// (23P01 → 409). Any failure rolls back EVERYTHING, including a newly created patient. 40P01 retries the whole attempt
+/// with bounded backoff; afterwards 409 only if an overlapping active entry exists, else 503.
+/// </summary>
+internal sealed partial class StaffBookingHandler(
+    IServiceScopeFactory scopes,
+    AvailabilityPolicyProvider policies,
+    IStaffBookingObserver observer,
+    TimeProvider clock,
+    ILogger<StaffBookingHandler> logger)
+{
+    internal const int MaxAttempts = 3;
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public async Task<StaffBookingOutcome> HandleAsync(StaffBookingCommand command, CancellationToken cancellationToken)
+    {
+        var fingerprint = Fingerprint(command);
+        AvailableSlot? lastSlot = null;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var (outcome, slot) = await CommitAsync(command, fingerprint, attempt, cancellationToken);
+                lastSlot = slot ?? lastSlot;
+                return outcome;
+            }
+            catch (Exception ex) when (CreateAppointmentHandler.FindPostgres(ex) is { SqlState: PostgresErrorCodes.ExclusionViolation, ConstraintName: "ex_calendar_entries_doctor_no_overlap" })
+            {
+                return new StaffBookingOutcome.Failed(BookingFailure.SlotUnavailable);
+            }
+            catch (Exception ex) when (CreateAppointmentHandler.FindPostgres(ex) is { SqlState: PostgresErrorCodes.UniqueViolation } unique
+                                       && unique.ConstraintName is "ix_appointments_reference" or "ix_staff_bookings_staff_account_id_idempotency_key"
+                                       && attempt < MaxAttempts)
+            {
+                // A reference collision (new random reference next time) or a twin that committed the same key first
+                // (defensive: the advisory lock prevents it; the next attempt answers it as a replay).
+            }
+            catch (Exception ex) when (CreateAppointmentHandler.FindPostgres(ex) is { SqlState: PostgresErrorCodes.DeadlockDetected })
+            {
+                LogDeadlock(logger, attempt);
+                if (attempt >= MaxAttempts)
+                {
+                    return lastSlot is { } s && await IsOccupiedAsync(command.DoctorId, s.StartAtUtc, s.EndAtUtc, cancellationToken)
+                        ? new StaffBookingOutcome.Failed(BookingFailure.SlotUnavailable)
+                        : new StaffBookingOutcome.Failed(BookingFailure.TemporarilyUnavailable);
+                }
+
+                await Task.Delay(CreateAppointmentHandler.Backoff(attempt), cancellationToken);
+            }
+        }
+    }
+
+    private async Task<(StaffBookingOutcome Outcome, AvailableSlot? Slot)> CommitAsync(
+        StaffBookingCommand command, byte[] fingerprint, int attempt, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<BookingDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // 1. Same staff + key serialized until commit; a committed twin is answered as a replay or a conflict.
+        await db.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({"staff-booking:" + command.StaffAccountId.ToString("N") + ":" + command.IdempotencyKey}, 0))",
+            cancellationToken);
+        var existing = await db.StaffBookings.AsNoTracking()
+            .SingleOrDefaultAsync(r => r.StaffAccountId == command.StaffAccountId && r.IdempotencyKey == command.IdempotencyKey, cancellationToken);
+        if (existing is not null)
+        {
+            return (CryptographicOperations.FixedTimeEquals(existing.RequestFingerprint, fingerprint)
+                ? new StaffBookingOutcome.Booked(existing.AppointmentId, Replayed: true)
+                : new StaffBookingOutcome.Failed(BookingFailure.IdempotencyKeyConflict), null);
+        }
+
+        // 2. Schedule synchronization contract (same as public booking): shared; Clinic writers take it exclusively.
+        await db.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock_shared(hashtextextended({ClinicScheduleLock.KeyFor(command.DoctorId)}, 0))", cancellationToken);
+        await observer.AfterLocksAsync(attempt, cancellationToken);
+
+        // 3. Fresh clock and policy for THIS attempt; fail closed without a configured clinic zone/policy.
+        if (policies.Get().Policy is not { } policy)
+        {
+            return (new StaffBookingOutcome.NotConfigured(), null);
+        }
+
+        var nowOffset = clock.GetUtcNow();
+        var now = nowOffset.UtcDateTime;
+        var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(command.StartAtUtc, policy.TimeZone));
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(nowOffset, policy.TimeZone).DateTime);
+        if (localDate < today)
+        {
+            return (Fail(BookingFailure.DateInPast), null);
+        }
+
+        if (localDate > today.AddDays(policy.MaximumDaysAhead))
+        {
+            return (Fail(BookingFailure.DateBeyondWindow), null);
+        }
+
+        var lookup = await services.GetRequiredService<IClinicScheduleReader>()
+            .GetDayScheduleAsync(command.DoctorId, command.ServiceId, localDate, cancellationToken);
+        switch (lookup.Status)
+        {
+            case ScheduleLookupStatus.DoctorNotFound: return (Fail(BookingFailure.DoctorNotFound), null);
+            case ScheduleLookupStatus.ServiceNotFound: return (Fail(BookingFailure.ServiceNotFound), null);
+            case ScheduleLookupStatus.ServiceNotOfferedByDoctor: return (Fail(BookingFailure.ServiceNotOffered), null);
+        }
+
+        var schedule = lookup.Schedule!;
+        var slot = AvailabilityCalculator.Calculate(schedule, policy, [], nowOffset).FirstOrDefault(s => s.StartAtUtc == command.StartAtUtc);
+        if (slot is null)
+        {
+            return (Fail(BookingFailure.SlotNotBookable), null); // hours, closure, break, grid, buffer, lead time, horizon, DST
+        }
+
+        // 4. Patient: created or reused by Patients, inside THIS transaction (rolled back with any later failure).
+        var patient = await services.GetRequiredService<IStaffPatientRegistry>().RegisterAsync(
+            new StaffPatientRegistrationRequest(command.PhoneE164, command.FullName, command.StaffAccountId),
+            transaction.GetDbTransaction(), cancellationToken);
+        await observer.BeforeWriteAsync(attempt, cancellationToken);
+
+        // 5. Writes. The exclusion constraint decides overlaps with every other active entry (23P01).
+        var entry = new CalendarEntry(command.DoctorId, CalendarEntryKind.Appointment, slot.StartAtUtc, slot.EndAtUtc, now);
+        var appointment = Appointment.CreateByStaff(
+            Guid.CreateVersion7(), BookingReference.Create(), patient.PatientId, command.StaffAccountId, command.DoctorId, command.ServiceId,
+            entry.Id, slot.StartAtUtc, slot.EndAtUtc, schedule.DurationMinutes, schedule.BufferMinutes, policy.TimeZone.Id, now);
+        var outboxId = Guid.CreateVersion7();
+        db.CalendarEntries.Add(entry);
+        await db.SaveChangesAsync(cancellationToken); // 23P01 here if the interval is taken
+        db.Appointments.Add(appointment);
+        db.StaffBookings.Add(new StaffBookingRecord(
+            Guid.CreateVersion7(), appointment.Id, command.StaffAccountId, command.IdempotencyKey, fingerprint, patient.PatientId,
+            patient.Outcome == StaffPatientOutcome.Created ? StaffBookingRecord.PatientCreated : StaffBookingRecord.PatientReused, now));
+        // Same confirmation event as online bookings: delivered only if an approved transport is configured, else pending.
+        db.OutboxMessages.Add(new OutboxMessage(
+            outboxId, OutboxMessage.AppointmentConfirmedType, $"appointment_confirmed:{appointment.Id}",
+            JsonSerializer.Serialize(new AppointmentConfirmedNotification(
+                outboxId, appointment.Id, appointment.Reference, appointment.PatientId, appointment.DoctorId, appointment.ServiceId,
+                appointment.StartAtUtc, policy.TimeZone.Id), Json),
+            now));
+        await db.SaveChangesAsync(cancellationToken);
+        await observer.BeforeCommitAsync(attempt, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        LogBooked(logger, appointment.Id, appointment.DoctorId, patient.Outcome == StaffPatientOutcome.Created);
+        return (new StaffBookingOutcome.Booked(appointment.Id, Replayed: false), slot);
+    }
+
+    /// <summary>
+    /// Receipt from the committed rows: appointment + staff record (Booking), labels (Clinic) and the STORED patient
+    /// contact (Patients), read after commit. Used for the first answer and for replays alike.
+    /// </summary>
+    public async Task<StaffBookingReceipt> ReceiptAsync(Guid appointmentId, string enteredName, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<BookingDbContext>();
+        var appointment = await db.Appointments.AsNoTracking().SingleAsync(a => a.Id == appointmentId, cancellationToken);
+        var record = await db.StaffBookings.AsNoTracking().SingleAsync(r => r.AppointmentId == appointmentId, cancellationToken);
+        var labels = await services.GetRequiredService<IClinicDirectory>().GetLabelsAsync([appointment.DoctorId], [appointment.ServiceId], cancellationToken);
+        var contact = await services.GetRequiredService<IPatientContactReader>().GetContactAsync(appointment.PatientId, cancellationToken);
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(appointment.TimeZoneId);
+        var calendarZone = services.GetRequiredService<ClinicTimeZoneProvider>().Current ?? zone;
+        DateTimeOffset Local(DateTime utc, TimeZoneInfo z) => TimeZoneInfo.ConvertTime(new DateTimeOffset(utc, TimeSpan.Zero), z);
+        return new StaffBookingReceipt(
+            appointment.Reference,
+            AppointmentTransitions.ToApi(appointment.Status),
+            appointment.Version,
+            new AdminNamedRef(appointment.DoctorId, labels.DoctorNames.GetValueOrDefault(appointment.DoctorId)),
+            new AdminNamedRef(appointment.ServiceId, labels.ServiceNames.GetValueOrDefault(appointment.ServiceId)),
+            new AdminPatientRef(appointment.PatientId, contact?.FullName, contact?.PhoneE164),
+            record.PatientRegistration,
+            string.Equals(contact?.FullName, enteredName, StringComparison.Ordinal),
+            appointment.StartAtUtc,
+            appointment.EndAtUtc,
+            Local(appointment.StartAtUtc, zone),
+            Local(appointment.StartAtUtc.AddMinutes(appointment.DurationMinutes), zone),
+            appointment.DurationMinutes,
+            zone.Id,
+            DateOnly.FromDateTime(Local(appointment.StartAtUtc, calendarZone).DateTime),
+            BookingDbContext.SourceToDatabase(appointment.Source),
+            record.StaffAccountId,
+            appointment.CreatedAtUtc);
+    }
+
+    private async Task<bool> IsOccupiedAsync(Guid doctorId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+        return await db.CalendarEntries.AsNoTracking()
+            .AnyAsync(e => e.DoctorId == doctorId && e.IsActive && e.StartAtUtc < endUtc && e.EndAtUtc > startUtc, cancellationToken);
+    }
+
+    /// <summary>Every material input, hashed: the record never holds the phone or name in plaintext.</summary>
+    internal static byte[] Fingerprint(StaffBookingCommand c) =>
+        SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|',
+            "v1", "staff_booking", c.DoctorId.ToString("D"), c.ServiceId.ToString("D"),
+            c.StartAtUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", System.Globalization.CultureInfo.InvariantCulture),
+            c.PhoneE164, c.FullName)));
+
+    private static StaffBookingOutcome.Failed Fail(BookingFailure failure) => new(failure);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Appointment {AppointmentId} booked by staff for doctor {DoctorId} (new patient: {NewPatient}).")]
+    private static partial void LogBooked(ILogger logger, Guid appointmentId, Guid doctorId, bool newPatient);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Staff booking transaction deadlocked (attempt {Attempt}); retrying the whole transaction.")]
+    private static partial void LogDeadlock(ILogger logger, int attempt);
+}

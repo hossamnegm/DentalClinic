@@ -1,0 +1,90 @@
+// Staff booking form and receipt (MVP-010). Mobile-first; logical properties only.
+
+.staff-booking {
+  display: grid;
+  gap: var(--dc-space-3);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+
+  fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-inline-size: 0;
+  }
+}
+
+.staff-booking__title {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-space-2);
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.staff-booking__grid {
+  display: grid;
+  gap: var(--dc-space-3);
+
+  @media (min-width: 40rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (min-width: 64rem) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.staff-booking__slots {
+  display: grid;
+  gap: var(--dc-space-2);
+}
+
+.staff-booking__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-space-2);
+}
+
+.staff-booking__error,
+.staff-booking__warning {
+  margin: 0;
+  color: var(--dc-color-danger, var(--dc-color-heading));
+  font-weight: 600;
+}
+
+.staff-booking__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-space-2);
+}
+
+.staff-booking__receipt {
+  padding: var(--dc-space-3);
+  border: 1px solid var(--dc-color-primary);
+  border-radius: var(--dc-radius-md);
+  background: var(--dc-color-surface-highlight);
+}
+
+.staff-booking__details {
+  display: grid;
+  gap: var(--dc-space-2);
+  margin: 0;
+
+  div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--dc-space-2);
+  }
+
+  dt {
+    color: var(--dc-color-text-muted);
+  }
+
+  dd {
+    margin: 0;
+    color: var(--dc-color-heading);
+    font-weight: 600;
+  }
+}

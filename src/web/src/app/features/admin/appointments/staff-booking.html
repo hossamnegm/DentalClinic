@@ -1,0 +1,164 @@
+@if (receipt(); as r) {
+  <section class="staff-booking staff-booking__receipt" role="status" aria-labelledby="staff-receipt-title">
+    @if (r.status === 'confirmed') {
+      <h3 id="staff-receipt-title" class="staff-booking__title"><dc-icon name="check" [size]="20" /> تم تأكيد الحجز</h3>
+    } @else {
+      <h3 id="staff-receipt-title" class="staff-booking__title"><dc-icon name="info" [size]="20" /> هذا الطلب سُجّل سابقًا</h3>
+      <p class="staff-booking__warning">
+        أنشأ هذا الطلب الحجز <bdi class="dc-ltr" dir="ltr">{{ r.reference }}</bdi> من قبل، وحالته الآن «{{ statusLabel[r.status] }}»، لذلك لا يوجد حجز جديد.
+        أنشئ حجزًا جديدًا إن كنت ما زلت تحتاجه.
+      </p>
+    }
+    <dl class="staff-booking__details">
+      <div><dt>رقم الحجز</dt><dd><bdi class="dc-ltr" dir="ltr">{{ r.reference }}</bdi></dd></div>
+      <div><dt>المريض</dt><dd>{{ r.patient.fullName ?? '—' }}</dd></div>
+      <div><dt>الجوال</dt><dd><bdi class="dc-ltr" dir="ltr">{{ r.patient.phoneE164 ?? '—' }}</bdi></dd></div>
+      <div><dt>الطبيب</dt><dd>{{ r.doctor.name ?? '—' }}</dd></div>
+      <div><dt>الخدمة</dt><dd>{{ r.service.name ?? '—' }}</dd></div>
+      <div>
+        <dt>الموعد</dt>
+        <dd>
+          {{ format.formatLongDate(r.startLocal.slice(0, 10)) }}،
+          <bdi class="dc-ltr" dir="ltr">{{ format.localTime(r.startLocal) }}–{{ format.localTime(r.appointmentEndLocal) }}</bdi>
+          (<bdi class="dc-ltr" dir="ltr">{{ r.timeZone }}</bdi>)
+        </dd>
+      </div>
+      <div><dt>المصدر</dt><dd>حجز من الموظف (بدون رمز تحقق للمريض)</dd></div>
+    </dl>
+    @if (r.patientRegistration === 'reused') {
+      <p class="dc-notice" role="note">
+        <dc-icon name="info" [size]="20" />
+        <span>
+          هذا الرقم مسجّل لمريض موجود، فرُبط الحجز به باسمه المسجّل «{{ r.patient.fullName }}».
+          @if (!r.enteredNameMatches) {
+            الاسم الذي كتبته لم يُحفظ ولم يتغيّر الاسم المسجّل.
+          }
+        </span>
+      </p>
+    } @else {
+      <p class="dc-hint">أُضيف مريض جديد بالاسم والرقم المدخلين (إدخال الموظف؛ لم يُتحقّق من الرقم برمز).</p>
+    }
+    <p class="dc-hint">رسالة التأكيد للمريض مسجّلة للإرسال، ولا تُرسل إلا عند تفعيل مزوّد رسائل معتمد.</p>
+    <div class="staff-booking__actions">
+      <button type="button" class="dc-btn dc-btn--primary" (click)="bookAnother()">حجز موعد آخر</button>
+      <button type="button" class="dc-btn dc-btn--ghost" (click)="closed.emit()">إغلاق</button>
+    </div>
+  </section>
+} @else {
+  <form class="staff-booking" novalidate (submit)="submit($event)" aria-labelledby="staff-booking-title" [attr.aria-busy]="busy()">
+    <h3 id="staff-booking-title" class="staff-booking__title">حجز موعد لمريض</h3>
+    <p class="dc-hint">الحجز مؤكَّد فور حفظه. تُطبَّق قواعد المواعيد نفسها (ساعات العمل، الإغلاق، الأوقات المحجوبة، المدة والفاصل). لا يلزم رمز تحقق للمريض.</p>
+    <fieldset class="staff-booking__grid" [disabled]="busy()">
+      <legend class="dc-visually-hidden">الطبيب والخدمة والموعد</legend>
+      <div class="dc-field">
+        <label class="dc-label" for="staff-doctor">الطبيب</label>
+        <select id="staff-doctor" class="dc-select" aria-required="true" (change)="setDoctor($any($event.target).value)">
+          <option value="" [selected]="!doctorId()">اختر الطبيب</option>
+          @for (doctor of doctors(); track doctor.id) {
+            <option [value]="doctor.id" [selected]="doctor.id === doctorId()">{{ doctor.name }}</option>
+          }
+        </select>
+      </div>
+      <div class="dc-field">
+        <label class="dc-label" for="staff-service">الخدمة</label>
+        <select id="staff-service" class="dc-select" aria-required="true" [disabled]="!doctorId()" (change)="setService($any($event.target).value)">
+          <option value="" [selected]="!serviceId()">{{ doctorId() ? 'اختر الخدمة' : 'اختر الطبيب أولًا' }}</option>
+          @for (service of services(); track service.id) {
+            <option [value]="service.id" [selected]="service.id === serviceId()">{{ service.name }} ({{ format.formatMinutes(service.durationMinutes) }})</option>
+          }
+        </select>
+        @if (servicesResource.error()) {
+          <span class="staff-booking__error" role="alert">تعذّر تحميل الخدمات.</span>
+        } @else if (doctorId() && servicesResource.hasValue() && services().length === 0) {
+          <span class="dc-hint">لا توجد خدمات متاحة للحجز لهذا الطبيب.</span>
+        }
+      </div>
+      <div class="dc-field">
+        <label class="dc-label" for="staff-date">اليوم</label>
+        <input id="staff-date" class="dc-input" type="date" aria-required="true" [value]="date()"
+          [attr.min]="window()?.firstDate ?? null" [attr.max]="window()?.lastDate ?? null" (change)="setDate($any($event.target).value)" />
+      </div>
+    </fieldset>
+
+    <fieldset class="staff-booking__slots" [disabled]="busy()">
+      <legend class="dc-label">الوقت المتاح</legend>
+      @if (!service() || !date()) {
+        <p class="dc-hint">اختر الطبيب والخدمة واليوم لعرض الأوقات المتاحة.</p>
+      } @else if (availability.isLoading()) {
+        <p class="dc-hint" role="status">جارٍ تحميل الأوقات المتاحة…</p>
+      } @else if (availabilityProblem(); as p) {
+        <p class="staff-booking__error" role="alert">
+          @switch (p.code) {
+            @case ('booking.availability_not_configured') { لم تُضبط إعدادات مواعيد العيادة على الخادم بعد. }
+            @case ('booking.date_in_past') { هذا اليوم في الماضي. }
+            @case ('booking.date_beyond_booking_window') { هذا اليوم بعد آخر يوم مسموح بالحجز فيه. }
+            @default { تعذّر تحميل الأوقات المتاحة. }
+          }
+        </p>
+        <button type="button" class="dc-btn dc-btn--secondary" (click)="retryAvailability()">إعادة المحاولة</button>
+      } @else if (slots().length === 0) {
+        <p class="dc-hint">لا توجد أوقات متاحة في هذا اليوم.</p>
+      } @else {
+        <div class="staff-booking__choices">
+          @for (item of slots(); track item.startAtUtc) {
+            <label class="dc-choice dc-choice--compact">
+              <input type="radio" name="staff-slot" [value]="item.startAtUtc" [checked]="item.startAtUtc === slotStart()" (change)="setSlot(item.startAtUtc)" />
+              <span class="dc-choice__body dc-ltr">{{ format.localTime(item.startLocal) }}</span>
+            </label>
+          }
+        </div>
+        @if (timeZone(); as zone) {
+          <p class="dc-hint">بتوقيت العيادة (<bdi class="dc-ltr" dir="ltr">{{ zone }}</bdi>).</p>
+        }
+      }
+      @if (fieldErrors()['slot']; as e) {
+        <span class="staff-booking__error" role="alert">{{ e }}</span>
+      }
+    </fieldset>
+
+    <fieldset class="staff-booking__grid" [disabled]="busy()">
+      <legend class="dc-visually-hidden">بيانات المريض</legend>
+      <div class="dc-field">
+        <label class="dc-label" for="staff-patient-name">اسم المريض</label>
+        <input id="staff-patient-name" class="dc-input" type="text" autocomplete="off" aria-required="true" [attr.maxlength]="nameMax"
+          [attr.aria-invalid]="fieldErrors()['patientName'] ? true : null" aria-describedby="staff-patient-name-hint"
+          [value]="patientName()" (input)="setPatient(patientName, $any($event.target).value)" />
+        <span class="dc-hint" id="staff-patient-name-hint">إن كان الرقم مسجّلًا لمريض موجود فسيُستخدم اسمه المسجّل ولن يتغيّر.</span>
+        @if (fieldErrors()['patientName']; as e) {
+          <span class="staff-booking__error" role="alert">{{ e }}</span>
+        }
+      </div>
+      <div class="dc-field">
+        <label class="dc-label" for="staff-patient-phone">رقم الجوال</label>
+        <input id="staff-patient-phone" class="dc-input dc-ltr" type="tel" inputmode="tel" autocomplete="off" aria-required="true" maxlength="20"
+          [attr.aria-invalid]="fieldErrors()['phone'] ? true : null" aria-describedby="staff-patient-phone-hint"
+          [value]="phone()" (input)="setPatient(phone, $any($event.target).value)" />
+        <span class="dc-hint" id="staff-patient-phone-hint">إلزامي، بالصيغة الدولية: + ثم رمز الدولة ثم الرقم.</span>
+        @if (fieldErrors()['phone']; as e) {
+          <span class="staff-booking__error" role="alert">{{ e }}</span>
+        }
+      </div>
+    </fieldset>
+
+    @if (error(); as e) {
+      <p class="staff-booking__error" role="alert">
+        {{ e }}
+        @if (canRetry()) {
+          إن عدّلت البيانات فسيُعدّ ذلك طلبًا جديدًا؛ تحقّق من التقويم أولًا.
+        }
+      </p>
+    }
+    <div class="staff-booking__actions">
+      <button type="submit" class="dc-btn dc-btn--primary" [disabled]="busy()">
+        @if (busy()) {
+          جارٍ الحفظ…
+        } @else if (canRetry()) {
+          إعادة المحاولة
+        } @else {
+          تأكيد الحجز
+        }
+      </button>
+      <button type="button" class="dc-btn dc-btn--ghost" [disabled]="busy()" (click)="closed.emit()">إغلاق</button>
+    </div>
+  </form>
+}

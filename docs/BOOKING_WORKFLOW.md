@@ -11,6 +11,15 @@
 8. Return 201 Created, booking reference and appointment information on success; return the same result on exact idempotent replay.
 9. Background worker sends confirmation/reminders. Notification failure never rolls back a committed booking.
 
+## Staff booking (MVP-010, DEC-023)
+1. Signed-in staff choose doctor, eligible service, clinic-local date and a time from the same public availability.
+2. Staff enter the mandatory patient name and E.164 mobile phone; no OTP is sent.
+3. The server, in ONE transaction, locks (staff, key) and the doctor's schedule (shared), revalidates the slot with a fresh
+   clock and the configured policy, registers or reuses the patient (an existing name is never changed), inserts the
+   calendar entry (exclusion constraint), the confirmed appointment (source staff, real staff id, no proof), the
+   append-only staff booking record and the confirmation outbox event, then commits — or nothing at all.
+4. Exact retries replay the receipt; the same key with a different request is a conflict.
+
 ## Occupancy model
 The occupied time interval is [start, end), where end includes service duration and configured buffer after the service. A subsequent booking may begin at end. Active manual blocks also occupy the doctor's calendar.
 
@@ -35,6 +44,7 @@ POST /api/otp/verify-management        (MVP-009: proof for one booking reference
 POST /api/manage-booking/lookup         (reference + proof in the body)
 POST /api/manage-booking/cancel         (reference + proof + expectedVersion, Idempotency-Key)
 GET /api/admin/appointments
+POST /api/admin/appointments              (MVP-010 staff booking, Idempotency-Key)
 PUT /api/admin/doctors/{id}/working-hours
 POST /api/admin/calendar/blocks
 

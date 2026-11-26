@@ -318,3 +318,11 @@ only by a Patients management proof for the same reference whose patient owns th
 appointment `FOR UPDATE` → entry `FOR UPDATE` → fresh-clock version/status/6-hour checks → appointment, entry, history
 with actor `patient`, pending outbox event, `patient_operations` record). The 6-hour rule is the owner-approved constant
 `PatientCancellationPolicy.MinimumNotice`. Test seam: `IPatientCancellationObserver.BeforeCommitAsync`.
+
+## Staff booking (MVP-010, DEC-023)
+`POST /api/admin/appointments` (`Features/StaffBooking`), on the protected admin group. One transaction per attempt:
+(staff, key) advisory lock → replay/conflict → doctor schedule lock (shared) → fresh-clock validation with the same
+`AvailabilityCalculator` as public booking → patient registration through `IStaffPatientRegistry` in the same transaction
+→ calendar entry (exclusion constraint) → appointment (`source = 'staff'`, `created_by_staff_id`, no proof) +
+`staff_bookings` (append-only audit + idempotency, fingerprint only) + `booking.appointment_confirmed.v1` outbox event →
+commit. Test seams: `IStaffBookingObserver` (after locks, before write, before commit).

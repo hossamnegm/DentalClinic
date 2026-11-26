@@ -30,6 +30,8 @@ import { AppointmentDetailDialog } from './appointment-detail-dialog';
 import { CALENDAR_BLOCKS_URL, CalendarBlock, CalendarBlockPage, blockTimeLabel, blockTouches } from './calendar-blocks-api';
 import { CalendarBlockForm, CalendarBlockItem } from './calendar-blocks';
 import { AppointmentItem } from './appointment-item';
+import { StaffBookingForm } from './staff-booking';
+import { StaffBookingReceipt } from './staff-booking-api';
 
 type View = 'week' | 'day';
 
@@ -50,7 +52,7 @@ interface DayColumn {
  */
 @Component({
   selector: 'dc-admin-appointments-page',
-  imports: [EmptyState, Icon, SectionHeading, AppointmentItem, AppointmentDetailDialog, CalendarBlockForm, CalendarBlockItem],
+  imports: [EmptyState, Icon, SectionHeading, AppointmentItem, AppointmentDetailDialog, CalendarBlockForm, CalendarBlockItem, StaffBookingForm],
   templateUrl: './admin-appointments-page.html',
   styleUrl: './admin-appointments-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -80,6 +82,8 @@ export class AdminAppointmentsPage {
   protected readonly blocksTruncated = signal(false);
   protected readonly showBlockForm = signal(false);
   protected readonly blockNotice = signal('');
+  /** MVP-010 staff booking form (the receipt stays inside it until closed). */
+  protected readonly showStaffBooking = signal(false);
 
   protected readonly doctorsResource = httpResource<ItemsResponse<PublicDoctor>>(() => '/api/doctors');
   protected readonly doctors = computed(() => (this.doctorsResource.hasValue() ? this.doctorsResource.value().items : []));
@@ -181,6 +185,25 @@ export class AdminAppointmentsPage {
 
   /** After a committed staff change: reload the current view from the server (no optimistic edits). */
   protected refresh(): void {
+    void this.load();
+  }
+
+  protected openStaffBooking(): void {
+    this.blockNotice.set('');
+    this.showStaffBooking.set(true);
+  }
+
+  /**
+   * A booking the server committed (or replayed): show the calendar day that holds it, reloaded from the server, so it
+   * appears exactly as persisted. The receipt itself is shown by the form. Filters that could hide it are reset first:
+   * the doctor filter follows the booking's doctor (cleared if that doctor is not in the list) and any free-text or
+   * reference search is cleared.
+   */
+  protected staffBooked(receipt: StaffBookingReceipt): void {
+    this.doctorId.set(this.doctors().some((d) => d.id === receipt.doctor.id) ? receipt.doctor.id : '');
+    this.search.set('');
+    this.view.set('day');
+    this.anchor.set(receipt.calendarDate);
     void this.load();
   }
 

@@ -6,6 +6,7 @@ using DentalClinic.Modules.Booking.Features.AdminCalendarBlocks;
 using DentalClinic.Modules.Booking.Features.CreateAppointment;
 using DentalClinic.Modules.Booking.Features.GetAvailability;
 using DentalClinic.Modules.Booking.Features.PatientSelfService;
+using DentalClinic.Modules.Booking.Features.StaffBooking;
 using DentalClinic.Modules.Booking.Outbox;
 using DentalClinic.Modules.Booking.Persistence;
 using Microsoft.AspNetCore.Builder;
@@ -74,6 +75,10 @@ public static class BookingModule
         services.AddScoped<PatientBookingHandler>();
         services.TryAddSingleton<IPatientCancellationObserver, NoOpPatientCancellationObserver>();
 
+        // MVP-010 staff-created bookings (DEC-023): staff session, no OTP; patient registration via Patients' contract.
+        services.AddScoped<StaffBookingHandler>();
+        services.TryAddSingleton<IStaffBookingObserver, NoOpStaffBookingObserver>();
+
         services.AddOptions<OutboxOptions>()
             .Bind(configuration.GetSection(OutboxOptions.SectionName))
             .Validate(o => o.PollIntervalSeconds is >= 1 and <= 300 && o.BatchSize is >= 1 and <= 500
@@ -114,6 +119,7 @@ public static class BookingModule
     public static IEndpointRouteBuilder MapBookingAdminEndpoints(this IEndpointRouteBuilder admin)
     {
         AdminAppointmentsEndpoint.Map(admin); // GET /api/admin/appointments, GET /api/admin/appointments/{reference}
+        StaffBookingEndpoint.Map(admin);      // MVP-010: POST /api/admin/appointments (staff booking)
         CalendarBlockEndpoints.Map(admin);    // MVP-008: GET/POST /api/admin/calendar/blocks, POST …/{id}/release
         return admin;
     }
