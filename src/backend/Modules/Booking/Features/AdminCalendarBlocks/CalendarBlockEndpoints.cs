@@ -76,10 +76,10 @@ internal static partial class CalendarBlockEndpoints
     }
 
     internal static async Task<IResult> ListAsync(
-        string? from, string? to, string? doctorId, string? includeReleased, BookingDbContext db, ClinicTimeZoneProvider timeZones,
+        string? from, string? to, string? doctorId, string? includeReleased, BookingDbContext db, BookingPolicyStore timeZones,
         IClinicDirectory clinic, TimeProvider clock, CancellationToken cancellationToken)
     {
-        if (timeZones.Current is not { } timeZone)
+        if (await timeZones.GetTimeZoneAsync(cancellationToken) is not { } timeZone)
         {
             return TimeZoneNotConfigured();
         }
@@ -141,7 +141,7 @@ internal static partial class CalendarBlockEndpoints
 
     internal static async Task<IResult> CreateAsync(
         CreateCalendarBlockRequest? request, HttpContext http, CalendarBlockHandler handler, BookingDbContext db,
-        ClinicTimeZoneProvider timeZones, IClinicDirectory clinic, TimeProvider clock, CancellationToken cancellationToken)
+        BookingPolicyStore timeZones, IClinicDirectory clinic, TimeProvider clock, CancellationToken cancellationToken)
     {
         if (StaffId(http) is not { } staffId)
         {
@@ -154,7 +154,7 @@ internal static partial class CalendarBlockEndpoints
             return BookingProblems.IdempotencyKeyRequired();
         }
 
-        if (timeZones.Current is not { } timeZone)
+        if (await timeZones.GetTimeZoneAsync(cancellationToken) is not { } timeZone)
         {
             return TimeZoneNotConfigured();
         }
@@ -213,7 +213,7 @@ internal static partial class CalendarBlockEndpoints
 
     internal static async Task<IResult> ReleaseAsync(
         string id, ReleaseCalendarBlockRequest? request, HttpContext http, CalendarBlockHandler handler, BookingDbContext db,
-        ClinicTimeZoneProvider timeZones, IClinicDirectory clinic, TimeProvider clock, CancellationToken cancellationToken)
+        BookingPolicyStore timeZones, IClinicDirectory clinic, TimeProvider clock, CancellationToken cancellationToken)
     {
         if (StaffId(http) is not { } staffId)
         {
@@ -230,7 +230,7 @@ internal static partial class CalendarBlockEndpoints
             return Invalid(new Dictionary<string, string[]>(StringComparer.Ordinal) { ["expectedVersion"] = ["expectedVersion (the version you last loaded) is required."] });
         }
 
-        if (timeZones.Current is not { } timeZone)
+        if (await timeZones.GetTimeZoneAsync(cancellationToken) is not { } timeZone)
         {
             return TimeZoneNotConfigured();
         }
@@ -374,7 +374,7 @@ internal static partial class CalendarBlockEndpoints
 
     private static ProblemHttpResult TimeZoneNotConfigured() =>
         Problem(StatusCodes.Status503ServiceUnavailable, "admin.clinic_timezone_not_configured", "Clinic time zone not configured.",
-            "Set Booking:Availability:TimeZoneId to the clinic's IANA time zone.");
+            "The clinic time zone comes from the booking policy (booking.booking_policy); apply the Booking migrations.");
 
     private static ProblemHttpResult Problem(int status, string code, string title, string detail) =>
         TypedResults.Problem(detail: detail, statusCode: status, title: title,

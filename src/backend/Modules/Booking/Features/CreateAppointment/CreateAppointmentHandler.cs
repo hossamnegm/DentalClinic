@@ -56,8 +56,8 @@ internal enum BookingFailure
 }
 
 /// <summary>
-/// Test seam: called inside every commit attempt right after the idempotency-key lock and the doctor schedule lock
-/// are held and BEFORE any validation read. Production registers <see cref="NoOpBookingAttemptObserver"/>.
+/// Test seam: called inside every commit attempt right after the policy lock, the idempotency-key lock and the doctor
+/// schedule lock are held and BEFORE any validation read (including the policy read). Production registers <see cref="NoOpBookingAttemptObserver"/>.
 /// Tests use it to change schedules, advance the clock or force a deadlock between preflight and commit.
 /// </summary>
 internal interface IBookingAttemptObserver
@@ -78,6 +78,8 @@ internal sealed class NoOpBookingAttemptObserver : IBookingAttemptObserver
 ///   receipt retention window); fast-path replay.</item>
 /// <item><b>Each commit attempt</b> has its own scope, DbContext and transaction and, in this order:
 ///   <list type="number">
+///   <item>takes the global policy lock in SHARED mode (<see cref="BookingPolicyLock"/>, MVP-012): a policy edit
+///     cannot commit while this attempt validates, and the policy is read only after this lock;</item>
 ///   <item>locks the idempotency key (exclusive advisory lock) and re-checks the record (replay / 409);</item>
 ///   <item>locks the doctor's schedule in SHARED mode (<see cref="ClinicScheduleLock"/>): schedule writers take it
 ///     exclusively, so nothing read below can change until this transaction commits;</item>
@@ -93,7 +95,6 @@ internal sealed partial class CreateAppointmentHandler(
     IServiceScopeFactory scopes,
     IPatientVerification verification,
     BookingReadiness readiness,
-    AvailabilityPolicyProvider policies,
     IBookingAttemptObserver observer,
     IOptions<AppointmentOptions> options,
     TimeProvider clock,
@@ -104,7 +105,7 @@ internal sealed partial class CreateAppointmentHandler(
 
     public async Task<CreateAppointmentOutcome> HandleAsync(CreateAppointmentCommand command, CancellationToken cancellationToken)
     {
-        if (!readiness.IsEnabled)
+        if (!await readiness.IsEnabledAsync(cancellationToken))
         {
             return Fail(BookingFailure.BookingUnavailable);
         }
@@ -211,6 +212,9 @@ internal sealed partial class CreateAppointmentHandler(
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
+        // 0. Policy protocol (DEC-024): shared, FIRST lock of the transaction, held until commit.
+        await BookingPolicyLock.AcquireSharedAsync(db.Database, cancellationToken);
+
         // 1. Same key → serialized until commit; a twin that committed first is answered as a replay or a conflict.
         await db.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({"idempotency:" + command.IdempotencyKey}, 0))", cancellationToken);
@@ -242,7 +246,8 @@ internal sealed partial class CreateAppointmentHandler(
             return (Fail(BookingFailure.VerificationRequired), null);
         }
 
-        if (policies.Get().Policy is not { } policy)
+        // Fresh read under the policy lock (READ COMMITTED: this statement sees every committed edit).
+        if ((await services.GetRequiredService<BookingPolicyStore>().GetPolicyAsync(cancellationToken)).Policy is not { } policy)
         {
             return (Fail(BookingFailure.BookingUnavailable), null);
         }
@@ -376,14 +381,36 @@ internal sealed partial class CreateAppointmentHandler(
 }
 
 /// <summary>
-/// Whether online booking may be offered: availability policy, patient verification and a notification transport
-/// are all configured. Pure configuration check: it never touches the database (the capabilities endpoint must
-/// answer even without one).
+/// Whether online booking may be offered: patient verification and a notification transport are configured AND the
+/// persisted booking policy (MVP-012) is present and valid. The configuration checks run first, so without OTP or a
+/// transport the database is never touched. Any failure to read the policy (no database, missing table or row,
+/// invalid values, connection error) answers false: the capabilities endpoint never crashes and never enables booking
+/// by accident.
 /// </summary>
-internal sealed class BookingReadiness(
-    AvailabilityPolicyProvider policies, IPatientVerification verification, IAppointmentNotificationSender notifications)
+internal sealed partial class BookingReadiness(
+    IServiceProvider services, IPatientVerification verification, IAppointmentNotificationSender notifications,
+    ILogger<BookingReadiness> logger)
 {
-    public bool IsEnabled => policies.IsConfigured && verification.IsEnabled && notifications.IsConfigured;
+    public async Task<bool> IsEnabledAsync(CancellationToken cancellationToken)
+    {
+        if (!verification.IsEnabled || !notifications.IsConfigured)
+        {
+            return false;
+        }
+
+        try
+        {
+            return (await services.GetRequiredService<BookingPolicyStore>().GetPolicyAsync(cancellationToken)).IsConfigured;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogPolicyUnreadable(logger, ex.GetType().Name);
+            return false;
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The booking policy could not be read ({ExceptionType}); online booking is reported as unavailable.")]
+    private static partial void LogPolicyUnreadable(ILogger logger, string exceptionType);
 }
 
 /// <summary>Configuration section <c>Booking:Appointments</c> (technical settings with safe defaults).</summary>

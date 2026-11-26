@@ -236,7 +236,7 @@ public sealed class AppointmentApiTests(PostgresDatabaseFixture database) : Book
     {
         await ArrangeEmptyDatabaseAsync();
         var (doctor, service) = await SeedBookableAsync(weekday: 6, start: "12:00", end: "16:00"); // Saturday = today, now 12:00
-        await using var factory = DevFactory(settings: DevSettings(("Booking:Availability:MinimumLeadTimeMinutes", "90")));
+        await using var factory = DevFactory(settings: DevSettings(("TestPolicy:MinimumLeadTimeMinutes", "90")));
         using var client = factory.CreateClient();
 
         AssertProblem(await PostAsync(client, "/api/appointments", Booking(doctor, service, "2030-01-05T11:00:00Z", await VerifyPhoneAsync(factory, client, Phone(170))), NewKey()),
@@ -252,7 +252,7 @@ public sealed class AppointmentApiTests(PostgresDatabaseFixture database) : Book
         // instant, so the rule to prove is "the occupied interval may not span the offset change".
         await ArrangeEmptyDatabaseAsync();
         var (doctor, service) = await SeedBookableAsync(duration: 60, buffer: 0, start: "01:00", end: "05:00");
-        var berlin = DevSettings(("Booking:Availability:TimeZoneId", "Europe/Berlin"), ("Booking:Availability:MaximumDaysAhead", "60"));
+        var berlin = DevSettings(("TestPolicy:TimeZoneId", "Europe/Berlin"), ("TestPolicy:MaximumDaysAhead", "60"));
         await using (var factory = DevFactory(new ManualTimeProvider(new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero)), berlin))
         {
             using var client = factory.CreateClient();
@@ -272,7 +272,7 @@ public sealed class AppointmentApiTests(PostgresDatabaseFixture database) : Book
         // Pacific/Kiritimati is UTC+14 all year: a Sunday 10:00 local start is Saturday 20:00Z, whatever the server's zone is.
         await ArrangeEmptyDatabaseAsync();
         (doctor, service) = await SeedBookableAsync();
-        var kiritimati = DevSettings(("Booking:Availability:TimeZoneId", "Pacific/Kiritimati"));
+        var kiritimati = DevSettings(("TestPolicy:TimeZoneId", "Pacific/Kiritimati"));
         await using (var factory = DevFactory(settings: kiritimati))
         {
             using var client = factory.CreateClient();

@@ -132,10 +132,10 @@ internal static class AdminAppointmentsEndpoint
 
     internal static async Task<Results<Ok<AdminAppointmentPage>, ProblemHttpResult>> ListAsync(
         string? from, string? to, string? doctorId, string? status, string? reference, int? limit, string? cursor,
-        BookingDbContext db, ClinicTimeZoneProvider timeZones, IClinicDirectory clinic, IPatientContactReader patients,
+        BookingDbContext db, BookingPolicyStore timeZones, IClinicDirectory clinic, IPatientContactReader patients,
         TimeProvider clock, CancellationToken cancellationToken)
     {
-        if (timeZones.Current is not { } timeZone)
+        if (await timeZones.GetTimeZoneAsync(cancellationToken) is not { } timeZone)
         {
             return TimeZoneNotConfigured();
         }
@@ -246,10 +246,10 @@ internal static class AdminAppointmentsEndpoint
     }
 
     internal static async Task<Results<Ok<AdminAppointmentDetailDto>, ProblemHttpResult>> GetAsync(
-        string reference, BookingDbContext db, ClinicTimeZoneProvider timeZones, IClinicDirectory clinic, IPatientContactReader patients,
+        string reference, BookingDbContext db, BookingPolicyStore timeZones, IClinicDirectory clinic, IPatientContactReader patients,
         TimeProvider clock, CancellationToken cancellationToken)
     {
-        if (timeZones.Current is not { } timeZone)
+        if (await timeZones.GetTimeZoneAsync(cancellationToken) is not { } timeZone)
         {
             return TimeZoneNotConfigured();
         }
@@ -400,7 +400,7 @@ internal static class AdminAppointmentsEndpoint
 
     private static ProblemHttpResult TimeZoneNotConfigured() =>
         Problem(StatusCodes.Status503ServiceUnavailable, "admin.clinic_timezone_not_configured", "Clinic time zone not configured.",
-            "Set Booking:Availability:TimeZoneId to the clinic's IANA time zone.");
+            "The clinic time zone comes from the booking policy (booking.booking_policy); apply the Booking migrations.");
 
     private static ProblemHttpResult Problem(int status, string code, string title, string detail) =>
         TypedResults.Problem(detail: detail, statusCode: status, title: title,

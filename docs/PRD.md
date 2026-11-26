@@ -26,6 +26,11 @@ A public Arabic-first dental clinic website with self-service online booking and
    without renaming; the normal slot, occupancy, versioning, idempotency and audit rules apply, with no override or
    walk-in exception; the confirmation is recorded in the outbox and not sent until a provider is approved. The
    receptionist role and any other Staff Booking policy remain open.
+8. Booking settings (owner-approved, DEC-024, MVP-012): the clinic booking policy is stored in the database and edited by
+   `clinic_admin` at `/admin/booking-settings`: slot grid (default 15 minutes), minimum lead time (default 60 minutes) and
+   booking horizon (default 30 days, last day inclusive); clinic time zone `Africa/Cairo` shown read-only. Changes apply
+   to new bookings and reschedules only, are versioned (stale saves refused) and audited. Per-service duration and the
+   10-minute buffer stay in service administration.
 
 ## Non-goals for first release
 Medical records, prescriptions, payments, inventory, multi-clinic tenancy, loyalty, and native apps.
@@ -41,8 +46,8 @@ Medical records, prescriptions, payments, inventory, multi-clinic tenancy, loyal
 - Admin APIs require authorization; patient-facing endpoints protect patient data.
 
 ## Explicitly unresolved product decisions
-- Clinic location and timezone confirmation (provisionally Africa/Cairo).
-- Appointment interval/grid, minimum lead time and maximum future booking window.
+- Resolved in Issue #26 (DEC-024): clinic time zone `Africa/Cairo`; appointment grid, minimum lead time and booking
+  horizon with the editable defaults 15 / 60 / 30. Clinic location details remain public-website content.
 - Staff cancellation policy, late arrival grace period and no-show policy (patient online cancellation: DEC-022).
 - Actual services, durations, price list, working hours, breaks and holidays.
 - Phone verification and notification vendors, quotas and message content.

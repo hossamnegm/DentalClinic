@@ -46,6 +46,11 @@ export const ADMIN_ROUTES: Routes = [
         loadComponent: () => import('./clinic/admin-services-page').then((m) => m.AdminServicesPage),
       },
       {
+        path: 'booking-settings',
+        title: 'إعدادات الحجز',
+        loadComponent: () => import('./settings/admin-booking-settings-page').then((m) => m.AdminBookingSettingsPage),
+      },
+      {
         path: '**',
         title: 'الصفحة غير موجودة',
         data: { backLink: '/admin', backLabel: 'العودة إلى لوحة الإدارة' },

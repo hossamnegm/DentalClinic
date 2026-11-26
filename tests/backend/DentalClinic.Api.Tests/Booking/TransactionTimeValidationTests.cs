@@ -56,7 +56,7 @@ public sealed class TransactionTimeValidationTests(PostgresDatabaseFixture datab
 
         // A 60-minute proof lifetime isolates the lead-time rule (the proof is still valid after 31 minutes).
         var response = await BookAsync(observer, doctor, service, "2030-01-05T11:30:00Z", clock,
-            DevSettings(("Booking:Availability:MinimumLeadTimeMinutes", "60"), ("Patients:Otp:ProofLifetimeMinutes", "60")));
+            DevSettings(("TestPolicy:MinimumLeadTimeMinutes", "60"), ("Patients:Otp:ProofLifetimeMinutes", "60")));
 
         AssertProblem(response, HttpStatusCode.UnprocessableEntity, "booking.slot_not_bookable");
         await AssertNothingBookedAsync();
@@ -117,7 +117,7 @@ public sealed class TransactionTimeValidationTests(PostgresDatabaseFixture datab
             return Task.CompletedTask;
         });
 
-        var settings = DevSettings(("Booking:Availability:MinimumLeadTimeMinutes", "60"), ("Patients:Otp:ProofLifetimeMinutes", "60"));
+        var settings = DevSettings(("TestPolicy:MinimumLeadTimeMinutes", "60"), ("Patients:Otp:ProofLifetimeMinutes", "60"));
         AssertProblem(await BookAsync(observer, doctor, service, "2030-01-05T11:30:00Z", clock, settings),
             HttpStatusCode.UnprocessableEntity, "booking.slot_not_bookable"); // attempt 2 used the new clock reading
         Assert.Equal([1, 2], observer.Attempts);

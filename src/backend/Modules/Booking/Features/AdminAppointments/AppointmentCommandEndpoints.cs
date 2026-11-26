@@ -146,7 +146,7 @@ internal static partial class AppointmentCommandEndpoints
     }
 
     internal static async Task<IResult> RescheduleOptionsAsync(
-        string reference, string? date, BookingDbContext db, AvailabilityPolicyProvider policies, IClinicScheduleReader clinic,
+        string reference, string? date, BookingDbContext db, BookingPolicyStore policies, IClinicScheduleReader clinic,
         TimeProvider clock, CancellationToken cancellationToken)
     {
         if (!AdminAppointmentsEndpoint.IsReference(reference)
@@ -161,7 +161,7 @@ internal static partial class AppointmentCommandEndpoints
             return For(LifecycleFailure.NotReschedulable);
         }
 
-        if (policies.Get().Policy is not { } policy)
+        if ((await policies.GetPolicyAsync(cancellationToken)).Policy is not { } policy)
         {
             return BookingProblems.AvailabilityNotConfigured();
         }

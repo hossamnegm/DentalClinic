@@ -43,10 +43,10 @@ internal static partial class CreateAppointmentEndpoint
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .AllowAnonymous();
 
-        api.MapGet("/booking/capabilities", (HttpContext http, BookingReadiness readiness, PatientSelfService.PatientBookingHandler manage) =>
+        api.MapGet("/booking/capabilities", async (HttpContext http, BookingReadiness readiness, PatientSelfService.PatientBookingHandler manage, CancellationToken cancellationToken) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
-                return TypedResults.Ok(new BookingCapabilitiesResponse(readiness.IsEnabled, manage.IsEnabled));
+                return TypedResults.Ok(new BookingCapabilitiesResponse(await readiness.IsEnabledAsync(cancellationToken), manage.IsEnabled));
             })
             .WithName("GetBookingCapabilities")
             .WithTags("Booking")

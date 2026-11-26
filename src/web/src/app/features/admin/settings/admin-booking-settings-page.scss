@@ -1,0 +1,60 @@
+// MVP-012 booking settings. Mobile first; shares .page/.stack/.create/.actions with the clinic pages.
+.current {
+  display: grid;
+  gap: var(--dc-space-3);
+  min-inline-size: 0;
+}
+
+.current__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-space-2);
+  list-style: none;
+}
+
+.current__meta {
+  display: grid;
+  gap: var(--dc-space-2);
+  margin: 0;
+
+  dt {
+    font-weight: 600;
+  }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.settings__fields {
+  display: grid;
+  gap: var(--dc-space-4);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  @media (min-width: 64rem) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .dc-field {
+    min-inline-size: 0;
+  }
+
+  .dc-input {
+    inline-size: 100%;
+    max-inline-size: 12rem;
+  }
+}
+
+.settings__error {
+  color: var(--dc-color-danger);
+  font-size: var(--dc-text-sm);
+
+  &:empty {
+    display: none;
+  }
+}

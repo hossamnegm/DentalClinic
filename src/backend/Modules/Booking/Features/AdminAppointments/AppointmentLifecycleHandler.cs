@@ -85,6 +85,8 @@ public sealed class AdminOperationOptions
 /// Staff appointment commands (MVP-006, proposed DEC-019): status change, cancellation and rescheduling. Each attempt
 /// is ONE PostgreSQL transaction that, in this fixed lock order, takes
 /// <list type="number">
+/// <item>reschedule only: the global policy lock in SHARED mode (<see cref="BookingPolicyLock"/>, MVP-012) as the FIRST
+///   lock, before the key lock and the row locks; the policy is read later, after the row locks, still under it;</item>
 /// <item>an advisory lock on (staff account, Idempotency-Key): twins are serialized, the loser replays;</item>
 /// <item>reschedule only: the doctor's shared schedule lock (<see cref="ClinicScheduleLock"/>), as booking does;</item>
 /// <item>the appointment row (<c>FOR UPDATE</c>), then its calendar entry row (<c>FOR UPDATE</c>);</item>
@@ -96,7 +98,6 @@ public sealed class AdminOperationOptions
 /// </summary>
 internal sealed partial class AppointmentLifecycleHandler(
     IServiceScopeFactory scopes,
-    AvailabilityPolicyProvider policies,
     ILifecycleAttemptObserver observer,
     IOptions<AdminOperationOptions> options,
     TimeProvider clock,
@@ -137,6 +138,14 @@ internal sealed partial class AppointmentLifecycleHandler(
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<BookingDbContext>();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // 0. Reschedule validates against the policy (DEC-024): shared policy lock FIRST, before every other lock, so
+        //    this transaction never waits for it while holding the key, schedule or row locks. Status changes and
+        //    cancellations never read the policy and do not take it.
+        if (command.Action == AppointmentAction.Rescheduled)
+        {
+            await BookingPolicyLock.AcquireSharedAsync(db.Database, cancellationToken);
+        }
 
         // 1. Idempotency: same staff + key serialized until commit.
         await db.Database.ExecuteSqlAsync(
@@ -285,7 +294,8 @@ internal sealed partial class AppointmentLifecycleHandler(
             return No(LifecycleFailure.UnchangedStart);
         }
 
-        if (policies.Get().Policy is not { } policy)
+        // Fresh read; the shared policy lock is held since the start of this transaction.
+        if ((await services.GetRequiredService<BookingPolicyStore>().GetPolicyAsync(cancellationToken)).Policy is not { } policy)
         {
             return No(LifecycleFailure.SchedulingUnavailable);
         }

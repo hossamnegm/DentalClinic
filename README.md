@@ -4,9 +4,11 @@ Arabic-first dental clinic website with online booking and a clinic administrati
 Requirements and architecture: [docs/](docs/) (start with [PRD](docs/PRD.md) and
 [ARCHITECTURE](docs/ARCHITECTURE.md)). Agent/reviewer rules: [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md).
 
-> Status (MVP-004): clinic catalog, availability, phone verification (OTP) and transactional booking work
-> **locally** with a development-only test transport. Production booking stays **disabled (fail closed)** until the
-> owner approves an SMS/WhatsApp provider and the clinic policies. No real message is ever sent.
+> Status (through MVP-012): public catalog, availability, phone verification (OTP), transactional booking and patient
+> self-service work **locally** with a development-only test transport. The admin portal has the appointment calendar
+> (status changes, cancel, reschedule), staff booking, manual blocks, doctors/services/working hours/closures and the
+> **booking settings** (slot grid, lead time, horizon; database-backed, DEC-024). Online booking stays **disabled (fail
+> closed)** in production until the owner approves an SMS/WhatsApp provider. No real message is ever sent.
 
 ## Repository layout
 
@@ -154,7 +156,7 @@ and Mondays only, so other days return an empty `slots` list.
 | http://localhost:5080/health/ready | `200` when PostgreSQL is reachable, `503` otherwise |
 | http://localhost:5080/api/doctors | `200` `{"items":[...]}`: active doctors (empty until data is provisioned) |
 | http://localhost:5080/api/services | `200` `{"items":[...]}`: active services offered by at least one active doctor |
-| http://localhost:5080/api/availability?doctorId=…&serviceId=…&date=yyyy-MM-dd | `200` bookable slots (UTC + clinic-local), or a problem with a stable `code`. Returns `503 booking.availability_not_configured` unless `Booking:Availability` is configured. Development has provisional values. See [Booking README](src/backend/Modules/Booking/README.md). |
+| http://localhost:5080/api/availability?doctorId=…&serviceId=…&date=yyyy-MM-dd | `200` bookable slots (UTC + clinic-local), or a problem with a stable `code`. Uses the database booking policy (`booking.booking_policy`, baseline `Africa/Cairo` / 15 / 60 / 30 from the migrations, edited at `/admin/booking-settings`); `503 booking.availability_not_configured` if that row is missing or invalid. See [Booking README](src/backend/Modules/Booking/README.md). |
 | http://localhost:5080/openapi/v1.json | OpenAPI document (Development only) |
 
 ### Trying a real booking locally (development only)
@@ -272,7 +274,7 @@ No secrets are committed. Configuration follows standard ASP.NET Core precedence
 | `ConnectionStrings__DentalClinic` | API | PostgreSQL connection string (or user-secrets key `ConnectionStrings:DentalClinic`). If missing the API still starts; `/health/ready` reports unhealthy. |
 | `ASPNETCORE_ENVIRONMENT` | API | `Development` enables OpenAPI. Set by the `http` launch profile. |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | `compose.yaml` via `.env` | Local database container. `POSTGRES_PASSWORD` is required. |
-| `Booking__Availability__TimeZoneId`, `…__SlotIncrementMinutes`, `…__MinimumLeadTimeMinutes`, `…__MaximumDaysAhead` | API | Availability policy (unapproved business values). **No defaults outside Development.** Missing or invalid means availability fails closed with 503. Development uses provisional placeholders from `appsettings.Development.json`. |
+| ~~`Booking__Availability__*`~~ | API | **Superseded (MVP-012, DEC-024).** The booking policy is the database row `booking.booking_policy`, edited at `/admin/booking-settings`. If any `Booking__Availability__*` value is still set the API **refuses to start**; reconcile it with the admin page, then remove it (see the Booking README, "Rollout"). |
 | `Patients__Otp__*` (`CodeLifetimeMinutes`, `MaxAttempts`, `ResendCooldownSeconds`, `MaxSendsPerPhonePerHour`, `ProofLifetimeMinutes`, `RequestsPerMinutePerClient`) | API | OTP policy (unapproved). **No defaults outside Development.** Missing means OTP and booking fail closed (503). |
 | `Patients__OtpSecrets__CurrentKeyId`, `Patients__OtpSecrets__Keys__<id>` | API | **Required secret.** HMAC key(s) for stored OTP codes (base64, ≥ 32 random bytes). Never committed or stored in the database. Missing or invalid means OTP and booking fail closed (503). Rotation: see the Patients README. |
 | `Notifications__DevelopmentTransport__Enabled` | API | `true` enables the in-memory test transport and the loopback dev inbox, **in Development only**. Ignored elsewhere. Never committed. |

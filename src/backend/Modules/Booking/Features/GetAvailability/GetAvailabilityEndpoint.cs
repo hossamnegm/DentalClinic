@@ -53,7 +53,7 @@ internal static class GetAvailabilityEndpoint
         HttpContext http,
         IClinicScheduleReader clinic,
         BookingDbContext db,
-        AvailabilityPolicyProvider policies,
+        BookingPolicyStore policies,
         TimeProvider clock,
         CancellationToken cancellationToken)
     {
@@ -65,7 +65,8 @@ internal static class GetAvailabilityEndpoint
             return BookingProblems.InvalidQuery(ValidationErrors(doctorId, serviceId, date));
         }
 
-        var policyResult = policies.Get();
+        // Advisory preview: a fresh read of the persisted policy, no lock (the booking command revalidates under it).
+        var policyResult = await policies.GetPolicyAsync(cancellationToken);
         if (policyResult.Policy is not { } policy)
         {
             return BookingProblems.AvailabilityNotConfigured();

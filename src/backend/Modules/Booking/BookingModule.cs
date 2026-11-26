@@ -2,6 +2,7 @@ using System.Threading.RateLimiting;
 using DentalClinic.BuildingBlocks.Persistence;
 using DentalClinic.Modules.Booking.Availability;
 using DentalClinic.Modules.Booking.Features.AdminAppointments;
+using DentalClinic.Modules.Booking.Features.AdminBookingSettings;
 using DentalClinic.Modules.Booking.Features.AdminCalendarBlocks;
 using DentalClinic.Modules.Booking.Features.CreateAppointment;
 using DentalClinic.Modules.Booking.Features.GetAvailability;
@@ -40,11 +41,16 @@ public static class BookingModule
 
         services.AddModuleDbContext<BookingDbContext>(BookingDbContext.Schema);
 
-        // Policy values are unapproved business decisions: bound from configuration, validated per request,
-        // and never defaulted (availability and booking fail closed with 503 when incomplete).
-        services.AddOptions<AvailabilityOptions>().Bind(configuration.GetSection(AvailabilityOptions.SectionName));
-        services.AddSingleton<AvailabilityPolicyProvider>();
-        services.AddSingleton<ClinicTimeZoneProvider>();
+        // MVP-012 (DEC-024): the clinic booking policy (zone, grid, lead time, horizon) is ONE Booking-owned database
+        // row, read fresh by every consumer (no cache, no configuration fallback). The superseded Booking:Availability
+        // section is bound only to refuse startup while a deployment still sets it (operator reconciliation).
+        services.AddScoped<BookingPolicyStore>();
+        services.AddOptions<LegacyAvailabilitySettings>()
+            .Bind(configuration.GetSection(LegacyAvailabilitySettings.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<LegacyAvailabilitySettings>, LegacyAvailabilitySettingsValidator>();
+        services.AddScoped<BookingSettingsHandler>();
+        services.TryAddSingleton<IBookingSettingsObserver, NoOpBookingSettingsObserver>();
         services.TryAddSingleton(TimeProvider.System);
 
         services.AddOptions<AppointmentOptions>()
@@ -121,6 +127,7 @@ public static class BookingModule
         AdminAppointmentsEndpoint.Map(admin); // GET /api/admin/appointments, GET /api/admin/appointments/{reference}
         StaffBookingEndpoint.Map(admin);      // MVP-010: POST /api/admin/appointments (staff booking)
         CalendarBlockEndpoints.Map(admin);    // MVP-008: GET/POST /api/admin/calendar/blocks, POST …/{id}/release
+        BookingSettingsEndpoints.Map(admin);  // MVP-012: GET/PUT /api/admin/booking-settings
         return admin;
     }
 }

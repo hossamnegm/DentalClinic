@@ -20,6 +20,18 @@
    append-only staff booking record and the confirmation outbox event, then commits — or nothing at all.
 4. Exact retries replay the receipt; the same key with a different request is a conflict.
 
+## Booking policy (MVP-012, DEC-024)
+- The grid, minimum lead time, booking horizon and clinic time zone are ONE database row (`booking.booking_policy`), read
+  fresh by every consumer; `clinic_admin` edits the three numbers at `/admin/booking-settings`
+  (`GET`/`PUT /api/admin/booking-settings`, `expectedVersion`, 412 on a stale version, audited). The zone is read-only.
+- Window: clinic-local today … today + horizon, both inclusive. Grid: candidate starts from each permitted segment's
+  start. Lead time: start ≥ server UTC now + lead minutes (fresh clock per attempt).
+- Lock protocol `booking:policy`: patient booking, staff booking and reschedule take it SHARED as their first lock and read
+  the policy after it; the admin update takes it EXCLUSIVE. A booking command never commits against values older than
+  an edit that committed before it; previews may lag briefly and are always revalidated.
+- New values apply to new bookings and reschedules only. Existing appointments are never cancelled, moved, freed or
+  changed by a policy edit.
+
 ## Occupancy model
 The occupied time interval is [start, end), where end includes service duration and configured buffer after the service. A subsequent booking may begin at end. Active manual blocks also occupy the doctor's calendar.
 
@@ -47,6 +59,8 @@ GET /api/admin/appointments
 POST /api/admin/appointments              (MVP-010 staff booking, Idempotency-Key)
 PUT /api/admin/doctors/{id}/working-hours
 POST /api/admin/calendar/blocks
+GET /api/admin/booking-settings            (MVP-012)
+PUT /api/admin/booking-settings            (MVP-012, expectedVersion; 412 when stale)
 
 ## Response semantics
 - 201 successful create

@@ -222,7 +222,7 @@ public sealed class AdminAppointmentsApiTests(PostgresDatabaseFixture database) 
     public async Task Boundary_dates_never_fail_in_extreme_time_zones(string zone)
     {
         await ArrangeEmptyDatabaseAsync();
-        await using var factory = DevFactory(settings: DevSettings(("Booking:Availability:TimeZoneId", zone)));
+        await using var factory = DevFactory(settings: DevSettings(("TestPolicy:TimeZoneId", zone)));
         await ProvisionAsync(factory);
         using var admin = await SignedInAsync(factory);
 
@@ -264,7 +264,7 @@ public sealed class AdminAppointmentsApiTests(PostgresDatabaseFixture database) 
     public async Task Without_a_configured_clinic_time_zone_the_listing_fails_closed_with_503()
     {
         await ArrangeEmptyDatabaseAsync();
-        await using var factory = DevFactory(settings: DevSettings(("Booking:Availability:TimeZoneId", "")));
+        await using var factory = DevFactory(settings: DevSettings(("TestPolicy:TimeZoneId", "")));
         await ProvisionAsync(factory);
         using var admin = await SignedInAsync(factory);
 

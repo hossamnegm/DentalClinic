@@ -1,0 +1,133 @@
+<div class="page">
+  <dc-section-heading
+    [level]="1"
+    eyebrow="الإدارة"
+    title="إعدادات الحجز"
+    lead="قواعد مواعيد الحجز الإلكتروني وحجز الموظفين وإعادة الجدولة. تُحفظ على الخادم وتنطبق فورًا على الحجوزات الجديدة."
+  />
+
+  <p class="dc-visually-hidden" aria-live="polite">{{ notice() }}</p>
+  @if (notice()) {
+    <p class="dc-notice" role="status"><dc-icon name="check" [size]="20" /><span>{{ notice() }}</span></p>
+  }
+
+  @if (loading() && !settings()) {
+    <div class="stack" aria-hidden="true"><span class="dc-skeleton"></span><span class="dc-skeleton"></span><span class="dc-skeleton"></span></div>
+    <p class="dc-visually-hidden" role="status">جارٍ تحميل إعدادات الحجز…</p>
+  } @else if (loadError(); as e) {
+    <div class="dc-notice dc-notice--warning" role="alert">
+      <dc-icon name="info" [size]="20" />
+      <div class="stack">
+        @switch (e) {
+          @case ('forbidden') { <p>ليس لهذا الحساب صلاحية عرض إعدادات الحجز.</p> }
+          @case ('unavailable') { <p>إعدادات الحجز غير متاحة الآن على الخادم. الحجز يبقى متوقفًا بأمان حتى تعود. حاول بعد قليل.</p> }
+          @default { <p>تعذّر الاتصال بالخادم لتحميل إعدادات الحجز.</p> }
+        }
+        <button type="button" class="dc-btn dc-btn--secondary" (click)="load()">إعادة المحاولة</button>
+      </div>
+    </div>
+  } @else if (settings(); as s) {
+    <section class="dc-card current" aria-labelledby="current-title">
+      <h2 id="current-title" class="dc-card__title">المحفوظ حاليًا</h2>
+      <ul class="current__list">
+        <li><span class="dc-badge dc-badge--neutral">شبكة <bdi class="dc-ltr" dir="ltr">{{ s.slotIncrementMinutes }}</bdi> دقيقة</span></li>
+        <li><span class="dc-badge dc-badge--neutral">مهلة <bdi class="dc-ltr" dir="ltr">{{ s.minimumLeadTimeMinutes }}</bdi> دقيقة قبل الموعد</span></li>
+        <li><span class="dc-badge dc-badge--neutral">حجز حتى <bdi class="dc-ltr" dir="ltr">{{ s.maximumDaysAhead }}</bdi> يومًا مقدمًا</span></li>
+      </ul>
+      <dl class="current__meta">
+        <div>
+          <dt>المنطقة الزمنية للعيادة</dt>
+          <dd><bdi class="dc-ltr" dir="ltr">{{ s.timeZoneId }}</bdi> <span class="dc-hint">(للعرض فقط، لا تُعدَّل من هنا)</span></dd>
+        </div>
+        <div>
+          <dt>آخر تعديل</dt>
+          <dd>
+            {{ updatedAt() }}
+            @if (s.updatedByStaffId) {
+              <span class="dc-hint">بواسطة أحد موظفي الإدارة</span>
+            } @else {
+              <span class="dc-hint">(القيم الأولية المعتمدة)</span>
+            }
+            <span class="dc-hint">· الإصدار <bdi class="dc-ltr" dir="ltr">{{ s.version }}</bdi></span>
+          </dd>
+        </div>
+      </dl>
+    </section>
+
+    <form class="dc-card create" novalidate (submit)="save($event)" aria-labelledby="settings-form-title" [attr.aria-busy]="saving() || loading()">
+      <h2 id="settings-form-title" class="dc-card__title">تعديل القواعد</h2>
+      <fieldset class="settings__fields" [disabled]="saving() || loading()">
+        <legend class="dc-visually-hidden">قواعد الحجز</legend>
+        <div class="dc-field">
+          <label class="dc-label" for="setting-slot">شبكة المواعيد (بالدقائق)</label>
+          <input id="setting-slot" class="dc-input dc-ltr" type="number" inputmode="numeric" step="1" aria-required="true"
+            [attr.min]="s.limits.slotIncrementMinutes.min" [attr.max]="s.limits.slotIncrementMinutes.max"
+            [attr.aria-invalid]="showError('slotIncrementMinutes') ? true : null"
+            aria-describedby="setting-slot-hint setting-slot-error"
+            [value]="form().slotIncrementMinutes" (input)="setField('slotIncrementMinutes', $any($event.target).value)" />
+          <span class="dc-hint" id="setting-slot-hint">
+            المسافة بين بدايات المواعيد المتاحة داخل ساعات العمل، من {{ s.limits.slotIncrementMinutes.min }} إلى {{ s.limits.slotIncrementMinutes.max }} دقيقة.
+            مثال: 15 دقيقة تعني 4:00 ثم 4:15 ثم 4:30.
+          </span>
+          <span class="settings__error" id="setting-slot-error" role="alert">{{ showError('slotIncrementMinutes') }}</span>
+        </div>
+        <div class="dc-field">
+          <label class="dc-label" for="setting-lead">أقل مهلة قبل بداية الموعد (بالدقائق)</label>
+          <input id="setting-lead" class="dc-input dc-ltr" type="number" inputmode="numeric" step="1" aria-required="true"
+            [attr.min]="s.limits.minimumLeadTimeMinutes.min" [attr.max]="s.limits.minimumLeadTimeMinutes.max"
+            [attr.aria-invalid]="showError('minimumLeadTimeMinutes') ? true : null"
+            aria-describedby="setting-lead-hint setting-lead-error"
+            [value]="form().minimumLeadTimeMinutes" (input)="setField('minimumLeadTimeMinutes', $any($event.target).value)" />
+          <span class="dc-hint" id="setting-lead-hint">
+            لا يُعرض ولا يُقبل موعد يبدأ قبل مرور هذه المدة من الآن، من {{ s.limits.minimumLeadTimeMinutes.min }} إلى {{ s.limits.minimumLeadTimeMinutes.max }} دقيقة.
+            مثال: 60 دقيقة.
+          </span>
+          <span class="settings__error" id="setting-lead-error" role="alert">{{ showError('minimumLeadTimeMinutes') }}</span>
+        </div>
+        <div class="dc-field">
+          <label class="dc-label" for="setting-days">أقصى مدة للحجز مقدمًا (بالأيام)</label>
+          <input id="setting-days" class="dc-input dc-ltr" type="number" inputmode="numeric" step="1" aria-required="true"
+            [attr.min]="s.limits.maximumDaysAhead.min" [attr.max]="s.limits.maximumDaysAhead.max"
+            [attr.aria-invalid]="showError('maximumDaysAhead') ? true : null"
+            aria-describedby="setting-days-hint setting-days-error"
+            [value]="form().maximumDaysAhead" (input)="setField('maximumDaysAhead', $any($event.target).value)" />
+          <span class="dc-hint" id="setting-days-hint">
+            آخر يوم يمكن الحجز فيه، بالأيام من اليوم (اليوم الأخير مشمول)، من {{ s.limits.maximumDaysAhead.min }} إلى {{ s.limits.maximumDaysAhead.max }}.
+            مثال: 30 يومًا.
+          </span>
+          <span class="settings__error" id="setting-days-error" role="alert">{{ showError('maximumDaysAhead') }}</span>
+        </div>
+      </fieldset>
+
+      <p class="dc-notice" role="note">
+        <dc-icon name="info" [size]="20" />
+        <span>
+          التغيير ينطبق على الحجوزات الجديدة وإعادة الجدولة فقط. المواعيد المؤكدة الحالية لا تُلغى ولا تُنقل ولا تتغير مدتها.
+          مدة كل خدمة ووقت الفاصل بعدها يُداران من <a class="dc-link" routerLink="/admin/services">صفحة الخدمات</a>.
+        </span>
+      </p>
+
+      @if (problem(); as p) {
+        <div class="dc-notice dc-notice--warning" role="alert" id="settings-problem">
+          <dc-icon name="info" [size]="20" />
+          <div class="stack">
+            <p>{{ p.message }}</p>
+            @if (p.mustReload) {
+              <button type="button" class="dc-btn dc-btn--secondary" (click)="load()">إعادة تحميل الإعدادات</button>
+            }
+          </div>
+        </div>
+      }
+
+      <div class="actions">
+        <button type="submit" class="dc-btn dc-btn--primary" [disabled]="saving() || loading() || blocked()">
+          {{ saving() ? 'جارٍ الحفظ…' : 'حفظ الإعدادات' }}
+        </button>
+        <button type="button" class="dc-btn dc-btn--ghost" [disabled]="saving() || !dirty()" (click)="cancel()">تراجع عن التغييرات</button>
+        @if (dirty()) {
+          <span class="dc-hint">تغييرات غير محفوظة.</span>
+        }
+      </div>
+    </form>
+  }
+</div>
