@@ -139,8 +139,11 @@ Locking and booking-safety rules: DEC-020.
 `... clinic provision --apply --plan <fingerprint> --actor <admin username>` (apply). The host runs `ClinicCli` and exits
 without starting the web server.
 - **Source:** `Features/Provisioning/ApprovedClinicProfile.cs`, kept identical to docs/CLINIC_PROFILE.md by a test.
-- **Matching:** rows are matched by `provisioning_key`, never by name. A same-name row without a key is refused unless it
-  is adopted explicitly with `--adopt-doctor <id>` / `--adopt-service <key>=<id>`. The row keeps its id.
+- **Matching:** rows are matched by `provisioning_key`, never by name.
+  - A row with an approved name but no key, active or inactive, is refused unless it is adopted explicitly with
+    `--adopt-doctor <id>` / `--adopt-service <key>=<id>`. The row keeps its id, and an inactive row must first be
+    reactivated in the admin UI.
+  - A second row with the approved name next to the keyed one is refused as ambiguous until it is renamed.
 - **Additive only:** missing doctor, services, links and hours are created. Differing values and hours outside the
   approved windows are conflicts to fix in the admin UI. Unrelated rows are reported and left unchanged.
 - **One transaction:**

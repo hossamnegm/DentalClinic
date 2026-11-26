@@ -451,9 +451,11 @@ DEC-025 — Owner-approved clinic data and its provisioning (MVP-013, Issue #28)
   An empty plan writes nothing.
 - **Reconciliation keys:** new nullable `provisioning_key` columns on `clinic.doctors` and `clinic.services` (migration
   `ClinicProvisioningKeys`; unique partial indexes, format CHECK), set only by the command. Rows are matched by key, never
-  by name. A same-name row without a key is reported and refused; the operator may adopt it explicitly
-  (`--adopt-doctor <id>`, `--adopt-service <key>=<id>`), which keeps its id, appointments and history and is audited
-  `updated`. Working hours and links are matched exactly (doctor, weekday, start, end) / (doctor, service).
+  by name. A row with an approved name but no key, active or inactive, is reported with its id and refused; nothing is
+  created while it exists. The approved name must belong to exactly one row: another same-name row next to the keyed or
+  adopted one, active or not, is refused as ambiguous until it is renamed. The only reuse path is explicit adoption
+  (`--adopt-doctor <id>`, `--adopt-service <key>=<id>`), which keeps its id, appointments and history, is audited
+  `updated` and never activates: an inactive row needs a deliberate reactivation in the admin UI first. Working hours and links are matched exactly (doctor, weekday, start, end) / (doctor, service).
 - **Safety rules:** additive only. The command never deletes, deactivates, shortens, re-times or edits existing values;
   a managed row that differs from the profile (name, duration, buffer, price, inactive) or doctor hours outside the
   approved windows are conflicts to resolve in the admin UI (which checks upcoming appointments, DEC-020). Unrelated

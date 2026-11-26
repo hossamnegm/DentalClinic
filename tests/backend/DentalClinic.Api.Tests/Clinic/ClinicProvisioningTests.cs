@@ -72,6 +72,16 @@ public sealed partial class ClinicProvisioningTests(PostgresDatabaseFixture data
         return string.Join('\n', parts);
     }
 
+    /// <summary>Clinic configuration plus Booking appointments and calendar entries (every column, incl. versions and snapshots).</summary>
+    private async Task<string> FullSnapshotAsync() => await SnapshotAsync() + "\n" + await BookingRowsAsync();
+
+    private async Task<string> BookingRowsAsync()
+    {
+        await using var connection = await OpenConnectionAsync();
+        return string.Join('\n', (await QueryStringsAsync(connection, "SELECT row_to_json(a)::text FROM booking.appointments a ORDER BY 1"))
+            .Concat(await QueryStringsAsync(connection, "SELECT row_to_json(c)::text FROM booking.calendar_entries c ORDER BY 1")));
+    }
+
     private async Task<Guid> DoctorIdAsync() => (Guid)(await ScalarObjectAsync("SELECT id FROM clinic.doctors WHERE provisioning_key = 'doctor.ahmed-hashem'"))!;
 
     private async Task<Guid> ServiceIdAsync(string key) => (Guid)(await ScalarObjectAsync($"SELECT id FROM clinic.services WHERE provisioning_key = '{key}'"))!;
@@ -237,7 +247,7 @@ public sealed partial class ClinicProvisioningTests(PostgresDatabaseFixture data
         var (refusedExit, refused) = await ClinicAsync(factory);
 
         Assert.Equal(2, refusedExit);
-        Assert.Contains($"An active doctor named \"د. أحمد هاشم\" already exists without a provisioning key ({doctor})", refused, StringComparison.Ordinal);
+        Assert.Contains($"A doctor named \"د. أحمد هاشم\" already exists without a provisioning key: {doctor} (active)", refused, StringComparison.Ordinal);
         Assert.Contains($"--adopt-service service.consultation=<id>", refused, StringComparison.Ordinal);
         Assert.DoesNotContain("Plan fingerprint", refused, StringComparison.Ordinal);
         Assert.Equal(before, await SnapshotAsync());
@@ -265,6 +275,134 @@ public sealed partial class ClinicProvisioningTests(PostgresDatabaseFixture data
         var (rerunExit, rerun) = await ClinicAsync(factory); // keys are stored: no adopt options needed any more
         Assert.Equal(0, rerunExit);
         Assert.Contains("Nothing to apply", rerun, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_inactive_unkeyed_doctor_with_the_approved_name_and_history_is_refused_and_reused_only_after_explicit_reactivation_and_adoption()
+    {
+        Database.SkipIfUnavailable();
+        await using var factory = await ArrangeAsync();
+        var legacy = await InsertDoctorAsync("د. أحمد هاشم");
+        var legacyService = await InsertServiceAsync("Legacy Service", duration: 30, buffer: 10);
+        await LinkAsync(legacy, legacyService);
+        await InsertWorkingHoursAsync(legacy, 0, "16:00", "22:00");
+        using var admin = await SignedInAsync(factory);
+        var booked = await admin.SendAsync(HttpMethod.Post, "/api/admin/appointments",
+            new { patientName = "Test Patient", phone = Phone(1330), doctorId = legacy, serviceId = legacyService, startAtUtc = "2030-01-06T14:00:00Z" },
+            customize: r => r.Headers.Add("Idempotency-Key", NewKey()));
+        Assert.True(booked.Status == HttpStatusCode.Created, booked.Body.RootElement.ToString());
+        await ExecuteAsync($"UPDATE clinic.doctors SET is_active = false, version = version + 1 WHERE id = '{legacy}'"); // retired, keeps its history
+        var before = await FullSnapshotAsync();
+
+        var (exit, output) = await ClinicAsync(factory);
+        var (applyExit, applied) = await ClinicAsync(factory, "--apply", "--plan", "0000000000000000", "--actor", AdminUser);
+
+        Assert.Equal(2, exit);
+        Assert.Contains($"A doctor named \"د. أحمد هاشم\" already exists without a provisioning key: {legacy} (inactive). Nothing is created while it exists.", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("create doctor", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Plan fingerprint", output, StringComparison.Ordinal);
+        Assert.Equal(2, applyExit);
+        Assert.Contains("Refused: conflicts were found. Nothing was changed.", applied, StringComparison.Ordinal);
+        Assert.Equal(before, await FullSnapshotAsync());
+
+        // Adoption alone never reactivates: it stays refused and nothing is written.
+        var (adoptExit, adoptOutput) = await ClinicAsync(factory, "--adopt-doctor", legacy.ToString());
+        Assert.Equal(2, adoptExit);
+        Assert.Contains($"Doctor {legacy} (doctor.ahmed-hashem) is inactive. Activate it in the admin UI", adoptOutput, StringComparison.Ordinal);
+        Assert.Equal(before, await FullSnapshotAsync());
+
+        // Explicit reconciliation: deliberate reactivation in the admin UI, then explicit adoption.
+        Assert.Equal(HttpStatusCode.OK, (await admin.SendAsync(HttpMethod.Post, $"/api/admin/doctors/{legacy}/activate", new { expectedVersion = 2 })).Status);
+        var bookings = await BookingRowsAsync();
+        var (reconciled, reconciledOutput) = await ProvisionClinicAsync(factory, "--adopt-doctor", legacy.ToString());
+
+        Assert.True(reconciled == 0, reconciledOutput);
+        Assert.Equal(legacy, await DoctorIdAsync());
+        Assert.Equal(1, await CountAsync("clinic.doctors"));
+        Assert.Equal(bookings, await BookingRowsAsync()); // id, status, version, duration/buffer snapshot and occupancy unchanged
+        Assert.Equal(1, await ScalarAsync($"SELECT count(*) FROM clinic.doctor_services WHERE doctor_id = '{legacy}' AND service_id = '{legacyService}'"));
+    }
+
+    [Fact]
+    public async Task An_inactive_unkeyed_service_with_the_approved_name_and_ambiguous_same_name_rows_are_refused_until_renamed_or_adopted()
+    {
+        Database.SkipIfUnavailable();
+        await using var factory = await ArrangeAsync();
+        var retired = await InsertServiceAsync("تبييض الأسنان", duration: 60, buffer: 10, isActive: false);
+        var before = await SnapshotAsync();
+
+        var (exit, output) = await ClinicAsync(factory);
+        var (applyExit, _) = await ClinicAsync(factory, "--apply", "--plan", "0000000000000000", "--actor", AdminUser);
+
+        Assert.Equal(2, exit);
+        Assert.Contains($"A service named \"تبييض الأسنان\" already exists without a provisioning key: {retired} (inactive). Nothing is created while it exists.", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("create service service.whitening", output, StringComparison.Ordinal);
+        Assert.Equal(2, applyExit);
+        Assert.Equal(before, await SnapshotAsync());
+
+        // Two unkeyed rows share the approved name: adopting one is still ambiguous while the other keeps the name.
+        var current = await InsertServiceAsync("تبييض الأسنان", duration: 60, buffer: 10);
+        before = await SnapshotAsync();
+        var (adoptExit, adoptOutput) = await ClinicAsync(factory, "--adopt-service", $"service.whitening={current}");
+        Assert.Equal(2, adoptExit);
+        Assert.Contains($"Other service rows also carry the approved name \"تبييض الأسنان\" next to {current} (service.whitening): {retired} (inactive).", adoptOutput, StringComparison.Ordinal);
+        Assert.Equal(before, await SnapshotAsync());
+
+        // Explicit reconciliation: rename the retired row in the admin UI, then adopt the current one.
+        using var admin = await SignedInAsync(factory);
+        var renamed = await admin.SendAsync(HttpMethod.Put, $"/api/admin/services/{retired}",
+            new { name = "تبييض الأسنان (قديم)", durationMinutes = 60, bufferMinutes = 10, price = (decimal?)null, expectedVersion = 1 });
+        Assert.True(renamed.Status == HttpStatusCode.OK, renamed.Body.RootElement.ToString());
+        var (reconciled, reconciledOutput) = await ProvisionClinicAsync(factory, "--adopt-service", $"service.whitening={current}");
+
+        Assert.True(reconciled == 0, reconciledOutput);
+        Assert.Equal(current, await ServiceIdAsync("service.whitening"));
+        Assert.Equal(9, await CountAsync("clinic.services"));
+        Assert.Equal("تبييض الأسنان (قديم)|false|NULL", (string)(await ScalarObjectAsync( // untouched by provisioning: still inactive and unkeyed
+            $"SELECT name || '|' || is_active::text || '|' || coalesce(provisioning_key, 'NULL') FROM clinic.services WHERE id = '{retired}'"))!);
+    }
+
+    [Fact]
+    public async Task A_keyed_approved_doctor_or_service_next_to_another_same_name_row_is_ambiguous_and_refused_until_the_other_row_is_renamed()
+    {
+        Database.SkipIfUnavailable();
+        await using var factory = await ArrangeAsync();
+        Assert.Equal(0, (await ProvisionClinicAsync(factory)).Exit);
+        var keyedDoctor = await DoctorIdAsync();
+        var keyedService = await ServiceIdAsync("service.follow-up");
+        var otherDoctor = await InsertDoctorAsync("د. أحمد هاشم", isActive: false);
+        var otherService = await InsertServiceAsync("متابعة بعد العلاج", duration: 15, buffer: 10);
+        var before = await SnapshotAsync();
+
+        var (exit, output) = await ClinicAsync(factory);
+        var (applyExit, applied) = await ClinicAsync(factory, "--apply", "--plan", "0000000000000000", "--actor", AdminUser);
+        var (adoptExit, adoptOutput) = await ClinicAsync(factory, "--adopt-doctor", otherDoctor.ToString());
+
+        Assert.Equal(2, exit);
+        Assert.Contains($"Other doctor rows also carry the approved name \"د. أحمد هاشم\" next to {keyedDoctor} (doctor.ahmed-hashem): {otherDoctor} (inactive).", output, StringComparison.Ordinal);
+        Assert.Contains($"Other service rows also carry the approved name \"متابعة بعد العلاج\" next to {keyedService} (service.follow-up): {otherService} (active).", output, StringComparison.Ordinal);
+        Assert.Equal(2, applyExit);
+        Assert.Contains("Refused: conflicts were found. Nothing was changed.", applied, StringComparison.Ordinal);
+        Assert.Equal(2, adoptExit);
+        Assert.Contains($"--adopt-doctor {otherDoctor}: doctor.ahmed-hashem is already linked to doctor {keyedDoctor}.", adoptOutput, StringComparison.Ordinal);
+        Assert.Equal(before, await SnapshotAsync());
+
+        // Explicit reconciliation: rename the other rows in the admin UI; provisioning then has nothing to do and writes nothing.
+        using var admin = await SignedInAsync(factory);
+        Assert.Equal(HttpStatusCode.OK, (await admin.SendAsync(HttpMethod.Put, $"/api/admin/doctors/{otherDoctor}", new { name = "Legacy doctor record", expectedVersion = 1 })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await admin.SendAsync(HttpMethod.Put, $"/api/admin/services/{otherService}",
+            new { name = "Legacy follow-up record", durationMinutes = 15, bufferMinutes = 10, price = (decimal?)null, expectedVersion = 1 })).Status);
+        var renamed = await SnapshotAsync();
+        var (dryExit, dry) = await ClinicAsync(factory);
+        var (finalExit, final) = await ClinicAsync(factory, "--apply", "--plan", "0000000000000000", "--actor", AdminUser);
+
+        Assert.Equal(0, dryExit);
+        Assert.Contains("Nothing to apply", dry, StringComparison.Ordinal);
+        Assert.Equal(0, finalExit);
+        Assert.Contains("Nothing was changed", final, StringComparison.Ordinal);
+        Assert.Equal(renamed, await SnapshotAsync());
+        Assert.Equal(keyedDoctor, await DoctorIdAsync());
+        Assert.Equal(keyedService, await ServiceIdAsync("service.follow-up"));
     }
 
     [Fact]

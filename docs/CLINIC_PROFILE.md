@@ -146,15 +146,22 @@ Apply them with the printed fingerprint.
 **Already-populated database (no duplicates):**
 - Rows carrying a provisioning key are reused. Missing pieces are added. Unrelated doctors, services and extra
   assignments are reported as notes and left unchanged.
-- A row created earlier in the admin UI that has the same name but no key is **never** adopted by guessing. The dry run
-  refuses and names its id.
-- If that row is the approved one, adopt it explicitly. The row keeps its id, appointments and history; only its key is
-  set, which is audited as `updated`:
+- A row created earlier in the admin UI that has an approved name but no key is **never** adopted by guessing and never
+  recreated. This applies to **active and inactive** rows alike, because a deactivated row keeps its id and historical
+  appointments. The dry run refuses, names each row's id and whether it is active, and nothing is created while it
+  exists.
+- The approved name must belong to exactly **one** row: the keyed or adopted one. If another row with the same name
+  exists next to it (active or not), the run is refused as ambiguous until that other row is renamed.
+- If the unkeyed row is the approved one, adopt it explicitly. It keeps its id, appointments and history; only its key
+  is set, which is audited as `updated`:
   ```bash
   dotnet run --project src/backend/DentalClinic.Api -- clinic provision --adopt-doctor <doctor id> --adopt-service service.consultation=<service id>
   ```
   Then apply with the same `--adopt-*` options and the new fingerprint.
-- Otherwise rename or deactivate the old row in the admin UI.
+  - Adoption is the **only** reuse path, and it never activates anything. An inactive row stays refused until someone
+    deliberately reactivates it in the admin UI.
+- If the old row is a different, retired record, rename it in the admin UI (for example add «قديم»). The run then
+  creates the approved row and leaves the old one as it is.
 - A keyed or adopted row whose name, duration, buffer, price or activation differs is a conflict. So are working hours
   of the doctor outside the approved windows. Fix them in the admin UI (or correct this document), then run the dry run
   again.

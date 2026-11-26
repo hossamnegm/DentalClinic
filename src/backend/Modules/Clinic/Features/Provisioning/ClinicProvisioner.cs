@@ -339,10 +339,12 @@ internal sealed partial class ClinicProvisioner(IServiceScopeFactory scopes, ICl
         {
             doctor = keyed;
         }
-        else if (doctors.Where(d => d.ProvisioningKey is null && d.IsActive && SameName(d.Name, spec.Name)).Select(d => d.Id).ToList() is { Count: > 0 } sameName)
+        else if (doctors.Where(d => d.ProvisioningKey is null && SameName(d.Name, spec.Name)).ToList() is { Count: > 0 } sameName)
         {
-            plan.Conflicts.Add($"An active doctor named \"{spec.Name}\" already exists without a provisioning key ({string.Join(", ", sameName)}). " +
-                               "Rerun with --adopt-doctor <id> to reuse it (its id, appointments and history are kept), or rename or deactivate it in the admin UI.");
+            // Active or not: a deactivated row keeps its id and historical appointments, so it is never silently recreated.
+            plan.Conflicts.Add($"A doctor named \"{spec.Name}\" already exists without a provisioning key: {Describe(sameName)}. Nothing is created while it exists. " +
+                               "Reuse it with --adopt-doctor <id> (its id, appointments and history are kept; an inactive doctor must first be reactivated in the admin UI), " +
+                               "or rename it in the admin UI if it is a different, retired record.");
         }
         else
         {
@@ -353,6 +355,12 @@ internal sealed partial class ClinicProvisioner(IServiceScopeFactory scopes, ICl
         if (doctor is not null)
         {
             plan.Doctor = doctor;
+            if (doctors.Where(d => d.Id != doctor.Id && SameName(d.Name, spec.Name)).ToList() is { Count: > 0 } duplicates)
+            {
+                plan.Conflicts.Add($"Other doctor rows also carry the approved name \"{spec.Name}\" next to {doctor.Id} ({spec.Key}): {Describe(duplicates)}. " +
+                                   "Rename them in the admin UI so the approved identity is unambiguous; this command never merges, deactivates or edits them.");
+            }
+
             if (!SameName(doctor.Name, spec.Name))
             {
                 plan.Conflicts.Add($"Doctor {doctor.Id} ({spec.Key}) is named \"{doctor.Name}\", approved: \"{spec.Name}\". " +
@@ -414,10 +422,11 @@ internal sealed partial class ClinicProvisioner(IServiceScopeFactory scopes, ICl
             {
                 existing = keyed;
             }
-            else if (services.Where(s => s.ProvisioningKey is null && s.IsActive && SameName(s.Name, spec.Name)).Select(s => s.Id).ToList() is { Count: > 0 } sameName)
+            else if (services.Where(s => s.ProvisioningKey is null && SameName(s.Name, spec.Name)).ToList() is { Count: > 0 } sameName)
             {
-                plan.Conflicts.Add($"An active service named \"{spec.Name}\" already exists without a provisioning key ({string.Join(", ", sameName)}). " +
-                                   $"Rerun with --adopt-service {spec.Key}=<id> to reuse it, or rename or deactivate it in the admin UI.");
+                plan.Conflicts.Add($"A service named \"{spec.Name}\" already exists without a provisioning key: {Describe(sameName)}. Nothing is created while it exists. " +
+                                   $"Reuse it with --adopt-service {spec.Key}=<id> (its id and appointments are kept; an inactive service must first be reactivated in the admin UI), " +
+                                   "or rename it in the admin UI if it is a different, retired record.");
                 continue;
             }
             else
@@ -427,6 +436,12 @@ internal sealed partial class ClinicProvisioner(IServiceScopeFactory scopes, ICl
 
             if (existing is not null)
             {
+                if (services.Where(s => s.Id != existing.Id && SameName(s.Name, spec.Name)).ToList() is { Count: > 0 } duplicates)
+                {
+                    plan.Conflicts.Add($"Other service rows also carry the approved name \"{spec.Name}\" next to {existing.Id} ({spec.Key}): {Describe(duplicates)}. " +
+                                       "Rename them in the admin UI so the approved identity is unambiguous; this command never merges, deactivates or edits them.");
+                }
+
                 CheckService(plan, spec, existing);
             }
 
@@ -513,6 +528,10 @@ internal sealed partial class ClinicProvisioner(IServiceScopeFactory scopes, ICl
 
     /// <summary>Exact name equality after Unicode normalization (NFC). Never fuzzy: used to detect, not to adopt.</summary>
     private static bool SameName(string a, string b) => string.Equals(a.Trim().Normalize(), b.Trim().Normalize(), StringComparison.Ordinal);
+
+    private static string Describe(IEnumerable<Doctor> rows) => string.Join(", ", rows.Select(d => $"{d.Id} ({(d.IsActive ? "active" : "inactive")})"));
+
+    private static string Describe(IEnumerable<Service> rows) => string.Join(", ", rows.Select(s => $"{s.Id} ({(s.IsActive ? "active" : "inactive")})"));
 
     private static string Label(string key, Guid? id) => id is null ? $"{key} (new)" : $"{key} ({id})";
 
