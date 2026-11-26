@@ -149,6 +149,11 @@ namespace DentalClinic.Modules.Clinic.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<string>("ProvisioningKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("provisioning_key");
+
                     b.Property<int>("Version")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -158,9 +163,16 @@ namespace DentalClinic.Modules.Clinic.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_doctors");
 
+                    b.HasIndex("ProvisioningKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_doctors_provisioning_key")
+                        .HasFilter("provisioning_key IS NOT NULL");
+
                     b.ToTable("doctors", "clinic", t =>
                         {
                             t.HasCheckConstraint("ck_doctors_name_not_blank", "length(btrim(name)) > 0");
+
+                            t.HasCheckConstraint("ck_doctors_provisioning_key_format", "provisioning_key IS NULL OR provisioning_key ~ '^[a-z][a-z0-9]*(\\.[a-z0-9]+(-[a-z0-9]+)*)+$'");
                         });
                 });
 
@@ -307,6 +319,11 @@ namespace DentalClinic.Modules.Clinic.Persistence.Migrations
                         .HasColumnType("numeric(12,2)")
                         .HasColumnName("price");
 
+                    b.Property<string>("ProvisioningKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("provisioning_key");
+
                     b.Property<int>("Version")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -315,6 +332,11 @@ namespace DentalClinic.Modules.Clinic.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_services");
+
+                    b.HasIndex("ProvisioningKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_services_provisioning_key")
+                        .HasFilter("provisioning_key IS NOT NULL");
 
                     b.ToTable("services", "clinic", t =>
                         {
@@ -325,6 +347,8 @@ namespace DentalClinic.Modules.Clinic.Persistence.Migrations
                             t.HasCheckConstraint("ck_services_name_not_blank", "length(btrim(name)) > 0");
 
                             t.HasCheckConstraint("ck_services_price_non_negative", "price IS NULL OR price >= 0");
+
+                            t.HasCheckConstraint("ck_services_provisioning_key_format", "provisioning_key IS NULL OR provisioning_key ~ '^[a-z][a-z0-9]*(\\.[a-z0-9]+(-[a-z0-9]+)*)+$'");
                         });
                 });
 

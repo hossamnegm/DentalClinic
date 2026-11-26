@@ -2,6 +2,7 @@ using DentalClinic.Api.Health;
 using DentalClinic.BuildingBlocks.Persistence;
 using DentalClinic.Modules.Booking;
 using DentalClinic.Modules.Clinic;
+using DentalClinic.Modules.Clinic.Features.Provisioning;
 using DentalClinic.Modules.IdentityAccess;
 using DentalClinic.Modules.IdentityAccess.Auth;
 using DentalClinic.Modules.IdentityAccess.Cli;
@@ -57,6 +58,16 @@ var app = builder.Build();
 if (AdminCli.IsAdminCommand(args))
 {
     return await AdminCli.RunAsync(args, app.Services, new ConsoleSecretReader(), Console.Out, CancellationToken.None);
+}
+
+// Owner-run, offline clinic data provisioning (`... -- clinic provision`, MVP-013): dry run by default, explicit
+// `--apply --plan <fingerprint> --actor <admin>`; exits without starting the web server. No endpoint, no startup seed.
+// See docs/CLINIC_PROFILE.md.
+if (ClinicCli.IsClinicCommand(args))
+{
+    Console.OutputEncoding = System.Text.Encoding.UTF8; // Arabic names in the plan
+    return await ClinicCli.RunAsync(
+        args, app.Services, (username, ct) => AdminCli.FindActiveAdminIdAsync(app.Services, username, ct), Console.Out, CancellationToken.None);
 }
 
 // Unhandled exceptions and bare error status codes (404, 405, ...) become RFC 9457 problem+json

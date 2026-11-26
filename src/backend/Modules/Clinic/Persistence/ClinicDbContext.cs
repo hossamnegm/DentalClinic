@@ -38,12 +38,17 @@ internal sealed class ClinicDbContext(DbContextOptions<ClinicDbContext> options)
         modelBuilder.Entity<Doctor>(doctor =>
         {
             doctor.ToTable("doctors", t =>
-                t.HasCheckConstraint("ck_doctors_name_not_blank", "length(btrim(name)) > 0"));
+            {
+                t.HasCheckConstraint("ck_doctors_name_not_blank", "length(btrim(name)) > 0");
+                t.HasCheckConstraint("ck_doctors_provisioning_key_format", ProvisioningKeyCheck);
+            });
             doctor.HasKey(d => d.Id);
             doctor.Property(d => d.Id).ValueGeneratedNever();
             doctor.Property(d => d.Name).HasMaxLength(Doctor.NameMaxLength).IsRequired();
             doctor.Property(d => d.IsActive).IsRequired();
             doctor.Property(d => d.Version).HasDefaultValue(1).IsRequired();
+            doctor.Property(d => d.ProvisioningKey).HasMaxLength(ClinicGuard.ProvisioningKeyMaxLength);
+            doctor.HasIndex(d => d.ProvisioningKey).IsUnique().HasFilter("provisioning_key IS NOT NULL");
         });
 
         modelBuilder.Entity<Service>(service =>
@@ -54,6 +59,7 @@ internal sealed class ClinicDbContext(DbContextOptions<ClinicDbContext> options)
                 t.HasCheckConstraint("ck_services_duration_minutes_positive", "duration_minutes > 0");
                 t.HasCheckConstraint("ck_services_buffer_minutes_non_negative", "buffer_minutes >= 0");
                 t.HasCheckConstraint("ck_services_price_non_negative", "price IS NULL OR price >= 0");
+                t.HasCheckConstraint("ck_services_provisioning_key_format", ProvisioningKeyCheck);
             });
             service.HasKey(s => s.Id);
             service.Property(s => s.Id).ValueGeneratedNever();
@@ -63,6 +69,8 @@ internal sealed class ClinicDbContext(DbContextOptions<ClinicDbContext> options)
             service.Property(s => s.Price).HasPrecision(12, 2);
             service.Property(s => s.IsActive).IsRequired();
             service.Property(s => s.Version).HasDefaultValue(1).IsRequired();
+            service.Property(s => s.ProvisioningKey).HasMaxLength(ClinicGuard.ProvisioningKeyMaxLength);
+            service.HasIndex(s => s.ProvisioningKey).IsUnique().HasFilter("provisioning_key IS NOT NULL");
         });
 
         modelBuilder.Entity<DoctorService>(link =>
@@ -148,6 +156,9 @@ internal sealed class ClinicDbContext(DbContextOptions<ClinicDbContext> options)
 
         modelBuilder.UseSnakeCaseNames();
     }
+
+    /// <summary>MVP-013 reconciliation keys: null (admin-created rows) or the <see cref="ClinicGuard.ProvisioningKey"/> format.</summary>
+    private const string ProvisioningKeyCheck = "provisioning_key IS NULL OR provisioning_key ~ '" + ClinicGuard.ProvisioningKeySqlPattern + "'";
 
     private static readonly ValueConverter<ScheduleExceptionKind, string> KindConverter =
         new(kind => KindToDatabase(kind), value => KindFromDatabase(value));

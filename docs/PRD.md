@@ -31,6 +31,10 @@ A public Arabic-first dental clinic website with self-service online booking and
    booking horizon (default 30 days, last day inclusive); clinic time zone `Africa/Cairo` shown read-only. Changes apply
    to new bookings and reschedules only, are versioned (stale saves refused) and audited. Per-service duration and the
    10-minute buffer stay in service administration.
+9. Clinic data setup (owner-approved, DEC-025, MVP-013): the real bookable catalog (one doctor, eight services with
+   durations and a 10-minute buffer, NULL prices, Sunday–Thursday 16:00–22:00, no recurring break) is recorded in
+   [CLINIC_PROFILE.md](CLINIC_PROFILE.md) and provisioned by an owner-run, previewed, idempotent command. Identity,
+   contact and address facts are recorded there for the Public Website Completion phase, not yet published.
 
 ## Non-goals for first release
 Medical records, prescriptions, payments, inventory, multi-clinic tenancy, loyalty, and native apps.
@@ -49,7 +53,9 @@ Medical records, prescriptions, payments, inventory, multi-clinic tenancy, loyal
 - Resolved in Issue #26 (DEC-024): clinic time zone `Africa/Cairo`; appointment grid, minimum lead time and booking
   horizon with the editable defaults 15 / 60 / 30. Clinic location details remain public-website content.
 - Staff cancellation policy, late arrival grace period and no-show policy (patient online cancellation: DEC-022).
-- Actual services, durations, price list, working hours, breaks and holidays.
+- Resolved in Issue #28 (DEC-025): actual doctor, services, durations, buffers, working hours and "no recurring break"
+  (CLINIC_PROFILE.md). Still open: the price list and its display (prices stay NULL and hidden), holidays (staff add
+  closures/blocks), marketing copy and media.
 - Phone verification and notification vendors, quotas and message content.
 - Admin roles and operational reporting requirements.
 No implementing agent may invent these as permanent business policy; use named configuration defaults where needed and document them.

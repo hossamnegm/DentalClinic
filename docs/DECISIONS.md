@@ -435,3 +435,37 @@ DEC-024 — Database-backed booking policy edited in the admin portal (MVP-012, 
 - **Deferred:** clinic doctor/service/hours data provisioning, the per-service buffer set-up (existing service UI), the
   staff-only immediate booking exception, No-show grace, reports, public brand/content, notification provider, a
   clinic time zone editor, and prelaunch stabilization.
+
+DEC-025 — Owner-approved clinic data and its provisioning (MVP-013, Issue #28). **Proposed** (implements owner-approved facts).
+- **Canonical source:** [CLINIC_PROFILE.md](CLINIC_PROFILE.md) records every approved clinic fact with a status (approved /
+  awaiting content approval / deferred). Only the bookable part goes into the Clinic database: doctor د. أحمد هاشم, eight
+  services (durations 15–90 min, 10-minute buffer each, price NULL), Sunday–Thursday 16:00–22:00, no recurring break.
+  Identity, contact, address, map, education and marketing/media stay in the document for the Public Website Completion
+  phase (no new Clinic columns, no public UI in this slice). The booking policy stays DEC-024's `Africa/Cairo / 15 / 60 / 30`
+  and is read and validated, never written.
+- **Provisioning workflow:** an owner-run offline host command, `clinic provision` (same pattern as `admin provision`,
+  DEC-018): no HTTP endpoint, no startup seed, no automatic migration. Default is a dry run listing every create / adopt /
+  assign / hours change, every conflict, the read-only policy and the slot fit, plus a fingerprint of the change list.
+  `--apply --plan <fingerprint> --actor <active clinic_admin username>` re-plans inside ONE transaction under the locks and
+  commits only if the fingerprint is unchanged; it writes `clinic.configuration_audit` rows attributed to that account.
+  An empty plan writes nothing.
+- **Reconciliation keys:** new nullable `provisioning_key` columns on `clinic.doctors` and `clinic.services` (migration
+  `ClinicProvisioningKeys`; unique partial indexes, format CHECK), set only by the command. Rows are matched by key, never
+  by name. A row with an approved name but no key, active or inactive, is reported with its id and refused; nothing is
+  created while it exists. The approved name must belong to exactly one row: another same-name row next to the keyed or
+  adopted one, active or not, is refused as ambiguous until it is renamed. The only reuse path is explicit adoption
+  (`--adopt-doctor <id>`, `--adopt-service <key>=<id>`), which keeps its id, appointments and history, is audited
+  `updated` and never activates: an inactive row needs a deliberate reactivation in the admin UI first. Working hours and links are matched exactly (doctor, weekday, start, end) / (doctor, service).
+- **Safety rules:** additive only. The command never deletes, deactivates, shortens, re-times or edits existing values;
+  a managed row that differs from the profile (name, duration, buffer, price, inactive) or doctor hours outside the
+  approved windows are conflicts to resolve in the admin UI (which checks upcoming appointments, DEC-020). Unrelated
+  doctors, services and extra links are left unchanged and reported. Booking data and appointment duration/buffer
+  snapshots are never touched; only bookable time and services are added, so no existing appointment can stop fitting.
+- **Locks (DEC-020 order):** `clinic.provisioning` advisory lock (serializes concurrent runs; nobody else takes it) →
+  managed service rows `FOR UPDATE` (ascending id) → the doctor's exclusive `ClinicScheduleLock` → re-plan → writes +
+  audit → commit, with `lock_timeout` 15 s (exit 3, nothing written). Booking's shared schedule lock and the calendar
+  exclusion constraint are untouched: in-flight bookings finish first, later ones validate against the new hours.
+- **Booking contract:** read-only `IBookingPolicyReader` (Booking.Contracts) lets Clinic validate the policy without
+  reading Booking tables.
+- **Deferred:** prices and their display, holidays, marketing copy and media, OTP/messaging vendor (public online
+  booking stays off in production), doctor login/role, the public website pages, SEO and prelaunch stabilization.

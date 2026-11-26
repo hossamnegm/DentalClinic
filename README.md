@@ -4,11 +4,13 @@ Arabic-first dental clinic website with online booking and a clinic administrati
 Requirements and architecture: [docs/](docs/) (start with [PRD](docs/PRD.md) and
 [ARCHITECTURE](docs/ARCHITECTURE.md)). Agent/reviewer rules: [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md).
 
-> Status (through MVP-012): public catalog, availability, phone verification (OTP), transactional booking and patient
+> Status (through MVP-013): public catalog, availability, phone verification (OTP), transactional booking and patient
 > self-service work **locally** with a development-only test transport. The admin portal has the appointment calendar
 > (status changes, cancel, reschedule), staff booking, manual blocks, doctors/services/working hours/closures and the
-> **booking settings** (slot grid, lead time, horizon; database-backed, DEC-024). Online booking stays **disabled (fail
-> closed)** in production until the owner approves an SMS/WhatsApp provider. No real message is ever sent.
+> **booking settings** (slot grid, lead time, horizon; database-backed, DEC-024). The approved clinic data (Dr Ahmed
+> Hashem, eight services, Sunday–Thursday 16:00–22:00) is provisioned by an owner-run command (MVP-013,
+> [docs/CLINIC_PROFILE.md](docs/CLINIC_PROFILE.md)). Online booking stays **disabled (fail closed)** in production until
+> the owner approves an SMS/WhatsApp provider. No real message is ever sent. The public website is not launch-ready.
 
 ## Repository layout
 
@@ -235,12 +237,18 @@ admin API answers `400 auth.https_required`. The other account commands (`reset-
 
 ### Provisioning real clinic data
 
-There is **no API for creating or editing** doctors, services or schedules. The admin portal is read-only so far
-(DEC-018); admin write APIs come in later slices. Until then, the clinic's real catalog (doctors,
-services, durations, buffers, working hours) is provisioned by the owner. The owner writes a reviewed SQL
-script against the `clinic` tables, following the shape of `scripts/dev/clinic-sample-data.sql`, and runs it
-with `psql` against the target database. The database constraints reject invalid values and overlapping
-working hours.
+The approved catalog (one doctor, eight services, five weekly windows) is defined in
+[docs/CLINIC_PROFILE.md](docs/CLINIC_PROFILE.md) and provisioned by the owner with an offline command. The command
+runs a dry run by default, and its explicit apply commits exactly the previewed plan in one audited transaction:
+
+```
+dotnet run --project src/backend/DentalClinic.Api -- clinic provision                                          # dry run
+dotnet run --project src/backend/DentalClinic.Api -- clinic provision --apply --plan <fingerprint> --actor <admin>
+```
+
+It is idempotent and refuses instead of guessing or overwriting. The runbook (prerequisites, populated databases,
+recovery) is in the profile document. Later edits use the admin portal (Doctors, Services, Schedule). Never run
+`scripts/dev/clinic-sample-data.sql` outside local development.
 
 ### 3. Frontend
 
