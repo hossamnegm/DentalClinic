@@ -336,6 +336,8 @@ public sealed class AppointmentApiTests(PostgresDatabaseFixture database) : Book
     [Fact]
     public async Task Capabilities_report_online_booking_only_when_everything_is_configured()
     {
+        // MVP-012: "everything" includes a valid booking policy row in the database.
+        await ArrangeEmptyDatabaseAsync();
         await using var factory = DevFactory();
         using var client = factory.CreateClient();
 
