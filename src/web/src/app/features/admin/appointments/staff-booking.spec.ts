@@ -85,9 +85,11 @@ describe('staff booking', () => {
     const services = await nextRequest((r) => r.request.url === '/api/services', 'GET /api/services');
     services.flush({ items: [{ id: 's-1', name: 'Checkup', durationMinutes: 30, doctorIds: ['d-1'] }, { id: 's-2', name: 'Other', durationMinutes: 20, doctorIds: ['d-2'] }] });
     await settle();
+    fill('#staff-date', '2030-01-06', 'change');
+    fill('#staff-doctor', 'd-1', 'change');
+    await settle();
     expect(form().querySelectorAll('#staff-service option').length).toBe(2); // only the eligible service (+ placeholder)
     fill('#staff-service', 's-1', 'change');
-    fill('#staff-date', '2030-01-06', 'change');
     await settle();
     const slots = await nextAvailability();
     expect(slots.request.params.get('date')).toBe('2030-01-06');
@@ -118,7 +120,9 @@ describe('staff booking', () => {
     localStorage.clear();
     sessionStorage.clear();
     await navigateAs(harness, '/admin/appointments', TEST_SESSION);
-    for (const doctors of http().match('/api/doctors')) doctors.flush({ items: [{ id: 'd-1', name: 'Dr. Alpha' }] });
+    for (const doctors of http().match('/api/doctors')) {
+      doctors.flush({ items: [{ id: 'd-1', name: 'Dr. Alpha' }, { id: 'd-2', name: 'Dr. Beta' }] });
+    }
     (await nextList()).flush(page([appointment({ id: 'a1', startLocal: '2030-01-06T12:00:00+02:00', reference: 'DC-AAAAA-11111' })]));
     await settle();
   });
@@ -232,8 +236,10 @@ describe('staff booking', () => {
       items: [{ id: 's-1', name: 'Checkup', durationMinutes: 30, doctorIds: ['d-1'] }],
     });
     await settle();
-    fill('#staff-service', 's-1', 'change');
     fill('#staff-date', '2030-01-06', 'change');
+    fill('#staff-doctor', 'd-1', 'change');
+    await settle();
+    fill('#staff-service', 's-1', 'change');
     await settle();
     const stale = await nextAvailability();
     fill('#staff-date', '2030-01-07', 'change');
@@ -245,6 +251,65 @@ describe('staff booking', () => {
     fresh.flush(availability('2030-01-07', ['12']));
     await settle();
     expect(form().querySelector('input[name="staff-slot"]')?.getAttribute('value')).toBe('2030-01-07T10:00:00Z');
+  });
+
+  it('shows the new booking even when the calendar was filtered to another doctor and an old search', async () => {
+    const toolbar = (selector: string, value: string, event: 'input' | 'change') => {
+      const el = root().querySelector<HTMLInputElement | HTMLSelectElement>(selector)!;
+      el.value = value;
+      el.dispatchEvent(new Event(event));
+    };
+    toolbar('#appointments-doctor', 'd-1', 'change');
+    await settle();
+    (await nextList()).flush(page([appointment({ id: 'a1', startLocal: '2030-01-06T12:00:00+02:00', reference: 'DC-AAAAA-11111' })]));
+    await settle();
+    toolbar('#appointments-search', 'DC-AAAAA-11111', 'input'); // an old reference search (server-side filter)
+    await settle();
+    const searched = await nextList();
+    expect(searched.request.params.get('reference')).toBe('DC-AAAAA-11111');
+    searched.flush(page([appointment({ id: 'a1', startLocal: '2030-01-06T12:00:00+02:00', reference: 'DC-AAAAA-11111' })]));
+    await settle();
+
+    button('حجز موعد')!.click();
+    await settle();
+    (await nextRequest((r) => r.request.url === '/api/services', 'GET /api/services')).flush({
+      items: [{ id: 's-1', name: 'Checkup', durationMinutes: 30, doctorIds: ['d-1'] }, { id: 's-2', name: 'Cleaning', durationMinutes: 30, doctorIds: ['d-2'] }],
+    });
+    await settle();
+    fill('#staff-date', '2030-01-07', 'change');
+    fill('#staff-doctor', 'd-2', 'change');
+    await settle();
+    fill('#staff-service', 's-2', 'change');
+    await settle();
+    const slots = await nextAvailability();
+    expect(slots.request.params.get('doctorId')).toBe('d-2');
+    slots.flush({ ...availability('2030-01-07', ['10']), doctorId: 'd-2', serviceId: 's-2' });
+    await settle();
+    await click('input[name="staff-slot"][value="2030-01-07T08:00:00Z"]');
+    fill('#staff-patient-name', 'Fictional Patient');
+    fill('#staff-patient-phone', '+15550100901');
+    await settle();
+    await submit();
+    (await nextPost()).flush(
+      receipt({ reference: 'DC-BBBBB-22222', doctor: { id: 'd-2', name: 'Dr. Beta' }, service: { id: 's-2', name: 'Cleaning' },
+        startAtUtc: '2030-01-07T08:00:00Z', startLocal: '2030-01-07T10:00:00+02:00', appointmentEndLocal: '2030-01-07T10:30:00+02:00', calendarDate: '2030-01-07' }),
+      { status: 201, statusText: 'Created' },
+    );
+    await settle();
+
+    const reload = await nextList();
+    expect(reload.request.params.get('doctorId')).toBe('d-2');
+    expect(reload.request.params.has('reference')).toBe(false);
+    expect(reload.request.params.get('from')).toBe('2030-01-07');
+    expect(reload.request.params.get('to')).toBe('2030-01-07');
+    reload.flush(page([appointment({ id: 'a2', startLocal: '2030-01-07T10:00:00+02:00', reference: 'DC-BBBBB-22222', doctor: { id: 'd-2', name: 'Dr. Beta' } })],
+      { from: '2030-01-07', to: '2030-01-07' }));
+    await settle();
+
+    expect(root().querySelector<HTMLSelectElement>('#appointments-doctor')!.value).toBe('d-2');
+    expect(root().querySelector<HTMLInputElement>('#appointments-search')!.value).toBe('');
+    expect([...root().querySelectorAll('dc-appointment-item')].some((e) => e.textContent?.includes('DC-BBBBB-22222'))).toBe(true);
+    expect(text()).toContain('تم تأكيد الحجز');
   });
 
   it('validates the mandatory name and E.164 mobile before sending anything', async () => {

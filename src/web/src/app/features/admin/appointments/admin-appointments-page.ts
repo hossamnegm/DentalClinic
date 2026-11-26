@@ -195,9 +195,13 @@ export class AdminAppointmentsPage {
 
   /**
    * A booking the server committed (or replayed): show the calendar day that holds it, reloaded from the server, so it
-   * appears exactly as persisted. The receipt itself is shown by the form.
+   * appears exactly as persisted. The receipt itself is shown by the form. Filters that could hide it are reset first:
+   * the doctor filter follows the booking's doctor (cleared if that doctor is not in the list) and any free-text or
+   * reference search is cleared.
    */
   protected staffBooked(receipt: StaffBookingReceipt): void {
+    this.doctorId.set(this.doctors().some((d) => d.id === receipt.doctor.id) ? receipt.doctor.id : '');
+    this.search.set('');
     this.view.set('day');
     this.anchor.set(receipt.calendarDate);
     void this.load();
