@@ -3,6 +3,7 @@ using DentalClinic.Modules.Clinic.Contracts;
 using DentalClinic.Modules.Clinic.Features.Admin;
 using DentalClinic.Modules.Clinic.Features.ListDoctors;
 using DentalClinic.Modules.Clinic.Features.ListServices;
+using DentalClinic.Modules.Clinic.Features.Provisioning;
 using DentalClinic.Modules.Clinic.Features.Schedules;
 using DentalClinic.Modules.Clinic.Persistence;
 using Microsoft.AspNetCore.Routing;
@@ -35,6 +36,9 @@ public static class ClinicModule
             .ValidateOnStart();
         services.AddScoped<ClinicAdminRunner>();
         services.AddSingleton<IClinicAdminObserver, NoOpClinicAdminObserver>();
+
+        // MVP-013 owner-run provisioning of the approved clinic data (offline CLI only: ClinicCli; no endpoint, no seed).
+        services.AddScoped<ClinicProvisioner>();
         return services;
     }
 

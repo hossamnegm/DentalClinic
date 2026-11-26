@@ -71,6 +71,7 @@ public static class BookingModule
 
         // MVP-007: read-only contract for Clinic schedule writers (impact checks under the exclusive schedule lock).
         services.AddScoped<DentalClinic.Modules.Booking.Contracts.IFutureAppointmentReader, Features.FutureAppointmentReader>();
+        services.AddScoped<DentalClinic.Modules.Booking.Contracts.IBookingPolicyReader, Features.BookingPolicyReader>(); // MVP-013 provisioning preflight (read-only)
         services.TryAddSingleton<ILifecycleAttemptObserver, NoOpLifecycleAttemptObserver>();
 
         // MVP-008 staff manual calendar blocks (DEC-021).

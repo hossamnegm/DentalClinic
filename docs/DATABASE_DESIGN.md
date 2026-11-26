@@ -1,8 +1,11 @@
 # PostgreSQL booking data model (draft)
 
 ## Core entities
-- Doctors: Id, Name, IsActive, TimeZoneId? (normally clinic-level).
-- Services: Id, Name, DurationMinutes, BufferMinutes, Price?, IsActive.
+- Doctors: Id, Name, IsActive, Version, ProvisioningKey? (the clinic time zone is the global policy, DEC-024).
+- Services: Id, Name, DurationMinutes, BufferMinutes, Price? (NULL = not set; no currency), IsActive, Version, ProvisioningKey?.
+- ProvisioningKey (MVP-013, DEC-025): stable reconciliation key of the approved clinic profile (`doctor.ahmed-hashem`,
+  `service.root-canal`, …), set only by the owner-run `clinic provision` command; NULL for admin-created rows; unique
+  partial index and a format CHECK. See [CLINIC_PROFILE.md](CLINIC_PROFILE.md).
 - DoctorServices: DoctorId, ServiceId; composite key.
 - DoctorWorkingHours: Id, DoctorId, Weekday, StartLocalTime, EndLocalTime; support split shifts.
 - DoctorScheduleExceptions: Id, DoctorId, LocalDate, StartLocalTime?, EndLocalTime?, Kind (closed/override/open), reason.

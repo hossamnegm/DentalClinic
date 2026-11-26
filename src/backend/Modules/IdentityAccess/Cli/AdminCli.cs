@@ -186,6 +186,26 @@ public static partial class AdminCli
         }
     }
 
+    /// <summary>
+    /// The id of the ACTIVE <c>clinic_admin</c> account with this username, or null. The host uses it to attribute other
+    /// modules' owner-run commands (MVP-013 clinic provisioning) to a real staff account in their audit trail.
+    /// </summary>
+    public static async Task<Guid?> FindActiveAdminIdAsync(IServiceProvider services, string username, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(username);
+        var normalized = AdminSignInService.Normalize(username);
+        if (!UsernameFormat().IsMatch(normalized))
+        {
+            return null;
+        }
+
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var account = await db.StaffAccounts.AsNoTracking()
+            .SingleOrDefaultAsync(a => a.Username == normalized && a.IsActive && a.Role == StaffRoles.ClinicAdmin, cancellationToken);
+        return account?.Id;
+    }
+
     private static string? ReadNewPassword(ISecretReader secrets, string username, TextWriter output)
     {
         var password = secrets.ReadSecret("New password (input hidden): ");
