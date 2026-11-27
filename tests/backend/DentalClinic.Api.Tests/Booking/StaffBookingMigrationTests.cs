@@ -64,7 +64,7 @@ public sealed class StaffBookingMigrationTests(PostgresDatabaseFixture database)
 
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => booking.GetService<IMigrator>().MigrateAsync(BookingBefore, cancellationToken: Ct));
         Assert.Contains("Cannot roll back StaffBooking", FindPostgresException(refused)?.MessageText ?? refused.Message, StringComparison.Ordinal);
-        Assert.Equal(["20261126095722_BookingSettings"], await booking.Database.GetPendingMigrationsAsync(Ct)); // only the empty later migration rolled back
+        Assert.Equal(["20261126095722_BookingSettings", "20261126154444_AppointmentOperations"], await booking.Database.GetPendingMigrationsAsync(Ct)); // only the empty later migration rolled back
         Assert.Equal(["patient", "staff"], await QueryStringsAsync(connection, "SELECT source FROM booking.appointments ORDER BY source"));
         Assert.Equal(["1"], await QueryStringsAsync(connection, "SELECT count(*)::text FROM booking.staff_bookings"));
     }

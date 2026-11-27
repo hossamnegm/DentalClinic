@@ -241,4 +241,73 @@ describe('appointment detail dialog', () => {
     expect(query('dialog')?.hasAttribute('open')).toBe(false);
     expect(query('dialog')?.textContent).not.toContain('+15550100001');
   });
+  /** Closes the dialog and opens the same appointment again with another server answer. */
+  async function reopen(overrides: Partial<AdminAppointmentDetail>): Promise<void> {
+    button('إغلاق').click();
+    await settle();
+    query<HTMLButtonElement>('dc-appointment-item button.details')!.click();
+    (await nextRequest((r) => r.request.url === URL, 'detail')).flush(detail(overrides));
+    await settle();
+  }
+
+  it('No-show is offered only when the server allows it, needs an explicit confirmation and keeps the time reserved', async () => {
+    await reopen({ allowedActions: ['checked_in', 'cancel', 'no_show'], noShowAllowedFromUtc: '2030-01-06T08:15:00Z' });
+    button('تسجيل عدم الحضور').click();
+    await settle();
+
+    expect(http().match((r) => r.url.endsWith('/status'))).toEqual([]); // nothing sent before the confirmation
+    expect(query('dialog')?.textContent).toContain('سيبقى وقت هذا الموعد محجوزًا');
+    expect(query('dialog')?.textContent).toContain('لا يمكن التراجع');
+    button('تأكيد عدم الحضور').click();
+    const post = await command('status');
+
+    expect(post.request.body).toEqual({ status: 'no_show', expectedVersion: 1 });
+    expect(post.request.headers.get('Idempotency-Key')).toMatch(/^[A-Za-z0-9-]{16,}$/);
+    post.flush({ reference: ITEM.reference, status: 'no_show', version: 2 });
+    (await nextRequest((r) => r.request.url === '/api/admin/appointments', 'list reload')).flush(page([{ ...ITEM, status: 'no_show', version: 2 }]));
+    (await nextRequest((r) => r.request.url === URL, 'detail reload')).flush(detail({ status: 'no_show', version: 2, allowedActions: [] }));
+    await settle();
+
+    expect(query('dialog [role="status"]')?.textContent).toContain('بقي وقت الموعد محجوزًا');
+    expect(query('dialog')?.textContent).toContain('لم يحضر');
+    expect(query('dialog')?.textContent).toContain('لا توجد إجراءات متاحة');
+  });
+
+  it('before the grace the dialog has no No-show action, says when it becomes possible and can ask the server again', async () => {
+    await reopen({ allowedActions: ['checked_in', 'cancel'], noShowAllowedFromUtc: '2030-01-06T08:15:00Z' }); // started: no reschedule
+
+    expect(buttons().some((b) => b.textContent?.trim() === 'تسجيل عدم الحضور')).toBe(false);
+    expect(query('#no-show-pending')?.textContent).toContain('10:15');
+    button('تحديث').click();
+    (await nextRequest((r) => r.request.url === URL, 'refresh')).flush(detail({ allowedActions: ['checked_in', 'cancel', 'no_show'], noShowAllowedFromUtc: '2030-01-06T08:15:00Z' }));
+    await settle();
+    expect(button('تسجيل عدم الحضور')).toBeDefined();
+    expect(query('#no-show-pending')).toBeNull();
+  });
+
+  it('a too-early answer from the server is shown and offers a reload, never a fake success', async () => {
+    await reopen({ allowedActions: ['checked_in', 'cancel', 'no_show'], noShowAllowedFromUtc: '2030-01-06T08:15:00Z' });
+    button('تسجيل عدم الحضور').click();
+    await settle();
+    const note = query<HTMLTextAreaElement>('#no-show-reason')!;
+    note.value = 'Called twice, no answer';
+    note.dispatchEvent(new Event('input'));
+    button('تأكيد عدم الحضور').click();
+    const post = await command('status');
+    expect(post.request.body).toEqual({ status: 'no_show', reason: 'Called twice, no answer', expectedVersion: 1 });
+    post.flush({ code: 'booking.no_show_grace_not_elapsed' }, { status: 409, statusText: 'Conflict' });
+    await settle();
+
+    expect(query('dialog [role="alert"]')?.textContent).toContain('قبل مرور 15 دقيقة');
+    expect(query('dialog [role="status"]')).toBeNull();
+    expect(button('إعادة تحميل الموعد')).toBeDefined();
+  });
+
+  it('a future confirmed appointment shows no No-show hint, and an immediate staff booking shows its mode and reason', async () => {
+    expect(query('#no-show-pending')).toBeNull(); // the default detail can still be rescheduled: it has not started
+    await reopen({ source: 'staff', staffBookingMode: 'immediate', immediateBookingReason: 'Walk-in, doctor free now', allowedActions: [] });
+
+    expect(query('dialog')?.textContent).toContain('حجز فوري من الإدارة');
+    expect(query('dialog')?.textContent).toContain('Walk-in, doctor free now');
+  });
 });

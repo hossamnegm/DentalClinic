@@ -47,6 +47,7 @@ describe('staff booking', () => {
     source: 'staff',
     createdByStaffId: 'staff-1',
     createdAtUtc: '2030-01-05T10:00:00Z',
+    bookingMode: 'regular',
     ...overrides,
   });
 
@@ -322,5 +323,126 @@ describe('staff booking', () => {
     expect(text()).toContain('اكتب اسم المريض');
     expect(text()).toContain('بالصيغة الدولية');
     expect(http().match((r) => r.url === '/api/admin/appointments' && r.method === 'POST').length).toBe(0);
+  });
+  const nextImmediate = () =>
+    nextRequest((r) => r.request.url === '/api/admin/appointments/immediate-slots', 'GET /api/admin/appointments/immediate-slots');
+  const immediateSlots = (locals: string[]) => ({
+    doctorId: 'd-1',
+    serviceId: 's-1',
+    date: '2030-01-05',
+    timeZone: 'Africa/Cairo',
+    serverNowUtc: '2030-01-05T10:00:00Z',
+    slots: locals.map((hm) => {
+      const [h, m] = hm.split(':');
+      const utc = `2030-01-05T${String(Number(h) - 2).padStart(2, '0')}:${m}:00Z`;
+      return { startAtUtc: utc, endAtUtc: utc, startLocal: `2030-01-05T${hm}:00+02:00`, endLocal: `2030-01-05T${hm}:00+02:00` };
+    }),
+  });
+
+  /** Opens the form, picks Dr. Alpha / Checkup, switches to the immediate mode and answers its staff-only preview. */
+  async function openImmediate(): Promise<TestRequest> {
+    button('حجز موعد')!.click();
+    await settle();
+    (await nextRequest((r) => r.request.url === '/api/services', 'GET /api/services')).flush({
+      items: [{ id: 's-1', name: 'Checkup', durationMinutes: 30, doctorIds: ['d-1'] }],
+    });
+    await settle();
+    fill('#staff-doctor', 'd-1', 'change');
+    await settle();
+    fill('#staff-service', 's-1', 'change');
+    await settle();
+    await click('input[name="staff-mode"][value="immediate"]');
+    const preview = await nextImmediate();
+    expect(preview.request.params.get('doctorId')).toBe('d-1');
+    expect(preview.request.params.get('serviceId')).toBe('s-1');
+    expect(preview.request.params.has('date')).toBe(false); // today only, decided by the server
+    preview.flush(immediateSlots(['12:15', '12:30']));
+    await settle();
+    return preview;
+  }
+
+  it('immediate mode uses the staff-only preview for today, requires a reason and sends the mode and the reason', async () => {
+    await openImmediate();
+
+    expect(form().querySelector('#staff-date')).toBeNull();
+    expect(form().querySelector('#staff-immediate-date')?.textContent?.trim().length).toBeGreaterThan(0);
+    expect(form().textContent).toContain('يتجاوز مهلة الحجز المسبق فقط');
+    expect(http().match('/api/availability')).toEqual([]); // never the public endpoint in this mode
+    await click('input[name="staff-slot"][value="2030-01-05T10:15:00Z"]');
+    fill('#staff-patient-name', 'Fictional Patient');
+    fill('#staff-patient-phone', '+15550100901');
+    await settle();
+    await submit();
+    expect(http().match((r) => r.url === '/api/admin/appointments' && r.method === 'POST')).toEqual([]);
+    expect(form().textContent).toContain('اكتب سبب الحجز الفوري');
+    expect(form().querySelector('#staff-immediate-reason')?.getAttribute('aria-invalid')).toBe('true');
+
+    fill('#staff-immediate-reason', '  Walk-in, doctor free now ');
+    await settle();
+    await submit();
+    const post = await nextPost();
+    expect(post.request.body).toEqual({
+      patientName: 'Fictional Patient',
+      phone: '+15550100901',
+      doctorId: 'd-1',
+      serviceId: 's-1',
+      startAtUtc: '2030-01-05T10:15:00Z',
+      immediateBooking: true,
+      reason: 'Walk-in, doctor free now',
+    });
+    post.flush(receipt({ bookingMode: 'immediate', startAtUtc: '2030-01-05T10:15:00Z', startLocal: '2030-01-05T12:15:00+02:00', calendarDate: '2030-01-05' }),
+      { status: 201, statusText: 'Created' });
+    await settle();
+
+    expect(text()).toContain('تم تأكيد الحجز');
+    expect(text()).toContain('حجز فوري من الإدارة');
+  });
+
+  it('a lost immediate response retries the identical request with the same key; a new reason or mode is a new attempt', async () => {
+    await openImmediate();
+    await click('input[name="staff-slot"][value="2030-01-05T10:15:00Z"]');
+    fill('#staff-patient-name', 'Fictional Patient');
+    fill('#staff-patient-phone', '+15550100901');
+    fill('#staff-immediate-reason', 'Walk-in');
+    await settle();
+    await submit();
+    const first = await nextPost();
+    const key = first.request.headers.get('Idempotency-Key');
+    first.error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+    await settle();
+
+    await submit();
+    const retry = await nextPost();
+    expect(retry.request.headers.get('Idempotency-Key')).toBe(key);
+    expect(retry.request.body).toEqual(first.request.body);
+    retry.flush({ code: 'booking.temporarily_unavailable' }, { status: 503, statusText: 'Service Unavailable' });
+    await settle();
+
+    fill('#staff-immediate-reason', 'Walk-in, urgent pain');
+    await settle();
+    await submit();
+    const changed = await nextPost();
+    expect(changed.request.headers.get('Idempotency-Key')).not.toBe(key);
+    changed.flush({ code: 'booking.slot_not_bookable' }, { status: 422, statusText: 'Unprocessable Entity' });
+    await settle();
+    expect(text()).toContain('لم يعد هذا الوقت متاحًا');
+    (await nextImmediate()).flush(immediateSlots(['12:30'])); // the stale selection is cleared and the preview reloaded
+    await settle();
+    expect(form().querySelector<HTMLInputElement>('input[name="staff-slot"]:checked')).toBeNull();
+
+    await click('input[name="staff-mode"][value="regular"]'); // back to normal: public availability, no reason sent
+    expect(form().querySelector('#staff-immediate-reason')).toBeNull();
+    fill('#staff-date', '2030-01-06', 'change');
+    await settle();
+    const live = http().match((r) => r.url === '/api/availability').filter((r) => !r.cancelled); // older dates were cancelled
+    expect(live.map((r) => r.request.params.get('date'))).toEqual(['2030-01-06']);
+    live[0].flush(availability('2030-01-06', ['10']));
+    await settle();
+    await click('input[name="staff-slot"][value="2030-01-06T08:00:00Z"]');
+    await submit();
+    const normal = await nextPost();
+    expect(normal.request.body).not.toHaveProperty('immediateBooking');
+    expect(normal.request.body).not.toHaveProperty('reason');
+    expect(normal.request.headers.get('Idempotency-Key')).not.toBe(key);
   });
 });

@@ -8,6 +8,7 @@ import {
   AdminAppointmentDetail,
   AppointmentAction,
   COMMAND_ERROR_TEXT,
+  NO_SHOW_GRACE_MINUTES,
   RescheduleOptions,
   STATUS_ACTION_LABEL,
   STATUS_LABEL,
@@ -17,7 +18,7 @@ import {
   newOperationKey,
 } from './admin-appointments-api';
 
-type Mode = 'view' | 'cancel' | 'reschedule';
+type Mode = 'view' | 'cancel' | 'reschedule' | 'no_show';
 
 const ACTION_HISTORY_LABEL = { status_changed: 'تغيير الحالة', cancelled: 'إلغاء', rescheduled: 'نقل الموعد' } as const;
 
@@ -74,6 +75,17 @@ export class AppointmentDetailDialog {
   );
   protected readonly canCancel = computed(() => this.detail()?.allowedActions.includes('cancel') ?? false);
   protected readonly canReschedule = computed(() => this.detail()?.allowedActions.includes('reschedule') ?? false);
+  /** DEC-026: offered only when the server, with its own clock, says the 15-minute grace has passed. */
+  protected readonly canNoShow = computed(() => this.detail()?.allowedActions.includes('no_show') ?? false);
+  /**
+   * The appointment has started (the server no longer offers a reschedule) but the grace has not passed yet: show
+   * when No-show becomes possible. Re-opening or refreshing asks the server again; it never unlocks by itself.
+   */
+  protected readonly noShowFrom = computed(() => {
+    const d = this.detail();
+    if (!d || d.status !== 'confirmed' || this.canNoShow() || d.allowedActions.includes('reschedule') || !d.noShowAllowedFromUtc) return null;
+    return shiftLocalTime(d.startLocal, NO_SHOW_GRACE_MINUTES);
+  });
   protected readonly actionLabel = (action: AppointmentAction) => STATUS_ACTION_LABEL[action] ?? action;
 
   /** Opens the dialog for one appointment reference and loads it from the server. */
@@ -119,6 +131,16 @@ export class AppointmentDetailDialog {
   protected startCancel(): void {
     this.resetForm();
     this.mode.set('cancel');
+  }
+
+  protected startNoShow(): void {
+    this.resetForm();
+    this.mode.set('no_show');
+  }
+
+  protected confirmNoShow(): Promise<void> {
+    const reason = this.reason().trim();
+    return this.send('status', reason ? { status: 'no_show', reason } : { status: 'no_show' });
   }
 
   protected startReschedule(): void {
@@ -180,6 +202,7 @@ export class AppointmentDetailDialog {
     return this.send('status', { status });
   }
 
+
   protected confirmCancel(): Promise<void> {
     if (!this.reason().trim()) {
       this.error.set('اكتب سبب الإلغاء.');
@@ -218,13 +241,23 @@ export class AppointmentDetailDialog {
           { headers: new HttpHeaders({ 'Idempotency-Key': this.attemptKey }) },
         ),
       );
-      this.notice.set(action === 'cancel' ? 'تم إلغاء الموعد.' : action === 'reschedule' ? 'تم نقل الموعد.' : 'تم تحديث حالة الموعد.');
+      this.notice.set(
+        action === 'cancel'
+          ? 'تم إلغاء الموعد.'
+          : action === 'reschedule'
+            ? 'تم نقل الموعد.'
+            : body['status'] === 'no_show'
+              ? 'تم تسجيل عدم حضور المريض. بقي وقت الموعد محجوزًا.'
+              : 'تم تحديث حالة الموعد.',
+      );
       this.resetForm();
       this.changed.emit();
       await this.load();
     } catch (error) {
       const code = error instanceof HttpErrorResponse && typeof error.error?.code === 'string' ? (error.error.code as string) : null;
-      this.stale.set(code === 'booking.appointment_version_mismatch' || code === 'booking.invalid_state_transition');
+      this.stale.set(
+        code === 'booking.appointment_version_mismatch' || code === 'booking.invalid_state_transition' || code === 'booking.no_show_grace_not_elapsed',
+      );
       if (code) this.attemptKey = null; // the server answered: the next submit is a new attempt
       this.error.set(this.messageFor(error));
       if (code === 'booking.slot_unavailable') {
@@ -264,4 +297,11 @@ export class AppointmentDetailDialog {
     this.selectedStart.set(null);
     this.attemptKey = null;
   }
+}
+
+/** "HH:mm" of a clinic-local ISO timestamp plus some minutes (display only; the server decides eligibility). */
+export function shiftLocalTime(isoLocal: string, minutes: number): string {
+  const [h, m] = isoLocal.slice(11, 16).split(':').map(Number);
+  const total = (h * 60 + m + minutes) % (24 * 60);
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }

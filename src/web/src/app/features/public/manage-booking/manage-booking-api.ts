@@ -7,7 +7,7 @@ export interface ManagementVerifyResponse {
 /** POST /api/manage-booking/lookup (200): only the verified booking; no name, phone or internal ids. */
 export interface ManagedBooking {
   readonly reference: string;
-  readonly status: 'confirmed' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled';
+  readonly status: 'confirmed' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled' | 'no_show';
   readonly version: number;
   readonly doctorName: string | null;
   readonly serviceName: string | null;
@@ -52,4 +52,5 @@ export const STATUS_LABEL: Record<ManagedBooking['status'], string> = {
   in_progress: 'قيد العلاج',
   completed: 'مكتمل',
   cancelled: 'ملغى',
+  no_show: 'لم يحضر',
 };

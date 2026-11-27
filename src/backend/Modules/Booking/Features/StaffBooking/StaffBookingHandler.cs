@@ -44,15 +44,33 @@ public sealed record StaffBookingReceipt(
     DateOnly CalendarDate,
     string Source,
     Guid CreatedByStaffId,
-    DateTime CreatedAtUtc);
+    DateTime CreatedAtUtc,
+    string BookingMode);
+
+/// <summary>
+/// The ONE rule for immediate staff bookings (MVP-014, DEC-026), used by the preview and by the command: the persisted
+/// policy with only the minimum lead time set to 0 (grid, hours, closures, buffer fit, DST and horizon unchanged), then
+/// only starts strictly after the server's now. A start equal to now, or in the past, never qualifies.
+/// </summary>
+internal static class ImmediateBookingRule
+{
+    public static IReadOnlyList<AvailableSlot> Calculate(
+        DoctorDaySchedule schedule, AvailabilityPolicy policy, IReadOnlyCollection<OccupiedInterval> occupied, DateTimeOffset now) =>
+        [.. AvailabilityCalculator.Calculate(schedule, policy with { MinimumLeadTimeMinutes = 0 }, occupied, now)
+            .Where(s => s.StartAtUtc > now.UtcDateTime)];
+}
 
 /// <param name="PhoneE164">Normalized E.164.</param>
 /// <param name="FullName">Trimmed.</param>
+/// <param name="ImmediateReason">MVP-014: non-null exactly for an immediate booking (trimmed, validated).</param>
 internal sealed record StaffBookingCommand(
-    Guid StaffAccountId, string IdempotencyKey, Guid DoctorId, Guid ServiceId, DateTime StartAtUtc, string PhoneE164, string FullName)
+    Guid StaffAccountId, string IdempotencyKey, Guid DoctorId, Guid ServiceId, DateTime StartAtUtc, string PhoneE164, string FullName,
+    string? ImmediateReason = null)
 {
-    /// <summary>Never print PII.</summary>
-    public override string ToString() => $"StaffBookingCommand {{ StaffAccountId = {StaffAccountId}, DoctorId = {DoctorId} }}";
+    public bool IsImmediate => ImmediateReason is not null;
+
+    /// <summary>Never print PII or the reason.</summary>
+    public override string ToString() => $"StaffBookingCommand {{ StaffAccountId = {StaffAccountId}, DoctorId = {DoctorId}, Immediate = {IsImmediate} }}";
 }
 
 internal abstract record StaffBookingOutcome
@@ -198,6 +216,11 @@ internal sealed partial class StaffBookingHandler(
             return (Fail(BookingFailure.DateInPast), null);
         }
 
+        if (command.IsImmediate && localDate != today)
+        {
+            return (Fail(BookingFailure.ImmediateBookingNotSameDay), null); // later days use a normal booking
+        }
+
         if (localDate > today.AddDays(policy.MaximumDaysAhead))
         {
             return (Fail(BookingFailure.DateBeyondWindow), null);
@@ -213,10 +236,14 @@ internal sealed partial class StaffBookingHandler(
         }
 
         var schedule = lookup.Schedule!;
-        var slot = AvailabilityCalculator.Calculate(schedule, policy, [], nowOffset).FirstOrDefault(s => s.StartAtUtc == command.StartAtUtc);
+        // Immediate mode (DEC-026) bypasses ONLY the minimum lead time, with the fresh clock: start > now.
+        var candidates = command.IsImmediate
+            ? ImmediateBookingRule.Calculate(schedule, policy, [], nowOffset)
+            : AvailabilityCalculator.Calculate(schedule, policy, [], nowOffset);
+        var slot = candidates.FirstOrDefault(s => s.StartAtUtc == command.StartAtUtc);
         if (slot is null)
         {
-            return (Fail(BookingFailure.SlotNotBookable), null); // hours, closure, break, grid, buffer, lead time, horizon, DST
+            return (Fail(BookingFailure.SlotNotBookable), null); // hours, closure, break, grid, buffer, lead time (normal), past/now, horizon, DST
         }
 
         // 4. Patient: created or reused by Patients, inside THIS transaction (rolled back with any later failure).
@@ -236,7 +263,8 @@ internal sealed partial class StaffBookingHandler(
         db.Appointments.Add(appointment);
         db.StaffBookings.Add(new StaffBookingRecord(
             Guid.CreateVersion7(), appointment.Id, command.StaffAccountId, command.IdempotencyKey, fingerprint, patient.PatientId,
-            patient.Outcome == StaffPatientOutcome.Created ? StaffBookingRecord.PatientCreated : StaffBookingRecord.PatientReused, now));
+            patient.Outcome == StaffPatientOutcome.Created ? StaffBookingRecord.PatientCreated : StaffBookingRecord.PatientReused, now,
+            command.ImmediateReason));
         // Same confirmation event as online bookings: delivered only if an approved transport is configured, else pending.
         db.OutboxMessages.Add(new OutboxMessage(
             outboxId, OutboxMessage.AppointmentConfirmedType, $"appointment_confirmed:{appointment.Id}",
@@ -246,9 +274,19 @@ internal sealed partial class StaffBookingHandler(
             now));
         await db.SaveChangesAsync(cancellationToken);
         await observer.BeforeCommitAsync(attempt, cancellationToken);
+
+        // Immediate mode (DEC-026): the start must still be strictly after the server's now at COMMIT time, not only when
+        // the slot was validated. Patient registration, lock waits and the writes above take time; if the start was
+        // reached meanwhile, returning here disposes the uncommitted transaction, so the patient, calendar entry,
+        // appointment, staff record and outbox message are all rolled back.
+        if (command.IsImmediate && slot.StartAtUtc <= clock.GetUtcNow().UtcDateTime)
+        {
+            return (Fail(BookingFailure.SlotNotBookable), null);
+        }
+
         await transaction.CommitAsync(cancellationToken);
 
-        LogBooked(logger, appointment.Id, appointment.DoctorId, patient.Outcome == StaffPatientOutcome.Created);
+        LogBooked(logger, appointment.Id, appointment.DoctorId, patient.Outcome == StaffPatientOutcome.Created, command.IsImmediate);
         return (new StaffBookingOutcome.Booked(appointment.Id, Replayed: false), slot);
     }
 
@@ -286,7 +324,8 @@ internal sealed partial class StaffBookingHandler(
             DateOnly.FromDateTime(Local(appointment.StartAtUtc, calendarZone).DateTime),
             BookingDbContext.SourceToDatabase(appointment.Source),
             record.StaffAccountId,
-            appointment.CreatedAtUtc);
+            appointment.CreatedAtUtc,
+            record.BookingMode);
     }
 
     private async Task<bool> IsOccupiedAsync(Guid doctorId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken)
@@ -297,17 +336,42 @@ internal sealed partial class StaffBookingHandler(
             .AnyAsync(e => e.DoctorId == doctorId && e.IsActive && e.StartAtUtc < endUtc && e.EndAtUtc > startUtc, cancellationToken);
     }
 
-    /// <summary>Every material input, hashed: the record never holds the phone or name in plaintext.</summary>
-    internal static byte[] Fingerprint(StaffBookingCommand c) =>
-        SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|',
-            "v1", "staff_booking", c.DoctorId.ToString("D"), c.ServiceId.ToString("D"),
-            c.StartAtUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", System.Globalization.CultureInfo.InvariantCulture),
-            c.PhoneE164, c.FullName)));
+    /// <summary>
+    /// Every material input, hashed: the record never holds the phone or name in plaintext.
+    /// <list type="bullet">
+    /// <item><b>Normal booking, format v1 (unchanged since MVP-010):</b>
+    ///   <c>SHA-256(UTF-8("v1|staff_booking|{doctor:D}|{service:D}|{startUtc:yyyy-MM-ddTHH:mm:ss.fffffffZ}|{phoneE164}|{fullName}"))</c>.
+    ///   Byte-identical to every existing record, so historic retries keep replaying. Only its LAST field is free text
+    ///   (the others have fixed formats and E.164 has no '|'), so it is unambiguous among normal bookings.</item>
+    /// <item><b>Immediate booking, format v2 (MVP-014):</b> a different domain prefix, then every field length-framed,
+    ///   <c>SHA-256(UTF-8("v2:staff_booking:immediate" LF + for each of [doctor, service, startUtc, phoneE164, fullName,
+    ///   reason]: "{UTF-16 length}:{value}" LF))</c>. No v2 input starts with "v1|", so it never equals a v1 input, and the
+    ///   length prefixes make names or reasons containing '|', ':' or newlines unambiguous. Another mode, name or reason
+    ///   under the same key is always an idempotency conflict, never a replay of a different booking.</item>
+    /// </list>
+    /// </summary>
+    internal static byte[] Fingerprint(StaffBookingCommand c)
+    {
+        var start = c.StartAtUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", System.Globalization.CultureInfo.InvariantCulture);
+        if (!c.IsImmediate)
+        {
+            return SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|',
+                "v1", "staff_booking", c.DoctorId.ToString("D"), c.ServiceId.ToString("D"), start, c.PhoneE164, c.FullName)));
+        }
+
+        var canonical = new StringBuilder("v2:staff_booking:").Append(StaffBookingRecord.ImmediateMode).Append('\n');
+        foreach (var field in new[] { c.DoctorId.ToString("D"), c.ServiceId.ToString("D"), start, c.PhoneE164, c.FullName, c.ImmediateReason! })
+        {
+            canonical.Append(field.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(':').Append(field).Append('\n');
+        }
+
+        return SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString()));
+    }
 
     private static StaffBookingOutcome.Failed Fail(BookingFailure failure) => new(failure);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Appointment {AppointmentId} booked by staff for doctor {DoctorId} (new patient: {NewPatient}).")]
-    private static partial void LogBooked(ILogger logger, Guid appointmentId, Guid doctorId, bool newPatient);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Appointment {AppointmentId} booked by staff for doctor {DoctorId} (new patient: {NewPatient}, immediate: {Immediate}).")]
+    private static partial void LogBooked(ILogger logger, Guid appointmentId, Guid doctorId, bool newPatient, bool immediate);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Staff booking transaction deadlocked (attempt {Attempt}); retrying the whole transaction.")]
     private static partial void LogDeadlock(ILogger logger, int attempt);

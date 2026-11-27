@@ -1,4 +1,4 @@
-import { HttpClient, HttpHeaders, httpResource } from '@angular/common/http';
+import { HttpClient, HttpHeaders, HttpResourceRequest, httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, WritableSignal, computed, inject, input, output, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Icon } from '../../../shared/ui/icon/icon';
@@ -15,7 +15,17 @@ import {
 } from '../../public/booking/booking-api';
 import { AttemptKey } from '../clinic/clinic-admin-api';
 import { STATUS_LABEL } from './admin-appointments-api';
-import { PATIENT_NAME_MAX, PATIENT_NAME_MIN, STAFF_BOOKING_URL, StaffBookingReceipt, staffBookingError } from './staff-booking-api';
+import {
+  IMMEDIATE_REASON_MAX,
+  IMMEDIATE_SLOTS_URL,
+  ImmediateSlotsResponse,
+  PATIENT_NAME_MAX,
+  PATIENT_NAME_MIN,
+  STAFF_BOOKING_URL,
+  StaffBookingMode,
+  StaffBookingReceipt,
+  staffBookingError,
+} from './staff-booking-api';
 
 /**
  * Staff booking (MVP-010, DEC-023): doctor → eligible service → clinic-local date → a time from the server's real
@@ -29,6 +39,9 @@ import { PATIENT_NAME_MAX, PATIENT_NAME_MIN, STAFF_BOOKING_URL, StaffBookingRece
  *   meanwhile is reported as such, never as a new booking. The stored (not the typed) patient name is shown.
  * - Availability requests are cancelled when the selection changes, so a late answer cannot overwrite a newer one.
  * - Nothing is stored in the browser; patient data lives in this component only.
+ * - MVP-014 «حجز فوري من الإدارة»: an explicit mode for TODAY inside the minimum lead time, with a mandatory
+ *   administrative reason. Its times come from the staff-only preview (never the public endpoint); it bypasses only
+ *   the lead time, never hours, grid, closures, blocks or occupancy. Changing mode or reason is a new attempt.
  */
 @Component({
   selector: 'dc-staff-booking-form',
@@ -50,6 +63,9 @@ export class StaffBookingForm implements OnInit {
 
   protected readonly nameMin = PATIENT_NAME_MIN;
   protected readonly nameMax = PATIENT_NAME_MAX;
+  protected readonly reasonMax = IMMEDIATE_REASON_MAX;
+  protected readonly mode = signal<StaffBookingMode>('regular');
+  protected readonly reason = signal('');
   protected readonly doctorId = signal('');
   protected readonly serviceId = signal('');
   protected readonly date = signal('');
@@ -71,21 +87,27 @@ export class StaffBookingForm implements OnInit {
   });
   protected readonly service = computed(() => this.services().find((s) => s.id === this.serviceId()) ?? null);
 
-  /** Re-requested (the previous request cancelled) whenever doctor, service or date changes. */
-  protected readonly availability = httpResource<AvailabilityResponse>(() => {
+  /**
+   * Re-requested (the previous request cancelled) whenever mode, doctor, service or date changes. Normal mode uses the
+   * public availability (lead time applies); immediate mode uses the staff-only preview for today.
+   */
+  protected readonly availability = httpResource<AvailabilityResponse | ImmediateSlotsResponse>((): HttpResourceRequest | undefined => {
     const doctorId = this.doctorId();
     const serviceId = this.service()?.id;
+    if (!doctorId || !serviceId) return undefined;
+    if (this.mode() === 'immediate') return { url: IMMEDIATE_SLOTS_URL, params: { doctorId, serviceId } };
     const date = this.date();
-    return doctorId && serviceId && /^\d{4}-\d{2}-\d{2}$/.test(date)
-      ? { url: '/api/availability', params: { doctorId, serviceId, date } }
-      : undefined;
+    return /^\d{4}-\d{2}-\d{2}$/.test(date) ? { url: '/api/availability', params: { doctorId, serviceId, date } } : undefined;
   });
+  /** Immediate mode: the server's clinic-local today (the only bookable day in that mode). */
+  protected readonly immediateDate = computed(() => (this.mode() === 'immediate' && this.availability.hasValue() ? this.availability.value().date : null));
   protected readonly availabilityProblem = computed(() => problemOf(this.availability.error()));
   protected readonly slots = computed(() => (this.availability.hasValue() ? this.availability.value().slots : []));
   protected readonly slot = computed(() => this.slots().find((s) => s.startAtUtc === this.slotStart()) ?? null);
-  protected readonly window = computed(() =>
-    this.availability.hasValue() ? this.availability.value().bookingWindow : (this.availabilityProblem()?.bookingWindow ?? null),
-  );
+  protected readonly window = computed(() => {
+    const value = this.availability.hasValue() ? this.availability.value() : null;
+    return value && 'bookingWindow' in value ? value.bookingWindow : (this.availabilityProblem()?.bookingWindow ?? null);
+  });
   protected readonly timeZone = computed(() => (this.availability.hasValue() ? this.availability.value().timeZone : null));
 
   protected readonly format = { formatLongDate, formatMinutes, localTime };
@@ -125,6 +147,19 @@ export class StaffBookingForm implements OnInit {
     this.selectionChanged();
   }
 
+  protected setMode(value: StaffBookingMode): void {
+    if (value === this.mode()) return;
+    this.mode.set(value);
+    this.reason.set('');
+    this.fieldErrors.set({});
+    this.selectionChanged();
+  }
+
+  protected setReason(value: string): void {
+    this.reason.set(value);
+    this.newAttempt();
+  }
+
   protected setSlot(value: string): void {
     this.slotStart.set(value);
     this.newAttempt();
@@ -155,6 +190,11 @@ export class StaffBookingForm implements OnInit {
     if (!this.doctorId() || !this.service() || !slot) {
       errors['slot'] = 'اختر الطبيب والخدمة واليوم ثم وقتًا متاحًا.';
     }
+    const immediate = this.mode() === 'immediate';
+    const reason = this.reason().trim();
+    if (immediate && (reason.length < 1 || reason.length > IMMEDIATE_REASON_MAX)) {
+      errors['reason'] = `اكتب سبب الحجز الفوري (حتى ${IMMEDIATE_REASON_MAX} حرف، بدون تفاصيل طبية).`;
+    }
     this.fieldErrors.set(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -166,7 +206,14 @@ export class StaffBookingForm implements OnInit {
       const receipt = await firstValueFrom(
         this.http.post<StaffBookingReceipt>(
           STAFF_BOOKING_URL,
-          { patientName: name, phone, doctorId: this.doctorId(), serviceId: this.service()!.id, startAtUtc: slot!.startAtUtc },
+          {
+            patientName: name,
+            phone,
+            doctorId: this.doctorId(),
+            serviceId: this.service()!.id,
+            startAtUtc: slot!.startAtUtc,
+            ...(immediate ? { immediateBooking: true, reason } : {}),
+          },
           { headers: new HttpHeaders({ 'Idempotency-Key': this.key.get() }) },
         ),
       );
@@ -190,7 +237,11 @@ export class StaffBookingForm implements OnInit {
         this.slotStart.set('');
         this.servicesResource.reload();
       } else if (kind === 'invalid') {
-        this.fieldErrors.set(Object.fromEntries(fields.map((f) => [f === 'doctorId' || f === 'serviceId' || f === 'startAtUtc' ? 'slot' : f, 'راجع هذا الحقل.'])));
+        this.fieldErrors.set(
+          Object.fromEntries(
+            fields.map((f) => [f === 'doctorId' || f === 'serviceId' || f === 'startAtUtc' ? 'slot' : f === 'immediateBooking' ? 'reason' : f, 'راجع هذا الحقل.']),
+          ),
+        );
       }
     } finally {
       this.busy.set(false);
@@ -203,6 +254,7 @@ export class StaffBookingForm implements OnInit {
     this.patientName.set('');
     this.phone.set('');
     this.slotStart.set('');
+    this.reason.set('');
     this.error.set(null);
     this.fieldErrors.set({});
     this.key.reset();

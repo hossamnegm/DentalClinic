@@ -141,7 +141,7 @@ rules marked below remain owner decisions.
   | `completed`, `cancelled` | none (terminal) |
 
   - Forward-only: no rewinds, no changes after a terminal state. Otherwise `409 booking.invalid_state_transition`.
-  - **NoShow is reserved** and not implemented until the owner sets its timing rule.
+  - **NoShow is reserved** and not implemented until the owner sets its timing rule. *(Resolved by DEC-026, MVP-014: manual No-show from start + 15 min.)*
   - There is no time rule for check-in or for completing an appointment (e.g. a grace period); that is an owner
     decision.
 - **Routes** (host `/api/admin` group: `clinic_admin`, origin + antiforgery, `no-store`):
@@ -204,7 +204,7 @@ rules marked below remain owner decisions.
 - **Migration** `AppointmentLifecycle`:
   - It adds the status values, `version`, both tables and the trigger. It is additive.
   - **Rollback is refused** (no data lost) once any appointment left `confirmed` or any history exists.
-- **Unresolved (owner):** NoShow; check-in grace and time windows; patient cancellation notice, fees and refunds;
+- **Unresolved (owner):** NoShow *(resolved by DEC-026)*; check-in grace and time windows; patient cancellation notice, fees and refunds;
   whether in-progress appointments can be cancelled (not allowed here); notification content and delivery for
   staff changes; staff names in the history (only account ids are shown).
 
@@ -329,7 +329,7 @@ DEC-022 — Patient self-service lookup and cancellation (MVP-009). **Proposed**
   unchanged. The admin timeline shows "by the patient". No staff id is ever fabricated.
 - **Migrations:** Patients `PatientManagementProofs` (additive; rollback drops only short-lived proofs, which just
   forces re-verification). Booking `PatientSelfService` (additive; rollback refused once a patient cancellation exists).
-- **Still open (owner):** clinic timezone confirmation, NoShow and late-arrival policy, notification content and
+- **Still open (owner):** clinic timezone confirmation, NoShow and late-arrival policy *(both resolved later: DEC-024, DEC-026)*, notification content and
   provider, any patient rescheduling, and all other Staff Booking rules.
 
 DEC-023 — Staff booking from the admin portal (MVP-010). **Proposed** (implements owner-approved policies).
@@ -433,7 +433,7 @@ DEC-024 — Database-backed booking policy edited in the admin portal (MVP-012, 
   bounds from the server's `limits`, sends `expectedVersion`; 412 and uncertain outcomes block saving until an explicit
   reload; nothing in browser storage.
 - **Deferred:** clinic doctor/service/hours data provisioning, the per-service buffer set-up (existing service UI), the
-  staff-only immediate booking exception, No-show grace, reports, public brand/content, notification provider, a
+  staff-only immediate booking exception and No-show grace *(both implemented by DEC-026, MVP-014)*, reports, public brand/content, notification provider, a
   clinic time zone editor, and prelaunch stabilization.
 
 DEC-025 — Owner-approved clinic data and its provisioning (MVP-013, Issue #28). **Proposed** (implements owner-approved facts).
@@ -469,3 +469,50 @@ DEC-025 — Owner-approved clinic data and its provisioning (MVP-013, Issue #28)
   reading Booking tables.
 - **Deferred:** prices and their display, holidays, marketing copy and media, OTP/messaging vendor (public online
   booking stays off in production), doctor login/role, the public website pages, SEO and prelaunch stabilization.
+
+DEC-026 — Appointment Operations: manual No-show with a 15-minute grace and audited immediate staff booking (MVP-014, Issue #30). **Proposed** (implements owner-approved policies).
+- **No-show (owner-approved):** staff may record `no_show` for a **confirmed** appointment at or after its booked UTC
+  start **+ 15 minutes** (`NoShowPolicy`). The grace is an exact UTC duration on the server clock, judged inside the
+  command transaction after the idempotency replay check and the row/version lock. At 14:59 the answer is
+  `409 booking.no_show_grace_not_elapsed` with no writes; at exactly 15:00 the change is accepted.
+  - It is never automatic: there is no job, no auto-cancel and no change of status from lateness alone.
+  - A late patient not marked No-show can still be checked in.
+  - The grace is a V1 operational constant, not a setting. The booking-settings form still edits only grid, lead and
+    horizon.
+- **Transitions:** only `confirmed -> no_show` is added (DEC-019 matrix otherwise unchanged). `completed`,
+  `cancelled` and `no_show` are terminal: no undo, cancel or reschedule after a No-show. An earlier attempt is a grace
+  error; any non-confirmed source is `409 booking.invalid_state_transition`.
+- **Occupancy:** No-show **keeps** the linked calendar entry active, with the same interval including the buffer, even
+  when recorded before the scheduled end. There are no penalties in V1.
+- **Audit and events:** existing `status_changed` history (actor, optional reason, versions, time), admin idempotency
+  record and the existing `booking.appointment_status_changed.v1` outbox event, all in one transaction. Retries are
+  exact replays. Payloads carry no reason or patient data, and no new dispatch behaviour is added.
+  - `allowedActions` is time-aware, and the detail view exposes `noShowAllowedFromUtc`.
+  - The UI asks for an explicit confirmation that the time will not reopen.
+  - Patient self-service shows the status read-only (no new action).
+- **Immediate staff booking (owner-approved):** an authenticated `clinic_admin` may book **today** inside the minimum
+  lead time with `immediateBooking: true` and a mandatory administrative reason (1-500 characters).
+  - It bypasses **only** the lead time. The persisted policy is projected with lead = 0, then only starts strictly
+    after the server's now (`ImmediateBookingRule`, shared by preview and command).
+  - Grid, eligibility, hours, closures, blocks, occupancy, duration + buffer fit, DST and horizon still apply.
+  - There is no past, current-instant, off-grid, after-hours, weekend or other-day override.
+  - Normal staff bookings and every patient booking keep the lead time unchanged. The public API cannot opt in.
+- **Commit path:** unchanged lock order (policy S -> staff key -> doctor schedule S -> fresh validation -> patient
+  registration -> calendar entry (exclusion arbiter) -> appointment + staff record + outbox -> commit, bounded deadlock
+  retries). The immediate `start > now` rule is checked again with a fresh server clock after every write, right
+  before COMMIT. A start reached meanwhile (slow patient registration or lock waits) is `422 booking.slot_not_bookable`
+  and the whole transaction rolls back (patient, entry, appointment, staff record, outbox).
+- **Evidence:** additive `staff_bookings.booking_mode` (`regular` default for every existing row, `immediate`) and
+  `immediate_reason`, tied by a CHECK and append-only (existing trigger).
+  - The mode and reason are part of the idempotency fingerprint: changing them under the same key is a conflict.
+  - Normal bookings keep the historical v1 fingerprint byte for byte, so existing records keep replaying.
+  - Immediate bookings use a versioned v2: a distinct domain prefix `v2:staff_booking:immediate`, then every field as
+    `{length}:{value}` plus LF. A `|` in a name or reason can therefore never make two different requests hash alike.
+  - The reason is admin-only: in the detail view, never in receipts, events, outbox or logs.
+- **Preview:** `GET /api/admin/appointments/immediate-slots?doctorId=&serviceId=` (admin, `no-store`, fail closed).
+  The public availability and capabilities endpoints are untouched.
+- **Migration:** Booking `AppointmentOperations` (additive). It widens the status CHECKs with `no_show` and adds the two
+  columns and their CHECKs. Down refuses once any No-show or immediate booking exists.
+- **Out of scope:** reports and dashboards (Phase 3), public content (Phase 4), stabilization including the MVP-013
+  same-name rename race (Phase 5), SMS vendor (Phase 6), UAT and go-live (Phase 7). Also out: payments, penalties,
+  patient instant booking, after-hours booking and new roles.

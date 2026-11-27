@@ -111,7 +111,6 @@ public sealed class AppointmentLifecycleTests(PostgresDatabaseFixture database) 
     [Theory]
     [InlineData("cancelled")]
     [InlineData("confirmed")]
-    [InlineData("no_show")]
     [InlineData(null)]
     public async Task The_status_endpoint_rejects_non_forward_targets_with_400(string? target)
     {

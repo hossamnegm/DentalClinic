@@ -55,7 +55,7 @@ internal static partial class AppointmentCommandEndpoints
         var target = AppointmentTransitions.FromApi(request?.Status);
         if (target is null or AppointmentStatus.Confirmed or AppointmentStatus.Cancelled)
         {
-            errors["status"] = ["status must be checked_in, in_progress or completed (cancel with POST …/cancel)."];
+            errors["status"] = ["status must be checked_in, in_progress, completed or no_show (cancel with POST …/cancel)."];
         }
 
         return RunAsync(AppointmentAction.StatusChanged, reference, request?.ExpectedVersion, request?.Reason, reasonRequired: false,
@@ -212,6 +212,8 @@ internal static partial class AppointmentCommandEndpoints
             "Appointment changed.", "Someone changed this appointment after you loaded it. Reload it and try again."),
         LifecycleFailure.InvalidTransition => Problem(StatusCodes.Status409Conflict, "booking.invalid_state_transition",
             "Change not allowed.", "The appointment's current status does not allow this change."),
+        LifecycleFailure.NoShowGraceNotElapsed => Problem(StatusCodes.Status409Conflict, "booking.no_show_grace_not_elapsed",
+            "Too early for No-show.", $"A No-show can be recorded only {NoShowPolicy.GracePeriodMinutes} minutes or more after the scheduled start."),
         LifecycleFailure.NotReschedulable => Problem(StatusCodes.Status409Conflict, "booking.appointment_not_reschedulable",
             "Cannot be rescheduled.", "Only confirmed appointments that have not started can be rescheduled."),
         LifecycleFailure.UnchangedStart => Problem(StatusCodes.Status409Conflict, "booking.reschedule_unchanged",

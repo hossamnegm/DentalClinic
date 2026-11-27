@@ -72,7 +72,7 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
         {
             appointment.ToTable("appointments", t =>
             {
-                t.HasCheckConstraint("ck_appointments_status", "status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled')");
+                t.HasCheckConstraint("ck_appointments_status", "status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled', 'no_show')");
                 t.HasCheckConstraint("ck_appointments_version", "version >= 1");
                 t.HasCheckConstraint("ck_appointments_end_after_start", "end_at_utc > start_at_utc");
                 t.HasCheckConstraint("ck_appointments_duration", "duration_minutes > 0 AND buffer_minutes >= 0");
@@ -152,8 +152,8 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
             history.ToTable("appointment_history", t =>
             {
                 t.HasCheckConstraint("ck_appointment_history_action", "action IN ('status_changed', 'cancelled', 'rescheduled')");
-                t.HasCheckConstraint("ck_appointment_history_from_status", "from_status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled')");
-                t.HasCheckConstraint("ck_appointment_history_to_status", "to_status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled')");
+                t.HasCheckConstraint("ck_appointment_history_from_status", "from_status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled', 'no_show')");
+                t.HasCheckConstraint("ck_appointment_history_to_status", "to_status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled', 'no_show')");
                 t.HasCheckConstraint("ck_appointment_history_reason", $"reason IS NULL OR char_length(reason) BETWEEN 1 AND {AppointmentHistoryEntry.ReasonMaxLength}");
                 t.HasCheckConstraint("ck_appointment_history_intervals", "from_end_at_utc > from_start_at_utc AND to_end_at_utc > to_start_at_utc");
                 t.HasCheckConstraint("ck_appointment_history_version", "version_after >= 2");
@@ -233,6 +233,10 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
                 t.HasCheckConstraint("ck_staff_bookings_key_format", "idempotency_key ~ '^[A-Za-z0-9_-]{16,100}$'");
                 t.HasCheckConstraint("ck_staff_bookings_fingerprint_length", "octet_length(request_fingerprint) = 32");
                 t.HasCheckConstraint("ck_staff_bookings_patient_registration", "patient_registration IN ('created', 'reused')");
+                t.HasCheckConstraint("ck_staff_bookings_booking_mode", "booking_mode IN ('regular', 'immediate')");
+                t.HasCheckConstraint("ck_staff_bookings_immediate_reason",
+                    "(booking_mode = 'regular' AND immediate_reason IS NULL) OR " +
+                    "(booking_mode = 'immediate' AND immediate_reason IS NOT NULL AND length(btrim(immediate_reason)) BETWEEN 1 AND 500)");
             });
             record.HasKey(r => r.Id);
             record.Property(r => r.Id).ValueGeneratedNever();
@@ -240,6 +244,8 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
             record.Property(r => r.RequestFingerprint).IsRequired();
             record.Property(r => r.PatientRegistration).HasMaxLength(16).IsRequired();
             record.Property(r => r.CreatedAtUtc).HasColumnType("timestamp with time zone");
+            record.Property(r => r.BookingMode).HasMaxLength(16).HasDefaultValue(StaffBookingRecord.RegularMode).IsRequired();
+            record.Property(r => r.ImmediateReason).HasMaxLength(StaffBookingRecord.ImmediateReasonMaxLength);
             record.HasIndex(r => r.AppointmentId).IsUnique(); // one creation record per appointment
             record.HasIndex(r => new { r.StaffAccountId, r.IdempotencyKey }).IsUnique();
             record.HasOne<Appointment>().WithMany().HasForeignKey(r => r.AppointmentId).OnDelete(DeleteBehavior.Restrict);

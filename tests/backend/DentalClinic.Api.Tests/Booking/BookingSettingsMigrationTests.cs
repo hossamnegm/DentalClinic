@@ -107,7 +107,8 @@ public sealed class BookingSettingsMigrationTests(PostgresDatabaseFixture databa
 
         var refusedRollback = await Assert.ThrowsAnyAsync<Exception>(() => booking.GetService<IMigrator>().MigrateAsync(Before, cancellationToken: Ct));
         Assert.Contains("Cannot roll back BookingSettings", FindPostgresException(refusedRollback)?.MessageText ?? refusedRollback.Message, StringComparison.Ordinal);
-        Assert.Empty(await booking.Database.GetPendingMigrationsAsync(Ct));
+        // Only the later, empty MVP-014 migration rolled back before the refusal; BookingSettings and its audit stay.
+        Assert.Equal(["20261126154444_AppointmentOperations"], await booking.Database.GetPendingMigrationsAsync(Ct));
         Assert.Equal(["1"], await QueryStringsAsync(connection, "SELECT count(*)::text FROM booking.booking_policy_history"));
     }
 
