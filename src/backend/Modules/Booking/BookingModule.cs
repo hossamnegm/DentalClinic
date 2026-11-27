@@ -129,6 +129,7 @@ public static class BookingModule
         StaffBookingEndpoint.Map(admin);      // MVP-010: POST /api/admin/appointments (staff booking)
         CalendarBlockEndpoints.Map(admin);    // MVP-008: GET/POST /api/admin/calendar/blocks, POST …/{id}/release
         BookingSettingsEndpoints.Map(admin);  // MVP-012: GET/PUT /api/admin/booking-settings
+        Features.AdminReports.AppointmentReportEndpoint.Map(admin); // MVP-015: GET /api/admin/reports/appointments (read-only)
         return admin;
     }
 }

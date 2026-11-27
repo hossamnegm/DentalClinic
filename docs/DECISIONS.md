@@ -516,3 +516,48 @@ DEC-026 — Appointment Operations: manual No-show with a 15-minute grace and au
 - **Out of scope:** reports and dashboards (Phase 3), public content (Phase 4), stabilization including the MVP-013
   same-name rename race (Phase 5), SMS vendor (Phase 6), UAT and go-live (Phase 7). Also out: payments, penalties,
   patient instant booking, after-hours booking and new roles.
+
+DEC-027 — Exact appointment status report and dashboard summary (MVP-015, Issue #32). **Proposed** (implements owner-approved, limited reporting definitions).
+- **What is counted (owner-approved):** an exact **current snapshot**. It counts every appointment whose **current**
+  scheduled start falls in the chosen clinic-local date range, each **once**, by its **current** status.
+  - It is not "created in the range", not lifecycle events, and not a frozen picture of a past day.
+  - A later cancellation or status change changes the report on refresh.
+  - A reschedule across the boundary moves the same appointment to its current date.
+  - History and outbox rows are never counted.
+- **Figures:**
+  - four primary figures: total (all six statuses), completed, cancelled (staff and patient), no-show (counted once,
+    even though its time stays reserved, DEC-026);
+  - the remaining statuses, confirmed, checked_in and in_progress, are returned too;
+  - `total = confirmed + checkedIn + inProgress + completed + cancelled + noShow`;
+  - no money, demographics, outcomes, charts, exports, projections or multi-clinic data.
+- **Dates:** `from` and `to` are strict `yyyy-MM-dd`, inclusive, in the persisted clinic time zone (DEC-024,
+  `Africa/Cairo`).
+  - **UTC bounds:** half-open, from local midnight of `from` to local midnight of `to + 1`. Each boundary is converted
+    with that date's own offset (a skipped midnight moves to the first valid minute), so a DST day is 23 or 25 hours,
+    never a fixed 24.
+  - **Defaults:** `from` = the clinic-local today, `to` = `from`.
+  - **Validation:** `from <= to` and at most 366 inclusive days (a technical limit, not a business rule). Dates must lie
+    within the representable bounds 0001-01-02..9999-12-30 shared with the admin list.
+- **API:** `GET /api/admin/reports/appointments?from=&to=` on the protected `/api/admin` group (`clinic_admin`,
+  default-deny, `no-store`). Read-only, with no locks and no writes.
+  - **Response:** `{from, to, timeZone, total, confirmed, checkedIn, inProgress, completed, cancelled, noShow}`. No
+    references, names, phones or reasons.
+  - **Errors:** `400 admin.invalid_report_query` (RFC 9457 with field errors) and
+    `503 admin.clinic_timezone_not_configured` (no valid policy). There is never a speculative count.
+- **Query:** one statement, `SELECT status, count(*) FROM booking.appointments WHERE start_at_utc >= @from AND
+  start_at_utc < @to GROUP BY status`.
+  - It uses the existing `start_at_utc` index, one READ COMMITTED snapshot, and no pagination.
+  - There are no history, outbox, Clinic or Patients joins, no migration, no materialized view and no job.
+  - Separate requests are not claimed to be mutually consistent.
+- **UI:**
+  - `/admin/reports` (sidebar «التقارير»): two labelled native date inputs filled from the server's answer to the
+    first, date-less request (never the browser's zone), the four KPI cards, the remaining statuses, and an
+    explanation of the snapshot semantics;
+  - the latest selection wins and nothing is stored in the browser;
+  - the dashboard keeps its list-based sections and adds an exact "today" summary from the same endpoint, with a
+    link to the report;
+  - completed, cancelled and no-show appointments are no longer counted or shown as upcoming or "next";
+  - the week count stays list-based with its explicit "100+" marker.
+- **Deferred:** broader reporting policy (lifecycle-event reports, revenue, doctor/service filters, exports), public
+  identity and content (Phase 4), stabilization including the MVP-013 provisioning/rename caveat (Phase 5), SMS
+  integration (Phase 6), final UAT and go-live (Phase 7).

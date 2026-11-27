@@ -12,9 +12,11 @@ import {
   AdminAppointment,
   AdminAppointmentPage,
   AdminLoadError,
+  AppointmentStatus,
   adminLoadError,
   appointmentParams,
 } from '../appointments/admin-appointments-api';
+import { APPOINTMENT_REPORT_URL, AppointmentReport, REPORT_ERROR_TEXT, ReportError, reportError } from '../reports/admin-reports-api';
 import { AppointmentItem } from '../appointments/appointment-item';
 import { AdminAuth } from '../auth/admin-auth';
 
@@ -22,8 +24,16 @@ import { AdminAuth } from '../auth/admin-auth';
 const DASHBOARD_LIMIT = 100;
 
 /**
+ * Statuses that still need action: only these count as upcoming / "next". Completed, cancelled and no_show are final
+ * (DEC-019, DEC-026) and are never presented as upcoming work.
+ */
+const OPERATIONAL: ReadonlySet<AppointmentStatus> = new Set<AppointmentStatus>(['confirmed', 'checked_in', 'in_progress']);
+
+/**
  * Admin home: today's appointments and the coming week, from the real admin API (server default range, clinic time).
- * Counts are exact unless the week holds more than one page, which is said explicitly ("100+").
+ * The list-based counts are exact unless the week holds more than one page, which is said explicitly ("100+").
+ * MVP-015: today's exact status summary comes from the report aggregate (GET /api/admin/reports/appointments, no
+ * dates = the clinic's today), never from the first page of the list.
  */
 @Component({
   selector: 'dc-admin-dashboard-page',
@@ -95,6 +105,31 @@ const DASHBOARD_LIMIT = 100;
           </a>
         </section>
       }
+
+      <section class="dc-card summary" aria-labelledby="summary-title">
+        <div class="summary__header">
+          <h2 id="summary-title" class="dc-card__title">ملخص اليوم</h2>
+          <a class="dc-link" routerLink="/admin/reports">عرض التقارير</a>
+        </div>
+        @if (summaryLoading()) {
+          <span class="dc-skeleton summary-skeleton" aria-hidden="true"></span>
+        } @else if (summaryError()) {
+          <div class="error">
+            <p class="dc-hint" role="alert">{{ summaryErrorText() }}</p>
+            @if (summaryError() !== 'timezone' && summaryError() !== 'forbidden') {
+              <button type="button" class="dc-btn dc-btn--secondary" (click)="loadSummary()">إعادة المحاولة</button>
+            }
+          </div>
+        } @else if (summary(); as s) {
+          <ul class="summary__list" aria-label="عدد مواعيد اليوم حسب الحالة">
+            <li><span class="summary__label">الإجمالي</span><span class="summary__value">{{ s.total }}</span></li>
+            <li><span class="summary__label">المكتملة</span><span class="summary__value">{{ s.completed }}</span></li>
+            <li><span class="summary__label">الملغاة</span><span class="summary__value">{{ s.cancelled }}</span></li>
+            <li><span class="summary__label">عدم الحضور</span><span class="summary__value">{{ s.noShow }}</span></li>
+          </ul>
+          <p class="dc-hint">عدد دقيق لمواعيد اليوم حسب حالتها الحالية.</p>
+        }
+      </section>
     </div>
   `,
   styles: `
@@ -113,6 +148,45 @@ const DASHBOARD_LIMIT = 100;
     }
     .stat-skeleton {
       min-block-size: 6rem;
+    }
+    .summary {
+      display: grid;
+      gap: var(--dc-space-3);
+    }
+    .summary__header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: var(--dc-space-2);
+    }
+    .summary-skeleton {
+      min-block-size: 4rem;
+    }
+    .summary__list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--dc-space-3);
+      list-style: none;
+
+      @media (min-width: 40rem) {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+
+      li {
+        display: grid;
+        gap: var(--dc-space-1);
+      }
+    }
+    .summary__label {
+      color: var(--dc-color-text-muted);
+      font-size: var(--dc-text-sm);
+    }
+    .summary__value {
+      color: var(--dc-color-heading);
+      font-size: var(--dc-text-h3);
+      font-weight: var(--dc-weight-bold);
+      font-variant-numeric: tabular-nums;
     }
     .stat {
       display: grid;
@@ -173,6 +247,11 @@ export class AdminDashboardPage {
   protected readonly error = signal<AdminLoadError | null>(null);
   protected readonly page = signal<AdminAppointmentPage | null>(null);
   protected readonly status = signal('');
+  protected readonly summary = signal<AppointmentReport | null>(null);
+  protected readonly summaryLoading = signal(true);
+  protected readonly summaryError = signal<ReportError | null>(null);
+  protected readonly summaryErrorText = computed(() => (this.summaryError() ? REPORT_ERROR_TEXT[this.summaryError()!] : ''));
+  private summaryRequest = 0;
 
   protected readonly greeting = computed(() => {
     const name = this.auth.session()?.displayName;
@@ -183,9 +262,12 @@ export class AdminDashboardPage {
     const page = this.page();
     return page ? page.items.filter((item) => item.status !== 'cancelled' && item.calendarDate === page.from) : [];
   });
+  /**
+   * Upcoming work of the week: confirmed, checked-in and in-progress only. Completed, cancelled and no-show
+   * appointments stay visible in the calendar but are never counted or offered as "next" here.
+   */
+  protected readonly activeItems = computed(() => (this.page()?.items ?? []).filter((item) => OPERATIONAL.has(item.status)));
   /** Today is incomplete only if the page is cut off while still inside today. */
-  /** Cancelled appointments stay visible in the calendar but are not counted here. */
-  protected readonly activeItems = computed(() => (this.page()?.items ?? []).filter((item) => item.status !== 'cancelled'));
   protected readonly todayIsPartial = computed(() => {
     const page = this.page();
     return !!page?.nextCursor && page.items.every((item) => item.calendarDate === page.from);
@@ -201,10 +283,30 @@ export class AdminDashboardPage {
 
   constructor() {
     void this.load();
+    void this.loadSummary();
     inject(DestroyRef).onDestroy(() => {
       this.active = false;
       this.page.set(null); // drop private data with the page
+      this.summary.set(null);
     });
+  }
+
+  /** Today's exact counts (the server's clinic-local today); independent of the list, so one failing never hides the other. */
+  protected async loadSummary(): Promise<void> {
+    const id = ++this.summaryRequest;
+    this.summaryLoading.set(true);
+    this.summaryError.set(null);
+    try {
+      const report = await firstValueFrom(this.http.get<AppointmentReport>(APPOINTMENT_REPORT_URL));
+      if (!this.active || id !== this.summaryRequest) return;
+      this.summary.set(report);
+    } catch (error) {
+      if (!this.active || id !== this.summaryRequest) return;
+      this.summary.set(null);
+      this.summaryError.set(reportError(error));
+    } finally {
+      if (this.active && id === this.summaryRequest) this.summaryLoading.set(false);
+    }
   }
 
   protected countLabel(count: number, partial: boolean): string {

@@ -42,6 +42,7 @@ public sealed class ApiSurfaceTests
                 "GET /api/admin/calendar/blocks",
                 "GET /api/admin/doctors",
                 "GET /api/admin/doctors/{id}/schedule",
+                "GET /api/admin/reports/appointments",
                 "GET /api/admin/services",
                 "GET /api/availability",
                 "GET /api/booking/capabilities",

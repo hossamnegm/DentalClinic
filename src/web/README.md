@@ -16,7 +16,7 @@ app/
   shared/ui/                   brand-mark, brand-logo, icon, section-heading, empty-state
   layouts/                     public-layout, admin-layout (shells)
   features/public/             home, booking (presentation only) + public.routes.ts
-  features/admin/              auth (session service, interceptor, guards), login, dashboard, appointments, clinic, settings + admin.routes.ts
+  features/admin/              auth (session service, interceptor, guards), login, dashboard, appointments, clinic, reports, settings + admin.routes.ts
   features/not-found/
   testing/                     shared test helpers
 scripts/check-contrast.mjs     WCAG contrast check of the token palette (npm run check:contrast)
@@ -107,7 +107,8 @@ npm start            # http://localhost:4200  (or: npx ng serve --port 4300)
 | `/` | Home: hero, booking steps, planned capabilities, clinic information (shows "coming soon" until configured) |
 | `/book` | Service → doctor → day → time, then (only when `GET /api/booking/capabilities` says `onlineBooking`) name + E.164 phone → OTP code → **Confirm** (`POST /api/appointments` with an `Idempotency-Key`) → the server's receipt with the booking reference. With online booking off, confirmation is disabled and no patient data is requested. See the root README, "Trying a real booking locally". |
 | `/admin/login` | Staff sign-in (no registration, no recovery; accounts come from the owner CLI). |
-| `/admin` | Signed-in dashboard: today's appointments and counts for the next 7 days (real API, clinic time). Anonymous visitors are sent to `/admin/login`. |
+| `/admin` | Signed-in dashboard: today's appointments, upcoming counts for the next 7 days (confirmed/checked-in/in-progress only; "100+" when the page is full) and today's exact status summary from the report API (real API, clinic time). Anonymous visitors are sent to `/admin/login`. |
+| `/admin/reports` | MVP-015 (DEC-027): exact current-status counts for an inclusive clinic-local date range (defaults to the server's today); four KPI cards plus the other statuses. |
 | `/admin/appointments` | Week calendar (7 columns from 64rem, a day-by-day agenda on phones) and day list; doctor filter, reference lookup, search over loaded results, "load more"; appointment detail with status change, cancel and reschedule; staff booking; manual blocks. |
 | `/admin/doctors`, `/admin/services` | Doctors (+ working hours and closures) and services (duration, buffer, price), versioned edits. |
 | `/admin/booking-settings` | MVP-012 (DEC-024): slot grid, minimum lead time and booking horizon from the database policy, saved with `expectedVersion` (412 → explicit reload), clinic time zone read-only. |

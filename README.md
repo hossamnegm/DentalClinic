@@ -4,9 +4,9 @@ Arabic-first dental clinic website with online booking and a clinic administrati
 Requirements and architecture: [docs/](docs/) (start with [PRD](docs/PRD.md) and
 [ARCHITECTURE](docs/ARCHITECTURE.md)). Agent/reviewer rules: [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md).
 
-> Status (through MVP-014): public catalog, availability, phone verification (OTP), transactional booking and patient
+> Status (through MVP-015): public catalog, availability, phone verification (OTP), transactional booking and patient
 > self-service work **locally** with a development-only test transport. The admin portal has the appointment calendar
-> (status changes, cancel, reschedule, manual No-show after 15 minutes), staff booking (normal and same-day immediate with a reason), manual blocks, doctors/services/working hours/closures and the
+> (status changes, cancel, reschedule, manual No-show after 15 minutes), staff booking (normal and same-day immediate with a reason), manual blocks, exact appointment reports (`/admin/reports`, DEC-027), doctors/services/working hours/closures and the
 > **booking settings** (slot grid, lead time, horizon; database-backed, DEC-024). The approved clinic data (Dr Ahmed
 > Hashem, eight services, Sunday–Thursday 16:00–22:00) is provisioned by an owner-run command (MVP-013,
 > [docs/CLINIC_PROFILE.md](docs/CLINIC_PROFILE.md)). Online booking stays **disabled (fail closed)** in production until
