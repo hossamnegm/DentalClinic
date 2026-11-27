@@ -2,6 +2,22 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { AppointmentStatus } from './admin-appointments-api';
 
 export const STAFF_BOOKING_URL = '/api/admin/appointments';
+/** MVP-014 staff-only preview for the immediate mode (today, starts strictly after the server's now). */
+export const IMMEDIATE_SLOTS_URL = '/api/admin/appointments/immediate-slots';
+export const IMMEDIATE_REASON_MAX = 500;
+
+export type StaffBookingMode = 'regular' | 'immediate';
+
+/** GET /api/admin/appointments/immediate-slots?doctorId=&serviceId= */
+export interface ImmediateSlotsResponse {
+  readonly doctorId: string;
+  readonly serviceId: string;
+  /** Clinic-local today. */
+  readonly date: string;
+  readonly timeZone: string;
+  readonly serverNowUtc: string;
+  readonly slots: readonly { readonly startAtUtc: string; readonly endAtUtc: string; readonly startLocal: string; readonly endLocal: string }[];
+}
 export const PATIENT_NAME_MIN = 2;
 export const PATIENT_NAME_MAX = 100;
 
@@ -32,6 +48,8 @@ export interface StaffBookingReceipt {
   readonly source: 'staff';
   readonly createdByStaffId: string;
   readonly createdAtUtc: string;
+  /** MVP-014: 'immediate' when booked inside the lead time with a reason (the reason itself is not in the receipt). */
+  readonly bookingMode: StaffBookingMode;
 }
 
 export type SubmitErrorKind = 'slot' | 'catalog' | 'invalid' | 'unconfigured' | 'retry' | 'session';
@@ -48,6 +66,7 @@ export function staffBookingError(error: unknown): { message: string; kind: Subm
     case 'booking.slot_unavailable':
       return { message: 'حُجز هذا الوقت للتو أو حُجب. اختر وقتًا آخر من القائمة المحدّثة.', kind: 'slot', fields: [] };
     case 'booking.slot_not_bookable':
+    case 'booking.immediate_booking_same_day_only':
     case 'booking.date_in_past':
     case 'booking.date_beyond_booking_window':
       return { message: 'لم يعد هذا الوقت متاحًا للحجز (تغيّرت المواعيد أو الإعدادات). اختر وقتًا من القائمة المحدّثة.', kind: 'slot', fields: [] };

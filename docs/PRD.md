@@ -35,6 +35,9 @@ A public Arabic-first dental clinic website with self-service online booking and
    durations and a 10-minute buffer, NULL prices, Sunday–Thursday 16:00–22:00, no recurring break) is recorded in
    [CLINIC_PROFILE.md](CLINIC_PROFILE.md) and provisioned by an owner-run, previewed, idempotent command. Identity,
    contact and address facts are recorded there for the Public Website Completion phase, not yet published.
+10. Appointment operations (owner-approved, DEC-026, MVP-014): staff record a No-show manually from 15 minutes after
+   the scheduled start (terminal; the reserved time is not released; never automatic), and may make an audited
+   same-day immediate booking inside the minimum lead time with a mandatory reason, which bypasses only the lead time.
 
 ## Non-goals for first release
 Medical records, prescriptions, payments, inventory, multi-clinic tenancy, loyalty, and native apps.
@@ -52,7 +55,9 @@ Medical records, prescriptions, payments, inventory, multi-clinic tenancy, loyal
 ## Explicitly unresolved product decisions
 - Resolved in Issue #26 (DEC-024): clinic time zone `Africa/Cairo`; appointment grid, minimum lead time and booking
   horizon with the editable defaults 15 / 60 / 30. Clinic location details remain public-website content.
-- Staff cancellation policy, late arrival grace period and no-show policy (patient online cancellation: DEC-022).
+- Resolved in Issue #30 (DEC-026): late-arrival grace 15 minutes and a manual, staff-only No-show that keeps the time
+  reserved; staff immediate booking inside the lead time with a reason. Still open: staff cancellation policy, fees and
+  penalties (none in V1).
 - Resolved in Issue #28 (DEC-025): actual doctor, services, durations, buffers, working hours and "no recurring break"
   (CLINIC_PROFILE.md). Still open: the price list and its display (prices stay NULL and hidden), holidays (staff add
   closures/blocks), marketing copy and media.

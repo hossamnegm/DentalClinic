@@ -286,7 +286,7 @@ an `Idempotency-Key` header and the body field `expectedVersion`.
 
 | Route | Body | Notes |
 |---|---|---|
-| `POST /appointments/{reference}/status` | `{ status: checked_in\|in_progress\|completed, expectedVersion, reason? }` | Forward-only transitions; occupancy kept |
+| `POST /appointments/{reference}/status` | `{ status: checked_in\|in_progress\|completed\|no_show, expectedVersion, reason? }` | Forward-only transitions; occupancy kept. `no_show` (MVP-014, DEC-026): from `confirmed` only, at or after start + 15 min (server clock, after the row/version lock) |
 | `POST /appointments/{reference}/cancel` | `{ expectedVersion, reason }` | Reason required; frees the calendar interval atomically |
 | `POST /appointments/{reference}/reschedule` | `{ startAtUtc, expectedVersion, reason }` | Confirmed and not started; fresh eligibility; same duration and buffer |
 | `GET /appointments/{reference}/reschedule-options?date=` | | Free starts for this appointment, not counting its own interval |
@@ -299,12 +299,27 @@ an `Idempotency-Key` header and the body field `expectedVersion`.
 |---|---|
 | 400 | `admin.invalid_appointment_command`, `booking.idempotency_key_required` |
 | 404 | `admin.appointment_not_found` |
-| 409 | `booking.invalid_state_transition`, `booking.appointment_not_reschedulable`, `booking.reschedule_unchanged`, `booking.service_duration_changed`, `booking.slot_unavailable`, `booking.idempotency_key_conflict` |
+| 409 | `booking.invalid_state_transition`, `booking.no_show_grace_not_elapsed`, `booking.appointment_not_reschedulable`, `booking.reschedule_unchanged`, `booking.service_duration_changed`, `booking.slot_unavailable`, `booking.idempotency_key_conflict` |
 | 412 | `booking.appointment_version_mismatch` |
 | 422 | `booking.slot_not_bookable`, `booking.date_in_past`, `booking.date_beyond_booking_window` |
 | 503 | `booking.temporarily_unavailable`, `booking.availability_not_configured` |
 
 `GET /appointments/{reference}` now also returns `version`, `history` (oldest first) and `allowedActions`.
+- MVP-014: `allowedActions` is time-aware. `no_show` appears only once the server's clock reaches start + 15 min.
+- MVP-014 also adds `noShowAllowedFromUtc` (confirmed appointments only), plus `staffBookingMode` and
+  `immediateBookingReason` (staff bookings only, admin-only evidence).
+
+### No-show (MVP-014, DEC-026)
+- `confirmed → no_show` is staff-only and manual. Nothing runs automatically.
+- The 15-minute grace (`NoShowPolicy`) is an exact UTC duration from the booked start. It is a V1 constant, not a
+  setting.
+- `no_show` is terminal: no check-in, cancel, reschedule or second No-show.
+- The linked calendar entry stays active with the same interval, including the buffer. A No-show recorded before the
+  scheduled end still blocks overlapping bookings.
+- The history (`status_changed`), the idempotency record and the existing `booking.appointment_status_changed.v1`
+  outbox event commit together. The event carries no reason and no patient data.
+- A late patient who was not marked No-show can still be checked in.
+- Patient self-service shows the status read-only and cannot cancel it.
 
 **Time zones:**
 - Every item has `timeZone`: the appointment's stored zone, i.e. the zone its current interval was validated in.
@@ -336,3 +351,27 @@ with actor `patient`, pending outbox event, `patient_operations` record). The 6-
 → calendar entry (exclusion constraint) → appointment (`source = 'staff'`, `created_by_staff_id`, no proof) +
 `staff_bookings` (append-only audit + idempotency, fingerprint only) + `booking.appointment_confirmed.v1` outbox event →
 commit. Test seams: `IStaffBookingObserver` (after locks, before write, before commit).
+
+### Immediate staff booking (MVP-014, DEC-026)
+- **Request:** `POST /api/admin/appointments` with `immediateBooking: true` and a required `reason` (1–500 characters,
+  administrative only).
+  - Without the flag the request is a normal staff booking exactly as before, and a `reason` is refused.
+  - `immediateBooking` must be a JSON boolean.
+- **What it bypasses:** only the minimum lead time, through `ImmediateBookingRule`. That rule is the persisted policy
+  with lead set to 0, then only starts strictly after the server's now.
+  - The start must be today (clinic-local); otherwise `422 booking.immediate_booking_same_day_only`.
+  - Grid, hours, closures, blocks, occupancy, duration and buffer fit, and DST still apply. A start equal to now, or in
+    the past, is `422 booking.slot_not_bookable`.
+- **Commit:** the same transaction and lock order as normal staff booking (policy S → key → schedule S → fresh
+  validation → patient → entry → appointment + record + outbox).
+- **Idempotency:** the mode and the reason are part of the fingerprint. Reusing a key with another mode or reason is
+  `409 booking.idempotency_key_conflict`. Normal bookings hash exactly as before.
+- **Evidence:** `staff_bookings.booking_mode` (`regular` by default, `immediate`) and `immediate_reason`, with a CHECK,
+  are append-only.
+  - The receipt has `bookingMode` but not the reason.
+  - The reason is visible only in the admin detail. It is never in the outbox, events or logs.
+- **Preview:** `GET /api/admin/appointments/immediate-slots?doctorId=&serviceId=` (admin only, `no-store`, fail closed)
+  returns today's qualifying starts and `serverNowUtc`. `GET /api/availability` and `/api/booking/capabilities` are
+  unchanged.
+- **Migration** `AppointmentOperations`: additive. Its rollback is refused once a No-show or an immediate booking
+  exists.

@@ -165,7 +165,7 @@ internal enum AppointmentSource
     Staff = 2,
 }
 
-/// <summary>Only <c>Confirmed</c> exists in this slice; the rest of the state machine arrives with check-in/cancel.</summary>
+/// <summary>Appointment lifecycle states (DEC-019; <see cref="NoShow"/> owner-approved in DEC-026).</summary>
 internal enum AppointmentStatus
 {
     Confirmed = 1,
@@ -173,22 +173,26 @@ internal enum AppointmentStatus
     InProgress = 3,
     Completed = 4,
     Cancelled = 5,
-    // NoShow is deliberately absent: its timing rule is an owner decision (DEC-019).
+
+    /// <summary>Staff recorded that the patient did not come (MVP-014). Terminal; the reserved interval stays occupied.</summary>
+    NoShow = 6,
 }
 
 /// <summary>
-/// Proposed technical transition matrix (DEC-019, pending owner approval). Forward-only, no rewinds; Completed and
-/// Cancelled are terminal. Cancellation is allowed only before treatment starts (Confirmed, CheckedIn).
+/// Transition matrix (DEC-019, No-show DEC-026). Forward-only, no rewinds; Completed, Cancelled and NoShow are terminal.
+/// Cancellation is allowed only before treatment starts (Confirmed, CheckedIn). NoShow is reachable only from Confirmed,
+/// only by staff and only once <see cref="NoShowPolicy"/>'s grace has elapsed (checked by the command, not here).
 /// </summary>
 internal static class AppointmentTransitions
 {
     private static readonly Dictionary<AppointmentStatus, AppointmentStatus[]> Allowed = new()
     {
-        [AppointmentStatus.Confirmed] = [AppointmentStatus.CheckedIn, AppointmentStatus.Cancelled],
+        [AppointmentStatus.Confirmed] = [AppointmentStatus.CheckedIn, AppointmentStatus.Cancelled, AppointmentStatus.NoShow],
         [AppointmentStatus.CheckedIn] = [AppointmentStatus.InProgress, AppointmentStatus.Cancelled],
         [AppointmentStatus.InProgress] = [AppointmentStatus.Completed],
         [AppointmentStatus.Completed] = [],
         [AppointmentStatus.Cancelled] = [],
+        [AppointmentStatus.NoShow] = [],
     };
 
     public static bool IsAllowed(AppointmentStatus from, AppointmentStatus to) => Allowed[from].Contains(to);
@@ -204,6 +208,7 @@ internal static class AppointmentTransitions
         AppointmentStatus.InProgress => "in_progress",
         AppointmentStatus.Completed => "completed",
         AppointmentStatus.Cancelled => "cancelled",
+        AppointmentStatus.NoShow => "no_show",
         _ => throw new ArgumentOutOfRangeException(nameof(status)),
     };
 
@@ -214,8 +219,26 @@ internal static class AppointmentTransitions
         "in_progress" => AppointmentStatus.InProgress,
         "completed" => AppointmentStatus.Completed,
         "cancelled" => AppointmentStatus.Cancelled,
+        "no_show" => AppointmentStatus.NoShow,
         _ => null,
     };
+}
+
+/// <summary>
+/// Owner-approved late-arrival rule (DEC-026, MVP-014): staff may record a No-show only at or after the booked UTC start
+/// plus 15 minutes, measured as an exact UTC duration with the server clock (never the device clock, never wall-clock
+/// arithmetic, so DST cannot change it). Nothing is ever marked automatically. A V1 operational constant, not a setting.
+/// </summary>
+internal static class NoShowPolicy
+{
+    public static readonly TimeSpan GracePeriod = TimeSpan.FromMinutes(15);
+
+    public const int GracePeriodMinutes = 15;
+
+    public static DateTime EligibleFromUtc(DateTime startAtUtc) => startAtUtc + GracePeriod;
+
+    /// <summary>True from exactly start + 15:00 on (start + 14:59.999 is refused).</summary>
+    public static bool IsEligible(DateTime startAtUtc, DateTime nowUtc) => nowUtc >= EligibleFromUtc(startAtUtc);
 }
 
 /// <summary>Booking references: Crockford base32 (no I, L, O, U), 10 random characters.</summary>
@@ -249,15 +272,25 @@ internal sealed class StaffBookingRecord
     public const string PatientCreated = "created";
     public const string PatientReused = "reused";
 
+    /// <summary>MVP-014 booking modes. Records created before MVP-014 are <see cref="RegularMode"/> (column default).</summary>
+    public const string RegularMode = "regular";
+
+    /// <summary>Same-day booking inside the minimum lead time, with a mandatory administrative reason (DEC-026).</summary>
+    public const string ImmediateMode = "immediate";
+
+    public const int ImmediateReasonMaxLength = 500;
+
     private StaffBookingRecord()
     {
     }
 
     public StaffBookingRecord(
         Guid id, Guid appointmentId, Guid staffAccountId, string idempotencyKey, byte[] requestFingerprint, Guid patientId,
-        string patientRegistration, DateTime createdAtUtc)
+        string patientRegistration, DateTime createdAtUtc, string? immediateReason = null)
     {
         Id = id;
+        BookingMode = immediateReason is null ? RegularMode : ImmediateMode;
+        ImmediateReason = immediateReason;
         AppointmentId = appointmentId;
         StaffAccountId = staffAccountId;
         IdempotencyKey = idempotencyKey;
@@ -284,4 +317,11 @@ internal sealed class StaffBookingRecord
     public string PatientRegistration { get; private set; } = string.Empty;
 
     public DateTime CreatedAtUtc { get; private set; }
+
+    /// <summary><see cref="RegularMode"/> or <see cref="ImmediateMode"/>; fixed at creation (the table is append-only).</summary>
+    public string BookingMode { get; private set; } = RegularMode;
+
+    /// <summary>Staff-entered administrative reason, set exactly for immediate bookings. Admin-only: never in receipts to
+    /// patients, events, outbox payloads or logs.</summary>
+    public string? ImmediateReason { get; private set; }
 }

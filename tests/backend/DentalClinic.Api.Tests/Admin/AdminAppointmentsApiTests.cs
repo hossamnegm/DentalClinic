@@ -166,7 +166,6 @@ public sealed class AdminAppointmentsApiTests(PostgresDatabaseFixture database) 
     [InlineData("to=tomorrow", "to")]
     [InlineData("doctorId=not-a-guid", "doctorId")]
     [InlineData("doctorId=00000000-0000-0000-0000-000000000000", "doctorId")]
-    [InlineData("status=no_show", "status")] // NoShow is reserved (DEC-019)
     [InlineData("reference=DROP", "reference")]
     [InlineData("limit=0", "limit")]
     [InlineData("limit=101", "limit")]

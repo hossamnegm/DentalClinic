@@ -71,22 +71,36 @@ public sealed record AdminAppointmentHistoryDto(
     string Actor);
 
 /// <summary>
-/// Detail view: the list item plus its append-only history (oldest first) and the actions the CURRENT state allows
-/// (<c>checked_in</c>, <c>in_progress</c>, <c>completed</c>, <c>cancel</c>, <c>reschedule</c>). The server re-checks
-/// everything on each command; this list only drives the UI.
+/// Detail view: the list item plus its append-only history (oldest first) and the actions the CURRENT state allows AT
+/// THE SERVER'S NOW (<c>checked_in</c>, <c>in_progress</c>, <c>completed</c>, <c>no_show</c>, <c>cancel</c>,
+/// <c>reschedule</c>). The server re-checks everything on each command; this list only drives the UI.
 /// </summary>
 public sealed record AdminAppointmentDetailDto : AdminAppointmentDto
 {
-    public AdminAppointmentDetailDto(AdminAppointmentDto source, IReadOnlyList<AdminAppointmentHistoryDto> history, IReadOnlyList<string> allowedActions)
+    public AdminAppointmentDetailDto(
+        AdminAppointmentDto source, IReadOnlyList<AdminAppointmentHistoryDto> history, IReadOnlyList<string> allowedActions,
+        DateTime? noShowAllowedFromUtc, string? staffBookingMode, string? immediateBookingReason)
         : base(source)
     {
         History = history;
         AllowedActions = allowedActions;
+        NoShowAllowedFromUtc = noShowAllowedFromUtc;
+        StaffBookingMode = staffBookingMode;
+        ImmediateBookingReason = immediateBookingReason;
     }
 
     public IReadOnlyList<AdminAppointmentHistoryDto> History { get; }
 
     public IReadOnlyList<string> AllowedActions { get; }
+
+    /// <summary>For a confirmed appointment: start + 15 min (DEC-026), when <c>no_show</c> becomes allowed; otherwise null.</summary>
+    public DateTime? NoShowAllowedFromUtc { get; }
+
+    /// <summary>Staff-created only: <c>regular</c> or <c>immediate</c> (MVP-014); null for patient bookings.</summary>
+    public string? StaffBookingMode { get; }
+
+    /// <summary>The administrative reason of an immediate staff booking (admin-only evidence); otherwise null.</summary>
+    public string? ImmediateBookingReason { get; }
 }
 
 public sealed record AdminAppointmentPage(
@@ -182,7 +196,7 @@ internal static class AdminAppointmentsEndpoint
         var statusFilter = AppointmentTransitions.FromApi(status);
         if (status is not null && statusFilter is null)
         {
-            errors["status"] = ["status must be one of confirmed, checked_in, in_progress, completed, cancelled."];
+            errors["status"] = ["status must be one of confirmed, checked_in, in_progress, completed, cancelled, no_show."];
         }
 
         if (reference is not null && !IsReference(reference))
@@ -267,6 +281,10 @@ internal static class AdminAppointmentsEndpoint
             .Where(h => h.AppointmentId == appointment.Id)
             .OrderBy(h => h.VersionAfter)
             .ToListAsync(cancellationToken);
+        var staffRecord = appointment.Source == AppointmentSource.Staff
+            ? await db.StaffBookings.AsNoTracking().Where(r => r.AppointmentId == appointment.Id)
+                .Select(r => new { r.BookingMode, r.ImmediateReason }).SingleOrDefaultAsync(cancellationToken)
+            : null;
         static DateTimeOffset Local(DateTime utc, string zone) =>
             TimeZoneInfo.ConvertTime(new DateTimeOffset(utc, TimeSpan.Zero), TimeZoneInfo.FindSystemTimeZoneById(zone));
         return TypedResults.Ok(new AdminAppointmentDetailDto(
@@ -275,13 +293,17 @@ internal static class AdminAppointmentsEndpoint
                 h.Id, BookingDbContext.ActionToDatabase(h.Action), StatusName(h.FromStatus), StatusName(h.ToStatus),
                 Local(h.FromStartAtUtc, h.FromTimeZoneId), Local(h.ToStartAtUtc, h.ToTimeZoneId), h.FromTimeZoneId, h.ToTimeZoneId,
                 h.Reason, h.StaffAccountId, h.VersionAfter, h.OccurredAtUtc, BookingDbContext.ActorToDatabase(h.Actor)))],
-            AllowedActions(appointment, clock.GetUtcNow().UtcDateTime)));
+            AllowedActions(appointment, clock.GetUtcNow().UtcDateTime),
+            appointment.Status == AppointmentStatus.Confirmed ? NoShowPolicy.EligibleFromUtc(appointment.StartAtUtc) : null,
+            staffRecord?.BookingMode,
+            staffRecord?.ImmediateReason));
     }
 
     /// <summary>UI hints derived from the transition table (DEC-019); commands re-validate on the server.</summary>
     internal static IReadOnlyList<string> AllowedActions(Appointment appointment, DateTime nowUtc)
     {
         var actions = AppointmentTransitions.From(appointment.Status)
+            .Where(t => t != AppointmentStatus.NoShow || NoShowPolicy.IsEligible(appointment.StartAtUtc, nowUtc)) // time-aware (DEC-026)
             .Select(t => t == AppointmentStatus.Cancelled ? "cancel" : StatusName(t))
             .ToList();
         if (appointment.Status == AppointmentStatus.Confirmed && appointment.StartAtUtc > nowUtc)

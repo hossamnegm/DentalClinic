@@ -23,7 +23,10 @@
           (<bdi class="dc-ltr" dir="ltr">{{ r.timeZone }}</bdi>)
         </dd>
       </div>
-      <div><dt>المصدر</dt><dd>حجز من الموظف (بدون رمز تحقق للمريض)</dd></div>
+      <div>
+        <dt>المصدر</dt>
+        <dd>{{ r.bookingMode === 'immediate' ? 'حجز فوري من الإدارة (بدون رمز تحقق للمريض)' : 'حجز من الموظف (بدون رمز تحقق للمريض)' }}</dd>
+      </div>
     </dl>
     @if (r.patientRegistration === 'reused') {
       <p class="dc-notice" role="note">
@@ -48,6 +51,24 @@
   <form class="staff-booking" novalidate (submit)="submit($event)" aria-labelledby="staff-booking-title" [attr.aria-busy]="busy()">
     <h3 id="staff-booking-title" class="staff-booking__title">حجز موعد لمريض</h3>
     <p class="dc-hint">الحجز مؤكَّد فور حفظه. تُطبَّق قواعد المواعيد نفسها (ساعات العمل، الإغلاق، الأوقات المحجوبة، المدة والفاصل). لا يلزم رمز تحقق للمريض.</p>
+    <fieldset class="staff-booking__mode" [disabled]="busy()">
+      <legend class="dc-label">نوع الحجز</legend>
+      <label class="dc-choice dc-choice--compact">
+        <input type="radio" name="staff-mode" value="regular" [checked]="mode() === 'regular'" (change)="setMode('regular')" />
+        <span class="dc-choice__body">حجز عادي</span>
+      </label>
+      <label class="dc-choice dc-choice--compact">
+        <input type="radio" name="staff-mode" value="immediate" [checked]="mode() === 'immediate'" (change)="setMode('immediate')"
+          aria-describedby="staff-immediate-note" />
+        <span class="dc-choice__body">حجز فوري من الإدارة</span>
+      </label>
+      @if (mode() === 'immediate') {
+        <p class="dc-hint" id="staff-immediate-note">
+          لليوم فقط وفي أوقات لاحقة لوقت الخادم الحالي: داخل ساعات العمل، دون تداخل مع المواعيد أو الأوقات المحجوبة، ودون رمز تحقق للمريض.
+          يتجاوز مهلة الحجز المسبق فقط، ويلزم كتابة سبب إداري يُحفظ في سجل الحجز.
+        </p>
+      }
+    </fieldset>
     <fieldset class="staff-booking__grid" [disabled]="busy()">
       <legend class="dc-visually-hidden">الطبيب والخدمة والموعد</legend>
       <div class="dc-field">
@@ -73,17 +94,24 @@
           <span class="dc-hint">لا توجد خدمات متاحة للحجز لهذا الطبيب.</span>
         }
       </div>
-      <div class="dc-field">
-        <label class="dc-label" for="staff-date">اليوم</label>
-        <input id="staff-date" class="dc-input" type="date" aria-required="true" [value]="date()"
-          [attr.min]="window()?.firstDate ?? null" [attr.max]="window()?.lastDate ?? null" (change)="setDate($any($event.target).value)" />
-      </div>
+      @if (mode() === 'immediate') {
+        <div class="dc-field">
+          <span class="dc-label">اليوم</span>
+          <p class="dc-hint" id="staff-immediate-date">{{ immediateDate() ? format.formatLongDate(immediateDate()!) : 'اليوم (بتوقيت العيادة)' }}</p>
+        </div>
+      } @else {
+        <div class="dc-field">
+          <label class="dc-label" for="staff-date">اليوم</label>
+          <input id="staff-date" class="dc-input" type="date" aria-required="true" [value]="date()"
+            [attr.min]="window()?.firstDate ?? null" [attr.max]="window()?.lastDate ?? null" (change)="setDate($any($event.target).value)" />
+        </div>
+      }
     </fieldset>
 
     <fieldset class="staff-booking__slots" [disabled]="busy()">
       <legend class="dc-label">الوقت المتاح</legend>
-      @if (!service() || !date()) {
-        <p class="dc-hint">اختر الطبيب والخدمة واليوم لعرض الأوقات المتاحة.</p>
+      @if (!service() || (mode() === 'regular' && !date())) {
+        <p class="dc-hint">{{ mode() === 'immediate' ? 'اختر الطبيب والخدمة لعرض أوقات اليوم المتاحة.' : 'اختر الطبيب والخدمة واليوم لعرض الأوقات المتاحة.' }}</p>
       } @else if (availability.isLoading()) {
         <p class="dc-hint" role="status">جارٍ تحميل الأوقات المتاحة…</p>
       } @else if (availabilityProblem(); as p) {
@@ -97,7 +125,7 @@
         </p>
         <button type="button" class="dc-btn dc-btn--secondary" (click)="retryAvailability()">إعادة المحاولة</button>
       } @else if (slots().length === 0) {
-        <p class="dc-hint">لا توجد أوقات متاحة في هذا اليوم.</p>
+        <p class="dc-hint">{{ mode() === 'immediate' ? 'لا توجد أوقات متاحة لاحقًا اليوم.' : 'لا توجد أوقات متاحة في هذا اليوم.' }}</p>
       } @else {
         <div class="staff-booking__choices">
           @for (item of slots(); track item.startAtUtc) {
@@ -139,6 +167,19 @@
         }
       </div>
     </fieldset>
+
+    @if (mode() === 'immediate') {
+      <div class="dc-field">
+        <label class="dc-label" for="staff-immediate-reason">سبب الحجز الفوري (مطلوب)</label>
+        <textarea id="staff-immediate-reason" class="dc-input" rows="2" aria-required="true" [attr.maxlength]="reasonMax"
+          [attr.aria-invalid]="fieldErrors()['reason'] ? true : null" aria-describedby="staff-immediate-reason-hint"
+          [disabled]="busy()" [value]="reason()" (input)="setReason($any($event.target).value)"></textarea>
+        <span class="dc-hint" id="staff-immediate-reason-hint">سبب إداري فقط (بدون تفاصيل طبية). يظهر للموظفين فقط ولا يُرسل للمريض.</span>
+        @if (fieldErrors()['reason']; as e) {
+          <span class="staff-booking__error" role="alert">{{ e }}</span>
+        }
+      </div>
+    }
 
     @if (error(); as e) {
       <p class="staff-booking__error" role="alert">

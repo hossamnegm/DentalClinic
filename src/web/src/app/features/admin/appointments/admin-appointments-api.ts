@@ -34,7 +34,7 @@ export interface AdminAppointment {
   readonly createdByStaffId: string | null;
 }
 
-export type AppointmentStatus = 'confirmed' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled';
+export type AppointmentStatus = 'confirmed' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled' | 'no_show';
 
 export const STATUS_LABEL: Record<AppointmentStatus, string> = {
   confirmed: 'مؤكَّد',
@@ -42,10 +42,17 @@ export const STATUS_LABEL: Record<AppointmentStatus, string> = {
   in_progress: 'قيد العلاج',
   completed: 'مكتمل',
   cancelled: 'ملغى',
+  no_show: 'لم يحضر',
 };
 
-/** Action names returned by the server in allowedActions (DEC-019). */
-export type AppointmentAction = 'checked_in' | 'in_progress' | 'completed' | 'cancel' | 'reschedule';
+/**
+ * Action names returned by the server in allowedActions (DEC-019). `no_show` (DEC-026) appears only once the server's
+ * clock says start + 15 minutes has passed, and is never a one-click action in the UI (it needs a confirmation).
+ */
+export type AppointmentAction = 'checked_in' | 'in_progress' | 'completed' | 'no_show' | 'cancel' | 'reschedule';
+
+/** V1 operational constant (DEC-026): a No-show may be recorded from 15 minutes after the scheduled start. */
+export const NO_SHOW_GRACE_MINUTES = 15;
 
 export const STATUS_ACTION_LABEL: Partial<Record<AppointmentAction, string>> = {
   checked_in: 'تسجيل الحضور',
@@ -71,7 +78,14 @@ export interface AppointmentHistoryEntry {
 /** GET /api/admin/appointments/{reference} */
 export interface AdminAppointmentDetail extends AdminAppointment {
   readonly history: readonly AppointmentHistoryEntry[];
+  /** Evaluated with the server's clock when the detail was loaded; the server re-checks every command. */
   readonly allowedActions: readonly AppointmentAction[];
+  /** Confirmed only: start + 15 min (UTC), when No-show becomes allowed. */
+  readonly noShowAllowedFromUtc?: string | null;
+  /** Staff-created only: 'regular' or 'immediate' (MVP-014). */
+  readonly staffBookingMode?: 'regular' | 'immediate' | null;
+  /** Admin-only reason of an immediate staff booking. */
+  readonly immediateBookingReason?: string | null;
 }
 
 /** GET /api/admin/appointments/{reference}/reschedule-options?date= */
@@ -96,6 +110,7 @@ export const COMMAND_ERROR_TEXT: Record<string, string> = {
   'booking.idempotency_key_conflict': 'تعذّر تنفيذ الطلب. أعد المحاولة.',
   'booking.date_in_past': 'التاريخ المختار في الماضي.',
   'booking.date_beyond_booking_window': 'التاريخ المختار خارج نافذة الحجز.',
+  'booking.no_show_grace_not_elapsed': 'لا يمكن تسجيل عدم الحضور قبل مرور 15 دقيقة على موعد البدء. حاول بعد قليل.',
 };
 
 export function newOperationKey(): string {

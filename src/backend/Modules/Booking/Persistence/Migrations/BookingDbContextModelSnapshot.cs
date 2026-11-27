@@ -209,7 +209,7 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_appointments_source", "(source = 'patient' AND verification_proof_id IS NOT NULL AND created_by_staff_id IS NULL) OR (source = 'staff' AND verification_proof_id IS NULL AND created_by_staff_id IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_appointments_status", "status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled')");
+                            t.HasCheckConstraint("ck_appointments_status", "status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled', 'no_show')");
 
                             t.HasCheckConstraint("ck_appointments_version", "version >= 1");
                         });
@@ -319,13 +319,13 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_appointment_history_actor", "(actor = 'staff' AND staff_account_id IS NOT NULL AND patient_actor_id IS NULL) OR (actor = 'patient' AND staff_account_id IS NULL AND patient_actor_id IS NOT NULL AND action = 'cancelled')");
 
-                            t.HasCheckConstraint("ck_appointment_history_from_status", "from_status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled')");
+                            t.HasCheckConstraint("ck_appointment_history_from_status", "from_status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled', 'no_show')");
 
                             t.HasCheckConstraint("ck_appointment_history_intervals", "from_end_at_utc > from_start_at_utc AND to_end_at_utc > to_start_at_utc");
 
                             t.HasCheckConstraint("ck_appointment_history_reason", "reason IS NULL OR char_length(reason) BETWEEN 1 AND 500");
 
-                            t.HasCheckConstraint("ck_appointment_history_to_status", "to_status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled')");
+                            t.HasCheckConstraint("ck_appointment_history_to_status", "to_status IN ('confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled', 'no_show')");
 
                             t.HasCheckConstraint("ck_appointment_history_version", "version_after >= 2");
                         });
@@ -861,6 +861,14 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("appointment_id");
 
+                    b.Property<string>("BookingMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("regular")
+                        .HasColumnName("booking_mode");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at_utc");
@@ -870,6 +878,11 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("idempotency_key");
+
+                    b.Property<string>("ImmediateReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("immediate_reason");
 
                     b.Property<Guid>("PatientId")
                         .HasColumnType("uuid")
@@ -903,7 +916,11 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
 
                     b.ToTable("staff_bookings", "booking", t =>
                         {
+                            t.HasCheckConstraint("ck_staff_bookings_booking_mode", "booking_mode IN ('regular', 'immediate')");
+
                             t.HasCheckConstraint("ck_staff_bookings_fingerprint_length", "octet_length(request_fingerprint) = 32");
+
+                            t.HasCheckConstraint("ck_staff_bookings_immediate_reason", "(booking_mode = 'regular' AND immediate_reason IS NULL) OR (booking_mode = 'immediate' AND immediate_reason IS NOT NULL AND length(btrim(immediate_reason)) BETWEEN 1 AND 500)");
 
                             t.HasCheckConstraint("ck_staff_bookings_key_format", "idempotency_key ~ '^[A-Za-z0-9_-]{16,100}$'");
 

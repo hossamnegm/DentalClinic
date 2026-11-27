@@ -53,6 +53,9 @@ internal enum BookingFailure
     SlotNotBookable,
     SlotUnavailable,
     TemporarilyUnavailable,
+
+    /// <summary>MVP-014: an immediate staff booking must start today (clinic-local), strictly after the server's now.</summary>
+    ImmediateBookingNotSameDay,
 }
 
 /// <summary>

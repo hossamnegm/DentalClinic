@@ -13,6 +13,10 @@
 - CalendarEntries: Id, DoctorId, StartAtUtc, EndAtUtc, Kind (appointment/block), IsActive, BlockReason?, CreatedAtUtc.
 - Appointments: Id, PatientId, DoctorId, ServiceId, CalendarEntryId (unique FK), Status, BookingReference (unique), CreatedAtUtc, UpdatedAtUtc, Version.
 - AppointmentStatusHistory: Id, AppointmentId, PreviousStatus, NewStatus, ActorType, ActorId?, ChangedAtUtc, Reason?.
+- Appointment statuses (CHECK): confirmed, checked_in, in_progress, completed, cancelled, no_show (MVP-014, DEC-026;
+  no_show keeps its calendar entry active).
+- StaffBookings (MVP-010; MVP-014): append-only creation record + idempotency; BookingMode ('regular' default,
+  'immediate') and ImmediateReason (required exactly for immediate, 1-500 chars) tied by a CHECK.
 - BookingIdempotency: Id, KeyScope, Key, Fingerprint, AppointmentId?, ResponseData?, ExpiresAtUtc. Unique (KeyScope, Key).
 - OtpChallenges: Id, PhoneE164, HashedCode, ExpiresAtUtc, Attempts, ConsumedAtUtc, CreatedAtUtc.
 - OutboxMessages: Id, Type, Payload, OccurredAtUtc, ProcessedAtUtc?, Attempts, LastError?.

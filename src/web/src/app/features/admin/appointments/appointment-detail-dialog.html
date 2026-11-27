@@ -48,8 +48,17 @@
         </div>
         <div>
           <dt>مصدر الحجز</dt>
-          <dd>{{ d.source === 'staff' ? 'حجز من الموظف (بدون رمز تحقق للمريض)' : 'حجز إلكتروني من المريض (رقم مُتحقَّق منه)' }}</dd>
+          <dd>
+            @if (d.staffBookingMode === 'immediate') {
+              حجز فوري من الإدارة (داخل مهلة الحجز المسبق، بدون رمز تحقق للمريض)
+            } @else {
+              {{ d.source === 'staff' ? 'حجز من الموظف (بدون رمز تحقق للمريض)' : 'حجز إلكتروني من المريض (رقم مُتحقَّق منه)' }}
+            }
+          </dd>
         </div>
+        @if (d.immediateBookingReason; as why) {
+          <div><dt>سبب الحجز الفوري</dt><dd>{{ why }}</dd></div>
+        }
       </dl>
 
       @if (error()) {
@@ -66,7 +75,7 @@
 
       @switch (mode()) {
         @case ('view') {
-          @if (statusActions().length || canCancel() || canReschedule()) {
+          @if (statusActions().length || canCancel() || canReschedule() || canNoShow()) {
             <section class="actions" aria-labelledby="actions-title">
               <h3 id="actions-title">الإجراءات</h3>
               <div class="actions__row">
@@ -78,10 +87,19 @@
                 @if (canReschedule()) {
                   <button type="button" class="dc-btn dc-btn--secondary" [disabled]="busy()" (click)="startReschedule()">نقل الموعد</button>
                 }
+                @if (canNoShow()) {
+                  <button type="button" class="dc-btn dc-btn--secondary danger" [disabled]="busy()" (click)="startNoShow()">تسجيل عدم الحضور</button>
+                }
                 @if (canCancel()) {
                   <button type="button" class="dc-btn dc-btn--secondary danger" [disabled]="busy()" (click)="startCancel()">إلغاء الموعد</button>
                 }
               </div>
+              @if (noShowFrom(); as from) {
+                <p class="dc-hint" id="no-show-pending">
+                  يمكن تسجيل عدم الحضور بعد <bdi dir="ltr">{{ from }}</bdi> (15 دقيقة بعد موعد البدء).
+                  <button type="button" class="dc-btn dc-btn--ghost" [disabled]="busy() || loading()" (click)="load()">تحديث</button>
+                </p>
+              }
               @if (busy()) {
                 <p class="dc-hint" role="status">جارٍ الحفظ…</p>
               }
@@ -111,6 +129,37 @@
             <div class="actions__row">
               <button type="submit" class="dc-btn dc-btn--primary danger" [disabled]="busy()">
                 {{ busy() ? 'جارٍ الإلغاء…' : 'تأكيد الإلغاء' }}
+              </button>
+              <button type="button" class="dc-btn dc-btn--ghost" [disabled]="busy()" (click)="backToView()">تراجع</button>
+            </div>
+          </form>
+        }
+
+        @case ('no_show') {
+          <form class="form" novalidate (submit)="$event.preventDefault(); confirmNoShow()" aria-labelledby="no-show-title">
+            <h3 id="no-show-title">تأكيد عدم حضور المريض</h3>
+            <p class="dc-notice dc-notice--warning" role="note">
+              <dc-icon name="info" [size]="20" />
+              <span>
+                سيبقى وقت هذا الموعد محجوزًا في التقويم ولن يُتاح للحجز مرة أخرى، ولا يمكن التراجع عن تسجيل عدم الحضور
+                أو إلغاء الموعد أو نقله بعده.
+              </span>
+            </p>
+            <div class="dc-field">
+              <label class="dc-label" for="no-show-reason">ملاحظة (اختيارية، بدون تفاصيل طبية)</label>
+              <textarea
+                id="no-show-reason"
+                class="dc-input"
+                rows="2"
+                maxlength="500"
+                [value]="reason()"
+                (input)="setReason($any($event.target).value)"
+                [attr.aria-describedby]="error() ? 'command-error' : null"
+              ></textarea>
+            </div>
+            <div class="actions__row">
+              <button type="submit" class="dc-btn dc-btn--primary danger" [disabled]="busy()">
+                {{ busy() ? 'جارٍ الحفظ…' : 'تأكيد عدم الحضور' }}
               </button>
               <button type="button" class="dc-btn dc-btn--ghost" [disabled]="busy()" (click)="backToView()">تراجع</button>
             </div>

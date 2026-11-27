@@ -33,6 +33,7 @@ public sealed class ApiSurfaceTests
                 "DELETE /api/admin/doctors/{id}/services/{serviceId}",
                 "DELETE /api/admin/doctors/{id}/working-hours/{hoursId}",
                 "GET /api/admin/appointments",
+                "GET /api/admin/appointments/immediate-slots",
                 "GET /api/admin/appointments/{reference}",
                 "GET /api/admin/appointments/{reference}/reschedule-options",
                 "GET /api/admin/auth/csrf",

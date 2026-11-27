@@ -41,6 +41,7 @@ internal enum LifecycleFailure
     IdempotencyKeyConflict,
     VersionMismatch,
     InvalidTransition,
+    NoShowGraceNotElapsed,
     NotReschedulable,
     UnchangedStart,
     ServiceDurationChanged,
@@ -191,6 +192,11 @@ internal sealed partial class AppointmentLifecycleHandler(
             return Fail(LifecycleFailure.VersionMismatch);
         }
 
+        // Fresh server clock AFTER the replay check and the row/version locks (MVP-014): time rules (No-show grace,
+        // reschedule) are judged at the moment the change is decided, never by the client.
+        nowOffset = clock.GetUtcNow();
+        now = nowOffset.UtcDateTime;
+
         var fromStatus = appointment.Status;
         var fromStart = appointment.StartAtUtc;
         var fromEnd = appointment.EndAtUtc;
@@ -205,8 +211,14 @@ internal sealed partial class AppointmentLifecycleHandler(
                     return Fail(LifecycleFailure.InvalidTransition);
                 }
 
+                // No-show (DEC-026): only from Confirmed (checked above) and only once start + 15 min has elapsed.
+                if (target == AppointmentStatus.NoShow && !NoShowPolicy.IsEligible(appointment.StartAtUtc, now))
+                {
+                    return Fail(LifecycleFailure.NoShowGraceNotElapsed);
+                }
+
                 appointment.ChangeStatus(target, now);
-                break; // occupancy stays: check-in / in progress / completed never reopen capacity
+                break; // occupancy stays: check-in / in progress / completed / no-show never reopen capacity
 
             case AppointmentAction.Cancelled:
                 if (!AppointmentTransitions.IsAllowed(fromStatus, AppointmentStatus.Cancelled))

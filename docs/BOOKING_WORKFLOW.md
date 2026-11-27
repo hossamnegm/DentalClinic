@@ -37,7 +37,14 @@ The occupied time interval is [start, end), where end includes service duration 
 
 ## State machine
 Confirmed -> CheckedIn -> InProgress -> Completed.
-Alternative terminal states from appropriate prior states: Cancelled or NoShow. Rescheduling is an audited transaction updating reservation interval, not necessarily a terminal status.
+Alternative terminal states from appropriate prior states: Cancelled (Confirmed, CheckedIn) or NoShow (Confirmed only,
+staff-recorded at or after start + 15 minutes, DEC-026). NoShow keeps the calendar interval occupied; Cancelled frees it.
+Rescheduling is an audited transaction updating reservation interval, not necessarily a terminal status.
+
+## Staff immediate booking (DEC-026)
+Same-day staff bookings may bypass ONLY the minimum lead time, with a mandatory administrative reason: the start must be
+a valid grid start strictly after the server's now, inside working hours and free of closures, blocks and occupancy.
+Patient bookings and normal staff bookings always enforce the lead time.
 
 ## Cancel and reschedule
 - Verify patient ownership or admin authority.

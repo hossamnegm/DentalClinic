@@ -27,6 +27,7 @@ internal static class BookingProblems
     public const string SlotUnavailableCode = "booking.slot_unavailable";
     public const string BookingUnavailableCode = "booking.booking_unavailable";
     public const string TemporarilyUnavailableCode = "booking.temporarily_unavailable";
+    public const string ImmediateSameDayOnlyCode = "booking.immediate_booking_same_day_only";
 
     public static ProblemHttpResult InvalidQuery(IDictionary<string, string[]> errors) =>
         Problem(StatusCodes.Status400BadRequest, InvalidQueryCode, "Invalid availability query.",
@@ -89,6 +90,8 @@ internal static class BookingProblems
             "Time no longer available.", "This time was just booked or blocked. Choose another time."),
         BookingFailure.TemporarilyUnavailable => Problem(StatusCodes.Status503ServiceUnavailable, TemporarilyUnavailableCode,
             "Please try again.", "The booking could not be completed because of a temporary conflict. Retry with the same Idempotency-Key."),
+        BookingFailure.ImmediateBookingNotSameDay => Problem(StatusCodes.Status422UnprocessableEntity, ImmediateSameDayOnlyCode,
+            "Immediate booking is same-day only.", "An immediate staff booking must start later today (clinic-local). Use a normal booking for other days."),
         _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, "Unmapped booking failure."),
     };
 

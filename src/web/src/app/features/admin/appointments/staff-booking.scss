@@ -88,3 +88,17 @@
     font-weight: 600;
   }
 }
+
+.staff-booking__mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+
+  .dc-hint {
+    flex-basis: 100%;
+  }
+}
