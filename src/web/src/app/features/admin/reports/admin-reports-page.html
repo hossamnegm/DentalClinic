@@ -1,0 +1,99 @@
+<div class="page">
+  <dc-section-heading
+    [level]="1"
+    eyebrow="الإدارة"
+    title="التقارير"
+    lead="عدد المواعيد حسب حالتها الحالية، لفترة تختارها بتوقيت العيادة."
+  />
+
+  <p class="dc-visually-hidden" aria-live="polite">{{ status() }}</p>
+
+  <form class="dc-card filter" novalidate (submit)="apply($event)" aria-labelledby="report-filter-title" [attr.aria-busy]="loading()">
+    <h2 id="report-filter-title" class="dc-card__title">الفترة</h2>
+    <div class="filter__fields">
+      <div class="dc-field">
+        <label class="dc-label" for="report-from">من تاريخ</label>
+        <input id="report-from" class="dc-input" type="date" required [value]="from()" (input)="setFrom($any($event.target).value)"
+          (change)="setFrom($any($event.target).value)" aria-describedby="report-range-hint" />
+      </div>
+      <div class="dc-field">
+        <label class="dc-label" for="report-to">إلى تاريخ</label>
+        <input id="report-to" class="dc-input" type="date" required [value]="to()" (input)="setTo($any($event.target).value)"
+          (change)="setTo($any($event.target).value)" aria-describedby="report-range-hint" />
+      </div>
+      <button type="submit" class="dc-btn dc-btn--primary filter__apply" [disabled]="loading()">
+        {{ loading() ? 'جارٍ التحميل…' : 'عرض التقرير' }}
+      </button>
+    </div>
+    <p class="dc-hint" id="report-range-hint">يشمل التاريخين، بتوقيت العيادة، وحتى 366 يومًا.</p>
+    @if (problem(); as p) {
+      <p class="filter__problem" role="alert">{{ p }}</p>
+    }
+  </form>
+
+  @if (loading() && !report()) {
+    <div class="kpis" aria-hidden="true">
+      <span class="dc-skeleton kpi-skeleton"></span>
+      <span class="dc-skeleton kpi-skeleton"></span>
+      <span class="dc-skeleton kpi-skeleton"></span>
+      <span class="dc-skeleton kpi-skeleton"></span>
+    </div>
+  } @else if (error()) {
+    <div class="dc-notice dc-notice--warning" role="alert">
+      <dc-icon name="info" [size]="20" />
+      <div class="error">
+        <p>{{ errorText() }}</p>
+        @if (canRetry()) {
+          <button type="button" class="dc-btn dc-btn--secondary" (click)="retry()">إعادة المحاولة</button>
+        }
+      </div>
+    </div>
+  } @else if (report(); as r) {
+    <section class="result" aria-labelledby="report-result-title">
+      <div class="result__header">
+        <h2 id="report-result-title" class="result__title">المواعيد في الفترة</h2>
+        <p class="result__period">{{ period() }} · بتوقيت العيادة (<bdi class="dc-ltr" dir="ltr">{{ r.timeZone }}</bdi>)</p>
+      </div>
+
+      <ul class="kpis" aria-label="المؤشرات الرئيسية">
+        <li class="kpi dc-card kpi--total">
+          <span class="kpi__label">إجمالي المواعيد</span>
+          <span class="kpi__value">{{ r.total }}</span>
+        </li>
+        <li class="kpi dc-card">
+          <span class="kpi__label">المكتملة</span>
+          <span class="kpi__value">{{ r.completed }}</span>
+        </li>
+        <li class="kpi dc-card">
+          <span class="kpi__label">الملغاة</span>
+          <span class="kpi__value">{{ r.cancelled }}</span>
+        </li>
+        <li class="kpi dc-card">
+          <span class="kpi__label">عدم الحضور</span>
+          <span class="kpi__value">{{ r.noShow }}</span>
+        </li>
+      </ul>
+
+      <section class="dc-card breakdown" aria-labelledby="report-breakdown-title">
+        <h3 id="report-breakdown-title" class="breakdown__title">بقية الحالات</h3>
+        <dl class="breakdown__list">
+          <div><dt>مؤكَّد (لم يبدأ)</dt><dd>{{ r.confirmed }}</dd></div>
+          <div><dt>حضر المريض</dt><dd>{{ r.checkedIn }}</dd></div>
+          <div><dt>قيد العلاج</dt><dd>{{ r.inProgress }}</dd></div>
+        </dl>
+      </section>
+
+      @if (r.total === 0) {
+        <p class="dc-hint">لا توجد مواعيد في هذه الفترة.</p>
+      }
+
+      <p class="dc-notice note" role="note">
+        <dc-icon name="info" [size]="20" />
+        <span>
+          الأرقام صورة للحالة الحالية: يُعدّ كل موعد مرة واحدة حسب تاريخه المحدد حاليًا (وليس تاريخ إنشائه) وحالته الآن.
+          إذا أُلغي موعد أو نُقل إلى يوم آخر تتغيّر الأرقام عند التحديث. الإجمالي يساوي مجموع الحالات الست.
+        </span>
+      </p>
+    </section>
+  }
+</div>

@@ -46,6 +46,11 @@ export const ADMIN_ROUTES: Routes = [
         loadComponent: () => import('./clinic/admin-services-page').then((m) => m.AdminServicesPage),
       },
       {
+        path: 'reports',
+        title: 'التقارير',
+        loadComponent: () => import('./reports/admin-reports-page').then((m) => m.AdminReportsPage),
+      },
+      {
         path: 'booking-settings',
         title: 'إعدادات الحجز',
         loadComponent: () => import('./settings/admin-booking-settings-page').then((m) => m.AdminBookingSettingsPage),

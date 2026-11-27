@@ -420,7 +420,7 @@ internal static class AdminAppointmentsEndpoint
             title: "Invalid appointment query.",
             extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = "admin.invalid_appointment_query", ["errors"] = errors });
 
-    private static ProblemHttpResult TimeZoneNotConfigured() =>
+    internal static ProblemHttpResult TimeZoneNotConfigured() =>
         Problem(StatusCodes.Status503ServiceUnavailable, "admin.clinic_timezone_not_configured", "Clinic time zone not configured.",
             "The clinic time zone comes from the booking policy (booking.booking_policy); apply the Booking migrations.");
 

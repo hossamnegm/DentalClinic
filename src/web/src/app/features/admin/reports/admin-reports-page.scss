@@ -1,0 +1,121 @@
+.page {
+  display: grid;
+  gap: var(--dc-space-5);
+}
+
+.filter {
+  display: grid;
+  gap: var(--dc-space-3);
+}
+
+.filter__fields {
+  display: grid;
+  gap: var(--dc-space-3);
+  align-items: end;
+
+  @media (min-width: 40rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+}
+
+.filter__apply {
+  justify-self: start;
+}
+
+.filter__problem {
+  color: var(--dc-color-danger, var(--dc-color-heading));
+  font-size: var(--dc-text-sm);
+}
+
+.result {
+  display: grid;
+  gap: var(--dc-space-4);
+}
+
+.result__header {
+  display: grid;
+  gap: var(--dc-space-1);
+}
+
+.result__title {
+  color: var(--dc-color-heading);
+  font-size: var(--dc-text-h3);
+}
+
+.result__period {
+  color: var(--dc-color-text-muted);
+  font-size: var(--dc-text-sm);
+}
+
+.kpis {
+  display: grid;
+  gap: var(--dc-space-3);
+  list-style: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+
+  @media (min-width: 64rem) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.kpi-skeleton {
+  min-block-size: 6rem;
+}
+
+.kpi {
+  display: grid;
+  gap: var(--dc-space-1);
+  min-inline-size: 0;
+}
+
+.kpi__label {
+  color: var(--dc-color-text-muted);
+  font-size: var(--dc-text-sm);
+}
+
+.kpi__value {
+  color: var(--dc-color-heading);
+  font-size: var(--dc-text-h2);
+  font-weight: var(--dc-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.breakdown {
+  display: grid;
+  gap: var(--dc-space-3);
+}
+
+.breakdown__title {
+  font-size: var(--dc-text-base);
+  color: var(--dc-color-heading);
+}
+
+.breakdown__list {
+  display: grid;
+  gap: var(--dc-space-2);
+
+  @media (min-width: 40rem) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--dc-space-2);
+  }
+
+  dt {
+    color: var(--dc-color-text-muted);
+  }
+
+  dd {
+    font-weight: var(--dc-weight-bold);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.error {
+  display: grid;
+  gap: var(--dc-space-3);
+  justify-items: start;
+}

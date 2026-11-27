@@ -31,7 +31,7 @@ describe('app routes', () => {
     const requests = TestBed.inject(HttpTestingController).match(() => true);
     for (const request of requests) {
       expect(request.request.method).toBe('GET');
-      expect(request.request.url).toMatch(/^\/api\/(services|doctors|availability|booking\/capabilities|admin\/appointments)$/);
+      expect(request.request.url).toMatch(/^\/api\/(services|doctors|availability|booking\/capabilities|admin\/appointments|admin\/reports\/appointments)$/);
     }
   });
 

@@ -38,6 +38,10 @@ A public Arabic-first dental clinic website with self-service online booking and
 10. Appointment operations (owner-approved, DEC-026, MVP-014): staff record a No-show manually from 15 minutes after
    the scheduled start (terminal; the reserved time is not released; never automatic), and may make an audited
    same-day immediate booking inside the minimum lead time with a mandatory reason, which bypasses only the lead time.
+11. Reports (owner-approved limited definitions, DEC-027, MVP-015): `/admin/reports` shows exact current-status counts
+   (total, completed, cancelled, no-show; plus confirmed, checked-in, in-progress) of the appointments whose current
+   scheduled clinic-local date is in an inclusive date range; the dashboard shows today's exact summary. No revenue,
+   exports or charts.
 
 ## Non-goals for first release
 Medical records, prescriptions, payments, inventory, multi-clinic tenancy, loyalty, and native apps.

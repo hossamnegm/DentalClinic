@@ -380,3 +380,21 @@ commit. Test seams: `IStaffBookingObserver` (after locks, before write, before c
   unchanged.
 - **Migration** `AppointmentOperations`: additive. Its rollback is refused once a No-show or an immediate booking
   exists.
+
+## Appointment report (MVP-015, DEC-027)
+`GET /api/admin/reports/appointments?from=yyyy-MM-dd&to=yyyy-MM-dd` (`Features/AdminReports`), on the protected admin
+group (`clinic_admin`, `no-store`).
+- **What it counts:** a read-only current snapshot of the appointments whose CURRENT start is in the inclusive
+  clinic-local range, counted once each by CURRENT status.
+- **Dates:**
+  - defaults: `from` = clinic-local today, `to` = `from`;
+  - UTC bounds: half-open, from local midnight of `from` to local midnight of `to + 1`, converted per date with
+    `AdminAppointmentsEndpoint.StartOfLocalDayUtc` (DST-safe);
+  - limits: at most 366 inclusive days, and dates within 0001-01-02..9999-12-30.
+- **Response:** `{from, to, timeZone, total, confirmed, checkedIn, inProgress, completed, cancelled, noShow}`. `total`
+  is the sum of the six statuses, and there are no personal fields.
+- **Errors:** `400 admin.invalid_report_query` (field errors) and `503 admin.clinic_timezone_not_configured`.
+- **Query:** one aggregate statement, `SELECT status, count(*) … WHERE start_at_utc >= @from AND start_at_utc < @to
+  GROUP BY status` (`AppointmentReportEndpoint.CountByStatus`). It has no joins, no pagination, no locks and no
+  writes, and needs no migration.
+

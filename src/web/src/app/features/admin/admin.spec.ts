@@ -50,10 +50,15 @@ describe('admin portal', () => {
     return nextRequest((r) => r.request.url === '/api/admin/auth/login', 'login');
   }
 
-  async function answerDashboard(items = [appointment({ startLocal: '2030-01-05T10:00:00+02:00' })]) {
+  const SUMMARY = { from: '2030-01-05', to: '2030-01-05', timeZone: 'Africa/Cairo', total: 9, confirmed: 2, checkedIn: 1, inProgress: 1, completed: 3, cancelled: 1, noShow: 1 };
+
+  async function answerDashboard(items = [appointment({ startLocal: '2030-01-05T10:00:00+02:00' })], summary: object = SUMMARY) {
     const request = await nextRequest((r) => r.request.url === '/api/admin/appointments', 'dashboard appointments');
     expect(request.request.params.get('limit')).toBe('100');
     request.flush(page(items));
+    const report = await nextRequest((r) => r.request.url === '/api/admin/reports/appointments', 'dashboard summary');
+    expect(report.request.params.keys()).toEqual([]); // the server's clinic-local today
+    report.flush(summary);
     await settle();
   }
 
@@ -163,12 +168,49 @@ describe('admin portal', () => {
       expect(text()).not.toMatch(FABRICATED_FACT_PATTERN);
     });
 
+    it('today\'s summary is the exact report aggregate (not the 100-item page) and links to the reports page', async () => {
+      await navigateAs(harness, '/admin', TEST_SESSION);
+      await answerDashboard();
+
+      expect([...root().querySelectorAll('.summary__value')].map((v) => v.textContent?.trim())).toEqual(['9', '3', '1', '1']);
+      expect(query('.summary a')?.getAttribute('href')).toBe('/admin/reports');
+      expect(text()).toContain('عدد دقيق لمواعيد اليوم');
+    });
+
+    it('completed, cancelled and no-show appointments are never counted as upcoming or shown as the next appointment', async () => {
+      await navigateAs(harness, '/admin', TEST_SESSION);
+      await answerDashboard([
+        appointment({ id: 'a', startLocal: '2099-01-05T09:00:00+02:00', startAtUtc: '2099-01-05T07:00:00Z', calendarDate: '2099-01-05', status: 'completed' }),
+        appointment({ id: 'b', startLocal: '2099-01-05T09:30:00+02:00', startAtUtc: '2099-01-05T07:30:00Z', calendarDate: '2099-01-05', status: 'no_show' }),
+        appointment({ id: 'c', startLocal: '2099-01-05T10:00:00+02:00', startAtUtc: '2099-01-05T08:00:00Z', calendarDate: '2099-01-05', status: 'cancelled' }),
+        appointment({ id: 'd', startLocal: '2099-01-05T11:00:00+02:00', startAtUtc: '2099-01-05T09:00:00Z', calendarDate: '2099-01-05', status: 'confirmed' }),
+      ]);
+
+      const stats = [...root().querySelectorAll('.stat__value')].map((s) => s.textContent?.trim());
+      expect(stats[1]).toBe('1'); // only the confirmed one is upcoming work
+      expect(stats[2]).toContain('11:00');
+    });
+
+    it('a failing summary keeps the operational list and offers its own retry', async () => {
+      await navigateAs(harness, '/admin', TEST_SESSION);
+      (await nextRequest((r) => r.request.url === '/api/admin/appointments', 'dashboard appointments')).flush(page([appointment({ startLocal: '2030-01-05T10:00:00+02:00' })]));
+      (await nextRequest((r) => r.request.url === '/api/admin/reports/appointments', 'summary')).error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+      await settle();
+
+      expect(root().querySelectorAll('.today dc-appointment-item').length).toBe(1);
+      expect(query('.summary [role="alert"]')?.textContent).toContain('تعذّر الاتصال');
+      [...root().querySelectorAll<HTMLButtonElement>('.summary button')].find((b) => b.textContent?.includes('إعادة المحاولة'))!.click();
+      (await nextRequest((r) => r.request.url === '/api/admin/reports/appointments', 'summary retry')).flush(SUMMARY);
+      await settle();
+      expect([...root().querySelectorAll('.summary__value')].map((v) => v.textContent?.trim())).toEqual(['9', '3', '1', '1']);
+    });
+
     it('navigation has the dashboard, appointments, clinic pages, booking settings and the public site; future sections stay disabled', async () => {
       await navigateAs(harness, '/admin', TEST_SESSION);
       await answerDashboard();
 
       const nav = query('nav#admin-nav')!;
-      expect([...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/admin', '/admin/appointments', '/admin/doctors', '/admin/services', '/admin/booking-settings', '/']);
+      expect([...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/admin', '/admin/appointments', '/admin/reports', '/admin/doctors', '/admin/services', '/admin/booking-settings', '/']);
       const disabled = [...nav.querySelectorAll('[aria-disabled="true"]')];
       expect(disabled.length).toBe(1);
       expect(disabled.every((item) => item.tagName !== 'A')).toBe(true);

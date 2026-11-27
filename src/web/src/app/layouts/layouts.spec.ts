@@ -108,7 +108,7 @@ describe('layouts', () => {
     it('links to the dashboard, appointments, clinic pages, booking settings and the public site; upcoming sections are disabled, not links', () => {
       const nav = query('nav#admin-nav')!;
       const hrefs = [...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'));
-      expect(hrefs).toEqual(['/admin', '/admin/appointments', '/admin/doctors', '/admin/services', '/admin/booking-settings', '/']);
+      expect(hrefs).toEqual(['/admin', '/admin/appointments', '/admin/reports', '/admin/doctors', '/admin/services', '/admin/booking-settings', '/']);
       expect(nav.querySelector('[aria-current="page"]')?.getAttribute('href')).toBe('/admin');
 
       const disabled = [...nav.querySelectorAll('[aria-disabled="true"]')];
