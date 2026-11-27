@@ -499,11 +499,15 @@ DEC-026 — Appointment Operations: manual No-show with a 15-minute grace and au
   - Normal staff bookings and every patient booking keep the lead time unchanged. The public API cannot opt in.
 - **Commit path:** unchanged lock order (policy S -> staff key -> doctor schedule S -> fresh validation -> patient
   registration -> calendar entry (exclusion arbiter) -> appointment + staff record + outbox -> commit, bounded deadlock
-  retries). A start that reaches "now" during the transaction is refused without a partial write.
+  retries). The immediate `start > now` rule is checked again with a fresh server clock after every write, right
+  before COMMIT. A start reached meanwhile (slow patient registration or lock waits) is `422 booking.slot_not_bookable`
+  and the whole transaction rolls back (patient, entry, appointment, staff record, outbox).
 - **Evidence:** additive `staff_bookings.booking_mode` (`regular` default for every existing row, `immediate`) and
   `immediate_reason`, tied by a CHECK and append-only (existing trigger).
   - The mode and reason are part of the idempotency fingerprint: changing them under the same key is a conflict.
-  - Normal fingerprints are unchanged.
+  - Normal bookings keep the historical v1 fingerprint byte for byte, so existing records keep replaying.
+  - Immediate bookings use a versioned v2: a distinct domain prefix `v2:staff_booking:immediate`, then every field as
+    `{length}:{value}` plus LF. A `|` in a name or reason can therefore never make two different requests hash alike.
   - The reason is admin-only: in the detail view, never in receipts, events, outbox or logs.
 - **Preview:** `GET /api/admin/appointments/immediate-slots?doctorId=&serviceId=` (admin, `no-store`, fail closed).
   The public availability and capabilities endpoints are untouched.

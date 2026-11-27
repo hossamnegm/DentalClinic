@@ -274,6 +274,16 @@ internal sealed partial class StaffBookingHandler(
             now));
         await db.SaveChangesAsync(cancellationToken);
         await observer.BeforeCommitAsync(attempt, cancellationToken);
+
+        // Immediate mode (DEC-026): the start must still be strictly after the server's now at COMMIT time, not only when
+        // the slot was validated. Patient registration, lock waits and the writes above take time; if the start was
+        // reached meanwhile, returning here disposes the uncommitted transaction, so the patient, calendar entry,
+        // appointment, staff record and outbox message are all rolled back.
+        if (command.IsImmediate && slot.StartAtUtc <= clock.GetUtcNow().UtcDateTime)
+        {
+            return (Fail(BookingFailure.SlotNotBookable), null);
+        }
+
         await transaction.CommitAsync(cancellationToken);
 
         LogBooked(logger, appointment.Id, appointment.DoctorId, patient.Outcome == StaffPatientOutcome.Created, command.IsImmediate);
@@ -327,19 +337,35 @@ internal sealed partial class StaffBookingHandler(
     }
 
     /// <summary>
-    /// Every material input, hashed: the record never holds the phone or name in plaintext. A normal booking hashes exactly
-    /// as before MVP-014 (old records keep replaying); the immediate mode and its reason are part of the hash, so reusing a
-    /// key with another mode or reason is an idempotency conflict, never a second booking.
+    /// Every material input, hashed: the record never holds the phone or name in plaintext.
+    /// <list type="bullet">
+    /// <item><b>Normal booking, format v1 (unchanged since MVP-010):</b>
+    ///   <c>SHA-256(UTF-8("v1|staff_booking|{doctor:D}|{service:D}|{startUtc:yyyy-MM-ddTHH:mm:ss.fffffffZ}|{phoneE164}|{fullName}"))</c>.
+    ///   Byte-identical to every existing record, so historic retries keep replaying. Only its LAST field is free text
+    ///   (the others have fixed formats and E.164 has no '|'), so it is unambiguous among normal bookings.</item>
+    /// <item><b>Immediate booking, format v2 (MVP-014):</b> a different domain prefix, then every field length-framed,
+    ///   <c>SHA-256(UTF-8("v2:staff_booking:immediate" LF + for each of [doctor, service, startUtc, phoneE164, fullName,
+    ///   reason]: "{UTF-16 length}:{value}" LF))</c>. No v2 input starts with "v1|", so it never equals a v1 input, and the
+    ///   length prefixes make names or reasons containing '|', ':' or newlines unambiguous. Another mode, name or reason
+    ///   under the same key is always an idempotency conflict, never a replay of a different booking.</item>
+    /// </list>
     /// </summary>
     internal static byte[] Fingerprint(StaffBookingCommand c)
     {
-        string[] parts =
-        [
-            "v1", "staff_booking", c.DoctorId.ToString("D"), c.ServiceId.ToString("D"),
-            c.StartAtUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", System.Globalization.CultureInfo.InvariantCulture),
-            c.PhoneE164, c.FullName,
-        ];
-        return SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|', c.IsImmediate ? [.. parts, StaffBookingRecord.ImmediateMode, c.ImmediateReason!] : parts)));
+        var start = c.StartAtUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", System.Globalization.CultureInfo.InvariantCulture);
+        if (!c.IsImmediate)
+        {
+            return SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|',
+                "v1", "staff_booking", c.DoctorId.ToString("D"), c.ServiceId.ToString("D"), start, c.PhoneE164, c.FullName)));
+        }
+
+        var canonical = new StringBuilder("v2:staff_booking:").Append(StaffBookingRecord.ImmediateMode).Append('\n');
+        foreach (var field in new[] { c.DoctorId.ToString("D"), c.ServiceId.ToString("D"), start, c.PhoneE164, c.FullName, c.ImmediateReason! })
+        {
+            canonical.Append(field.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(':').Append(field).Append('\n');
+        }
+
+        return SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString()));
     }
 
     private static StaffBookingOutcome.Failed Fail(BookingFailure failure) => new(failure);

@@ -364,6 +364,128 @@ public sealed class ImmediateStaffBookingTests(PostgresDatabaseFixture database)
         Assert.Equal("0,0,0,0,0", await WritesAsync());
     }
 
+    // ------------------------------------------------------------------ PR #31 review round 1
+
+    private static object Named(Seeded s, string start, int phone, string name, bool? immediate, string? reason) =>
+        new { patientName = name, phone = Phone(phone), doctorId = s.Doctor, serviceId = s.Service, startAtUtc = start, immediateBooking = immediate, reason };
+
+    [Theory]
+    [InlineData(900, 422)] // the clock reaches exactly 12:15:00 after the writes: start <= now, refused
+    [InlineData(905, 422)] // 12:15:05: already past the start
+    [InlineData(899, 201)] // 12:14:59: still strictly before the start, commits
+    public async Task An_immediate_booking_whose_start_is_reached_after_validation_and_the_writes_is_rolled_back_completely(int secondsLater, int status)
+    {
+        ManualTimeProvider? clock = null;
+        await using var s = await SeedAsync(configure: services =>
+            services.Replace(ServiceDescriptor.Singleton<IStaffBookingObserver>(new Hooks(beforeCommit: () =>
+            {
+                clock!.Advance(TimeSpan.FromSeconds(secondsLater)); // every write is flushed; COMMIT has not run
+                return Task.CompletedTask;
+            }))));
+        clock = s.Clock;
+
+        var response = await BookAsync(s, Body(s, Z("2030-01-05 12:15"), 1600));
+
+        Assert.True((int)response.Status == status, $"{secondsLater}s: {(int)response.Status} {response.Body.RootElement}");
+        if (status == 422)
+        {
+            Assert.Equal("booking.slot_not_bookable", response.Code);
+            Assert.Equal("0,0,0,0,0", await WritesAsync()); // no patient, calendar entry, appointment, staff record or outbox row survived
+        }
+        else
+        {
+            Assert.Equal("1,1,1,1,1", await WritesAsync());
+        }
+    }
+
+    [Fact]
+    public async Task The_commit_time_check_applies_only_to_immediate_bookings_and_normal_staff_bookings_keep_their_semantics()
+    {
+        ManualTimeProvider? clock = null;
+        await using var s = await SeedAsync(configure: services =>
+            services.Replace(ServiceDescriptor.Singleton<IStaffBookingObserver>(new Hooks(beforeCommit: () =>
+            {
+                clock!.Advance(TimeSpan.FromMinutes(5));
+                return Task.CompletedTask;
+            }))));
+        clock = s.Clock;
+
+        // 13:00 satisfies the 60-minute lead when validated at 12:00; the normal path is judged at validation, as before.
+        var normal = await BookAsync(s, Body(s, Z("2030-01-05 13:00"), 1610, immediate: null, reason: null));
+
+        Assert.True(normal.Status == HttpStatusCode.Created, normal.Body.RootElement.ToString());
+        Assert.Equal("regular", normal.Body.RootElement.GetProperty("bookingMode").GetString());
+    }
+
+    [Fact]
+    public async Task A_name_containing_the_old_separator_cannot_make_an_immediate_request_replay_a_regular_booking()
+    {
+        await using var s = await SeedAsync();
+        var key = NewKey();
+        var start = Z("2030-01-05 13:00"); // valid for both modes (outside the lead time)
+
+        var regular = await BookAsync(s, Named(s, start, 1620, "Ali|immediate|walk-in", immediate: null, reason: null), key);
+        var regularRetry = await BookAsync(s, Named(s, start, 1620, "Ali|immediate|walk-in", immediate: null, reason: null), key);
+        var immediate = await BookAsync(s, Named(s, start, 1620, "Ali", immediate: true, reason: "walk-in"), key);
+
+        Assert.True(regular.Status == HttpStatusCode.Created, regular.Body.RootElement.ToString());
+        Assert.Equal(HttpStatusCode.OK, regularRetry.Status); // the exact retry still replays
+        Assert.Equal("true", regularRetry.Raw.Headers.GetValues("Idempotent-Replayed").Single());
+        AssertProblem(immediate, HttpStatusCode.Conflict, "booking.idempotency_key_conflict"); // never a replay of the other booking
+        Assert.Equal("1,1,1,1,1", await WritesAsync());
+        Assert.Equal(0, await ScalarAsync("SELECT count(*) FROM booking.staff_bookings WHERE booking_mode = 'immediate'"));
+    }
+
+    [Fact]
+    public async Task Immediate_requests_that_differ_only_in_where_a_separator_falls_or_in_a_piped_reason_are_conflicts()
+    {
+        await using var s = await SeedAsync();
+        var key = NewKey();
+        var start = Z("2030-01-05 12:15");
+
+        var first = await BookAsync(s, Named(s, start, 1630, "Ali|immediate|walk", immediate: true, reason: "in"), key);
+        var shifted = await BookAsync(s, Named(s, start, 1630, "Ali", immediate: true, reason: "walk|immediate|in"), key);
+        var reasonChanged = await BookAsync(s, Named(s, start, 1630, "Ali|immediate|walk", immediate: true, reason: "in|x"), key);
+        var retry = await BookAsync(s, Named(s, start, 1630, "Ali|immediate|walk", immediate: true, reason: "in"), key);
+
+        Assert.True(first.Status == HttpStatusCode.Created, first.Body.RootElement.ToString());
+        AssertProblem(shifted, HttpStatusCode.Conflict, "booking.idempotency_key_conflict");
+        AssertProblem(reasonChanged, HttpStatusCode.Conflict, "booking.idempotency_key_conflict");
+        Assert.Equal(HttpStatusCode.OK, retry.Status);
+        Assert.Equal(first.Body.RootElement.GetProperty("reference").GetString(), retry.Body.RootElement.GetProperty("reference").GetString());
+        Assert.Equal("1,1,1,1,1", await WritesAsync());
+        Assert.Equal("in", await ScalarTextAsync("SELECT immediate_reason FROM booking.staff_bookings"));
+    }
+
+    [Fact]
+    public void The_regular_fingerprint_is_byte_identical_to_the_historic_v1_format_and_the_immediate_one_is_a_framed_v2()
+    {
+        var doctor = Guid.Parse("0190a0b2-0000-7000-8000-000000000001");
+        var service = Guid.Parse("0190a0b2-0000-7000-8000-000000000002");
+        var start = new DateTime(2030, 1, 5, 11, 0, 0, DateTimeKind.Utc);
+        var regular = new StaffBookingCommand(Guid.NewGuid(), "key-0123456789abcdef", doctor, service, start, "+15550101620", "Ali|immediate|walk-in");
+        var immediate = regular with { FullName = "Ali", ImmediateReason = "walk-in" };
+
+        var historic = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            $"v1|staff_booking|{doctor:D}|{service:D}|2030-01-05T11:00:00.0000000Z|+15550101620|Ali|immediate|walk-in"));
+        var v2 = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            $"v2:staff_booking:immediate\n36:{doctor:D}\n36:{service:D}\n28:2030-01-05T11:00:00.0000000Z\n12:+15550101620\n3:Ali\n7:walk-in\n"));
+
+        Assert.Equal(historic, StaffBookingHandler.Fingerprint(regular)); // existing records keep replaying
+        Assert.Equal(v2, StaffBookingHandler.Fingerprint(immediate));
+        Assert.NotEqual(StaffBookingHandler.Fingerprint(regular), StaffBookingHandler.Fingerprint(immediate)); // the reported collision
+        Assert.NotEqual(
+            StaffBookingHandler.Fingerprint(regular with { FullName = "Ali|immediate|walk", ImmediateReason = "in" }),
+            StaffBookingHandler.Fingerprint(regular with { FullName = "Ali", ImmediateReason = "walk|immediate|in" }));
+    }
+
+    private async Task<string?> ScalarTextAsync(string sql)
+    {
+        await using var connection = await OpenConnectionAsync();
+        await using var command = new Npgsql.NpgsqlCommand(sql, connection);
+        return (await command.ExecuteScalarAsync(Ct))?.ToString();
+    }
+
     private async Task WaitForAdvisoryWaiterAsync()
     {
         var deadline = DateTime.UtcNow.AddSeconds(30);

@@ -365,7 +365,12 @@ commit. Test seams: `IStaffBookingObserver` (after locks, before write, before c
 - **Commit:** the same transaction and lock order as normal staff booking (policy S → key → schedule S → fresh
   validation → patient → entry → appointment + record + outbox).
 - **Idempotency:** the mode and the reason are part of the fingerprint. Reusing a key with another mode or reason is
-  `409 booking.idempotency_key_conflict`. Normal bookings hash exactly as before.
+  `409 booking.idempotency_key_conflict`.
+  - Normal bookings keep the historical v1 format byte for byte.
+  - Immediate bookings use a versioned, length-framed v2 (see `StaffBookingHandler.Fingerprint`). A `|` in a name or
+    reason cannot create a collision.
+- **Commit-time check:** `start > now` is re-checked with a fresh server clock after the writes, right before COMMIT.
+  A start reached meanwhile is `422 booking.slot_not_bookable` with a full rollback.
 - **Evidence:** `staff_bookings.booking_mode` (`regular` by default, `immediate`) and `immediate_reason`, with a CHECK,
   are append-only.
   - The receipt has `bookingMode` but not the reason.
