@@ -4,20 +4,23 @@ Arabic-first dental clinic website with online booking and a clinic administrati
 Requirements and architecture: [docs/](docs/) (start with [PRD](docs/PRD.md) and
 [ARCHITECTURE](docs/ARCHITECTURE.md)). Agent/reviewer rules: [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md).
 
-> Status (through MVP-015): public catalog, availability, phone verification (OTP), transactional booking and patient
+> Status (through MVP-016): the Arabic public website shows the approved clinic identity, doctor, services (from the
+> catalog API), contact details and a privacy **draft**, with its static pages prerendered at build time (DEC-028).
+> Public catalog, availability, phone verification (OTP), transactional booking and patient
 > self-service work **locally** with a development-only test transport. The admin portal has the appointment calendar
 > (status changes, cancel, reschedule, manual No-show after 15 minutes), staff booking (normal and same-day immediate with a reason), manual blocks, exact appointment reports (`/admin/reports`, DEC-027), doctors/services/working hours/closures and the
 > **booking settings** (slot grid, lead time, horizon; database-backed, DEC-024). The approved clinic data (Dr Ahmed
 > Hashem, eight services, Sunday–Thursday 16:00–22:00) is provisioned by an owner-run command (MVP-013,
 > [docs/CLINIC_PROFILE.md](docs/CLINIC_PROFILE.md)). Online booking stays **disabled (fail closed)** in production until
-> the owner approves an SMS/WhatsApp provider. No real message is ever sent. The public website is not launch-ready.
+> the owner approves an SMS/WhatsApp provider. No real message is ever sent. The public website is not launch-ready:
+> privacy approval, final logo and photography, domain and hosting are still open.
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
 | `src/backend/` | ASP.NET Core modular monolith — see [src/backend/README.md](src/backend/README.md) |
-| `src/web/` | Angular workspace: public site (`/`) and admin portal (`/admin`), design system and temporary brand — see [src/web/README.md](src/web/README.md) |
+| `src/web/` | Angular workspace: public site (`/`) and admin portal (`/admin`), design system, clinic identity and provisional logo and palette — see [src/web/README.md](src/web/README.md) |
 | `tests/backend/` | Backend tests (xUnit v3) |
 | `compose.yaml` | Local PostgreSQL for development |
 | `docs/` | Approved requirements, architecture and decisions |
@@ -258,12 +261,15 @@ Same commands in both shells. Use a second terminal if the API is still running:
 cd src/web
 npm ci
 npm run build
+npm run check:prerender
 npm run test:ci
 npm run check:contrast
 npm start
 ```
 
-- `npm run build` writes the production build to `src/web/dist/`.
+- `npm run build` writes the production build to `src/web/dist/` and prerenders the static public pages (DEC-028; see
+  [src/web/README.md](src/web/README.md), "Prerendering and hosting").
+- `npm run check:prerender` verifies those built pages (run it after the build; no dependencies).
 - `npm run test:ci` runs the unit tests (Vitest) once.
 - `npm run check:contrast` checks the design-token colour pairs against WCAG AA (no dependencies).
 - `npm start` serves http://localhost:4200 and proxies `/api` and `/health` to the API on port 5080.

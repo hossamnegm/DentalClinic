@@ -20,24 +20,33 @@
 
     <nav id="public-nav" class="nav" [class.is-open]="menuOpen()" aria-label="القائمة الرئيسية">
       <ul class="nav__list">
-        <li>
-          <a
-            class="nav__link"
-            routerLink="/"
-            routerLinkActive="is-active"
-            ariaCurrentWhenActive="page"
-            [routerLinkActiveOptions]="{ exact: true }"
-            >الرئيسية</a
-          >
-        </li>
-        <li><a class="nav__link" routerLink="/" fragment="how-it-works">كيف يعمل الحجز</a></li>
-        <li><a class="nav__link" routerLink="/" fragment="clinic-info">معلومات العيادة</a></li>
-        <li><a class="nav__link" routerLink="/manage-booking" routerLinkActive="is-active" ariaCurrentWhenActive="page">إدارة الحجز</a></li>
+        @for (link of pageLinks; track link.path) {
+          <li>
+            <a
+              class="nav__link"
+              [routerLink]="link.path"
+              routerLinkActive="is-active"
+              ariaCurrentWhenActive="page"
+              [routerLinkActiveOptions]="{ exact: true }"
+              >{{ link.label }}</a
+            >
+          </li>
+        }
       </ul>
-      <a class="dc-btn dc-btn--primary nav__cta" routerLink="/book" routerLinkActive="is-active" ariaCurrentWhenActive="page">
-        <dc-icon name="calendar" [size]="20" />
-        احجز موعدًا
-      </a>
+      @for (link of actionLinks; track link.path) {
+        <a
+          class="dc-btn dc-btn--primary nav__cta"
+          [routerLink]="link.path"
+          routerLinkActive="is-active"
+          ariaCurrentWhenActive="page"
+        >
+          <dc-icon name="calendar" [size]="20" />
+          {{ link.label }}
+        </a>
+      }
+      <div class="nav__call">
+        <dc-call-link [block]="true" />
+      </div>
     </nav>
   </div>
 </header>
@@ -48,34 +57,28 @@
 
 <footer class="footer">
   <div class="dc-container footer__grid">
-    <div class="footer__about">
+    <div class="footer__col footer__about">
       <dc-brand-logo [inverse]="true" />
-      <p>{{ brand.description }}</p>
+      <address>{{ brand.address }}</address>
+      <dc-map-link [inverse]="true" />
     </div>
 
     <nav class="footer__col" aria-label="روابط الموقع">
       <h2 class="footer__heading">روابط</h2>
-      <ul>
-        <li><a routerLink="/">الرئيسية</a></li>
-        <li><a routerLink="/book">حجز موعد</a></li>
-        <li><a routerLink="/manage-booking">إدارة الحجز</a></li>
+      <ul class="footer__links">
+        @for (link of nav; track link.path) {
+          <li><a [routerLink]="link.path">{{ link.label }}</a></li>
+        }
       </ul>
     </nav>
 
     <div class="footer__col">
       <h2 class="footer__heading">التواصل</h2>
-      @if (phoneUri) {
-        <a class="footer__phone" [href]="phoneUri">
-          <dc-icon name="phone" [size]="20" />
-          <span class="dc-ltr">{{ brand.phoneE164 }}</span>
-        </a>
-      } @else {
-        <p class="footer__muted">ستُنشر بيانات التواصل مع العيادة هنا بعد اعتمادها.</p>
-      }
+      <dc-contact-phones [inverse]="true" />
     </div>
   </div>
 
   <div class="dc-container footer__bottom">
-    <p>© <span class="dc-ltr">{{ currentYear }}</span> {{ brand.name }}</p>
+    <p>{{ brand.name }} · <span lang="en" dir="ltr">{{ brand.nameEn }}</span></p>
   </div>
 </footer>

@@ -1,0 +1,23 @@
+<dc-page-header crumb="الطبيب" eyebrow="الطبيب" [heading]="brand.doctor.name" [lead]="brand.name" />
+
+<div class="dc-container doctor">
+  <section class="dc-card qualification" aria-labelledby="qualification-title">
+    <span class="dc-icon-tile"><dc-icon name="user" /></span>
+    <h2 id="qualification-title">المؤهل العلمي</h2>
+    <p class="qualification__text">{{ brand.doctor.qualification }}</p>
+  </section>
+
+  <section class="dc-card" aria-labelledby="clinic-title">
+    <h2 id="clinic-title">في العيادة</h2>
+    <ul class="links">
+      <li><a class="dc-link" routerLink="/services">الخدمات المتاحة للحجز</a></li>
+      <li><a class="dc-link" routerLink="/contact">العنوان ومواعيد العمل وأرقام التواصل</a></li>
+    </ul>
+  </section>
+
+  <section class="booking" aria-labelledby="doctor-booking-title">
+    <h2 id="doctor-booking-title">الاستشارة والحجز</h2>
+    <p>للاستشارة أو الاستفسار تواصل مع العيادة، أو اطّلع على المواعيد المتاحة من صفحة الحجز.</p>
+    <dc-booking-cta />
+  </section>
+</div>

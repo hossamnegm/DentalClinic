@@ -36,6 +36,7 @@
         <dc-icon name="lock" [size]="20" />
         <span><strong>إدارة الحجز عبر الموقع غير متاحة حاليًا.</strong> للاستفسار عن موعدك أو إلغائه تواصل مع العيادة.</span>
       </p>
+      <dc-call-link [block]="true" label="اتصل بالعيادة" />
       <button type="button" class="dc-btn dc-btn--primary dc-btn--block" disabled>إرسال رمز التحقق (غير متاح)</button>
     } @else {
       @if (message(); as m) {
@@ -260,5 +261,6 @@
       <li>الإلغاء عبر الموقع متاح حتى 6 ساعات قبل الموعد، للمواعيد المؤكدة فقط.</li>
       <li>تغيير موعد الحجز يتم عبر العيادة فقط.</li>
     </ul>
+    <dc-call-link look="link" label="اتصل بالعيادة" />
   </aside>
 </div>

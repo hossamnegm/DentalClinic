@@ -1,4 +1,5 @@
-// Mobile-first; logical properties only (RTL/LTR safe). Desktop navigation from 48rem.
+// Mobile-first; logical properties only (RTL/LTR safe). The horizontal navigation needs room for every page link,
+// so it appears from 72rem; below that the links sit in the menu.
 
 :host {
   display: flex;
@@ -31,19 +32,25 @@
   min-inline-size: 0;
   border-radius: var(--dc-radius-sm);
   text-decoration: none;
+
+  // Beside the full navigation the name stays on one line.
+  @media (min-width: 72rem) {
+    flex: none;
+  }
 }
 
 .header__menu-toggle {
+  flex: none;
   min-inline-size: var(--dc-tap-target);
   padding-inline: var(--dc-space-2);
   color: var(--dc-color-heading);
 
-  @media (min-width: 48rem) {
+  @media (min-width: 72rem) {
     display: none;
   }
 }
 
-// Mobile: a panel under the header, shown when the menu is open. Desktop: inline.
+// Narrow screens: a panel under the header, shown when the menu is open. Wide screens: inline.
 .nav {
   display: none;
 
@@ -53,20 +60,25 @@
     inset-inline: 0;
     display: grid;
     gap: var(--dc-space-3);
+    max-block-size: calc(100dvh - var(--dc-header-height));
     padding: var(--dc-space-4) var(--dc-gutter) var(--dc-space-5);
+    overflow-y: auto;
     border-block-end: 1px solid var(--dc-color-border);
     background: var(--dc-color-surface);
     box-shadow: var(--dc-shadow-md);
   }
 
-  @media (min-width: 48rem) {
+  @media (min-width: 72rem) {
     &,
     &.is-open {
       position: static;
       display: flex;
+      flex: none;
       align-items: center;
-      gap: var(--dc-space-5);
+      gap: var(--dc-space-4);
+      max-block-size: none;
       padding: 0;
+      overflow: visible;
       border: 0;
       background: none;
       box-shadow: none;
@@ -78,7 +90,7 @@
   display: grid;
   list-style: none;
 
-  @media (min-width: 48rem) {
+  @media (min-width: 72rem) {
     display: flex;
     gap: var(--dc-space-1);
   }
@@ -93,6 +105,7 @@
   color: var(--dc-color-text);
   font-weight: var(--dc-weight-semibold);
   text-decoration: none;
+  white-space: nowrap;
 
   &:hover {
     background: var(--dc-color-surface-muted);
@@ -101,6 +114,17 @@
 
   &.is-active {
     color: var(--dc-color-primary);
+  }
+}
+
+.nav__cta {
+  white-space: nowrap;
+}
+
+// In the phone and tablet menu only: the wide header has no room, and the footer always has both numbers.
+.nav__call {
+  @media (min-width: 72rem) {
+    display: none;
   }
 }
 
@@ -113,7 +137,53 @@
   background: var(--dc-color-surface-inverse);
   color: var(--dc-color-text-inverse-muted);
 
+  address {
+    font-style: normal;
+  }
+}
+
+.footer__grid {
+  display: grid;
+  gap: var(--dc-space-6);
+  padding-block: var(--dc-space-7);
+
+  @media (min-width: 48rem) {
+    grid-template-columns: 2fr 1fr 1.5fr;
+  }
+}
+
+.footer__col {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--dc-space-3);
+  min-inline-size: 0;
+}
+
+.footer__about {
+  max-inline-size: 26rem;
+}
+
+.footer__heading {
+  color: var(--dc-color-text-inverse);
+  font-size: var(--dc-text-base);
+}
+
+.footer__links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-self: stretch;
+  column-gap: var(--dc-space-4);
+  list-style: none;
+
+  @media (min-width: 48rem) {
+    grid-template-columns: 1fr;
+  }
+
   a {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--dc-tap-target);
     color: var(--dc-color-text-inverse);
     text-decoration: none;
 
@@ -125,50 +195,6 @@
       outline-color: var(--dc-color-focus-inverse);
     }
   }
-
-  ul {
-    display: grid;
-    list-style: none;
-
-    a {
-      display: inline-flex;
-      align-items: center;
-      min-block-size: var(--dc-tap-target);
-    }
-  }
-}
-
-.footer__grid {
-  display: grid;
-  gap: var(--dc-space-6);
-  padding-block: var(--dc-space-7);
-
-  @media (min-width: 48rem) {
-    grid-template-columns: 2fr 1fr 1fr;
-  }
-}
-
-.footer__about {
-  display: grid;
-  gap: var(--dc-space-3);
-  max-inline-size: 26rem;
-}
-
-.footer__heading {
-  margin-block-end: var(--dc-space-3);
-  color: var(--dc-color-text-inverse);
-  font-size: var(--dc-text-base);
-}
-
-.footer__phone {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--dc-space-2);
-  min-block-size: var(--dc-tap-target);
-}
-
-.footer__muted {
-  font-size: var(--dc-text-sm);
 }
 
 .footer__bottom {

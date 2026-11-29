@@ -144,6 +144,7 @@ describe('booking page', () => {
     expect(summary.textContent).toContain('لم يُحجز أي موعد');
     const confirm = summary.querySelector<HTMLButtonElement>('button')!;
     expect(confirm.disabled).toBe(true);
+    expect(summary.querySelector('a[href="tel:+201016033698"]')).not.toBeNull(); // the phone stays available
   });
 
   it('cancels the in-flight availability request when the date changes', async () => {
@@ -211,6 +212,7 @@ describe('booking page', () => {
 
     expect(text()).toContain('عرض المواعيد غير مُهيّأ بعد');
     expect(all('input[name="slot"]')).toEqual([]);
+    expect(root().querySelector('dc-empty-state a[href="tel:+201016033698"]')).not.toBeNull();
   });
 
   it('offers to reload the catalog when the service or doctor is no longer bookable (404 doctor_not_found)', async () => {
@@ -253,6 +255,7 @@ describe('booking page', () => {
     await settle();
 
     expect(text()).toContain('تعذّر تحميل الخدمات');
+    expect(root().querySelector('[role="alert"] a[href="tel:+201016033698"]')).not.toBeNull();
     root().querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
     await settle();
 
@@ -264,6 +267,7 @@ describe('booking page', () => {
     await open([], []);
 
     expect(text()).toContain('لا توجد خدمات متاحة للحجز حاليًا');
+    expect(root().querySelector('dc-empty-state a[href="tel:+201016033698"]')).not.toBeNull();
     expect(http().match((r) => r.url === '/api/availability')).toEqual([]);
   });
 

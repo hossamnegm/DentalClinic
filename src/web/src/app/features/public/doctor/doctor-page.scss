@@ -1,0 +1,49 @@
+// Mobile-first; logical properties only.
+
+.doctor {
+  display: grid;
+  gap: var(--dc-space-5);
+  padding-block: var(--dc-space-6) var(--dc-section-space);
+
+  @media (min-width: 48rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  h2 {
+    font-size: var(--dc-text-xl);
+  }
+}
+
+.qualification,
+section[aria-labelledby='clinic-title'] {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--dc-space-3);
+}
+
+.qualification__text {
+  color: var(--dc-color-heading);
+  font-size: var(--dc-text-lg);
+  font-weight: var(--dc-weight-semibold);
+}
+
+.links {
+  display: grid;
+  list-style: none;
+
+  a {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--dc-tap-target);
+  }
+}
+
+.booking {
+  display: grid;
+  gap: var(--dc-space-4);
+
+  @media (min-width: 48rem) {
+    grid-column: 1 / -1;
+  }
+}

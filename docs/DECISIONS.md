@@ -561,3 +561,35 @@ DEC-027 — Exact appointment status report and dashboard summary (MVP-015, Issu
 - **Deferred:** broader reporting policy (lifecycle-event reports, revenue, doctor/service filters, exports), public
   identity and content (Phase 4), stabilization including the MVP-013 provisioning/rename caveat (Phase 5), SMS
   integration (Phase 6), final UAT and go-live (Phase 7).
+
+DEC-028 — Public website with the approved clinic identity, static prerendering and search metadata (MVP-016, Issue #34). **Proposed** (implements owner-approved facts and DEC-010).
+- **Content sources:** identity, doctor, qualification, phones, address, map and normal hours come from
+  [CLINIC_PROFILE.md](CLINIC_PROFILE.md) as typed build-time configuration (`BrandConfig`), kept identical by a test.
+  No CMS and no new database columns. Services and the doctors offering them come only from `GET /api/services` and
+  `GET /api/doctors`: before provisioning, or when the API fails, the page says so and offers the phone; there is no
+  built-in service list. Only name, duration and doctors are shown (the public API has no price or buffer).
+- **Not published:** marketing claims, specialist or experience statements, prices, reviews, photographs, a copyright
+  notice (wording awaits approval) and the provisional mark as an official logo. The emergency number is labelled as a
+  contact number, with an explicit statement that it is not a 24-hour service.
+- **Routes:** `/`, `/doctor` (the single canonical doctor/about path), `/services`, `/contact`, `/privacy` (draft),
+  plus the unchanged `/book` and `/manage-booking`. Header and footer link all of them.
+- **Booking honesty:** public pages ask `GET /api/booking/capabilities` in the browser and offer online booking only on
+  `onlineBooking: true`; any other answer, an error or no answer shows the booking phone and never a promise. Booking,
+  OTP, idempotency and eligibility behaviour are unchanged; their unavailable and error states gained the phone.
+- **Rendering (DEC-010):** Angular `outputMode: "static"` (`@angular/ssr` and `@angular/platform-server` are used only
+  during the build; no Node server at runtime). Prerendered: `/`, `/doctor`, `/services` (static shell, no catalog),
+  `/contact`, `/privacy`. Client-rendered from `index.csr.html`: `/book`, `/manage-booking`, `/admin/**` and unknown
+  URLs. API data is requested only in the browser, the hydration HTTP transfer cache is disabled, and
+  `npm run check:prerender` verifies the built pages. A change to a fact needs a rebuild.
+- **Hosting prerequisite (not chosen here):** the static host must serve each prerendered folder's `index.html`, serve
+  `index.csr.html` (**not** `index.html`) for every other path, and serve `/api` from the same origin (DEC-018).
+  Unknown URLs then answer HTTP 200 with the application's not-found page. The host should also send
+  `X-Robots-Tag: noindex` for `/admin` and `/manage-booking`, because the client-rendered shell gets its robots tag only
+  when the application runs.
+- **Search metadata:** unique titles and factual descriptions, Open Graph and Twitter summary tags without image or
+  URL; `noindex` for the admin portal, booking management and unknown URLs. No canonical URL, sitemap, `robots.txt`
+  or structured data until a domain and the content are approved.
+- **Privacy:** `/privacy` is a draft limited to implemented behaviour and lists the items awaiting owner and legal
+  approval; it must be approved before launch and updated before a messaging provider or host is introduced.
+- **Open (owner):** privacy approval, logo, photography, marketing copy and copyright wording; domain and hosting; OTP
+  and messaging vendor (online booking stays off in production until then).

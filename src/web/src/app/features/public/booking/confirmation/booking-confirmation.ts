@@ -12,6 +12,7 @@ import {
   untracked,
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { CallLink } from '../../../../shared/ui/call-link/call-link';
 import { Icon } from '../../../../shared/ui/icon/icon';
 import {
   AppointmentReceipt,
@@ -46,7 +47,7 @@ const NAME_MAX = 100;
  */
 @Component({
   selector: 'dc-booking-confirmation',
-  imports: [Icon],
+  imports: [CallLink, Icon],
   templateUrl: './booking-confirmation.html',
   styleUrl: './booking-confirmation.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -1,6 +1,7 @@
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { CallLink } from '../../../shared/ui/call-link/call-link';
 import { EmptyState } from '../../../shared/ui/empty-state/empty-state';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { SectionHeading } from '../../../shared/ui/section-heading/section-heading';
@@ -38,7 +39,7 @@ interface SlotGroup {
  */
 @Component({
   selector: 'dc-booking-page',
-  imports: [RouterLink, EmptyState, Icon, SectionHeading, BookingConfirmation],
+  imports: [RouterLink, CallLink, EmptyState, Icon, SectionHeading, BookingConfirmation],
   templateUrl: './booking-page.html',
   styleUrl: './booking-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

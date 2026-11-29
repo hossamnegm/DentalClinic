@@ -41,11 +41,12 @@
   text-decoration: none;
 }
 
+// The signed-in name may shrink (ellipsis); the sign-out button keeps its width, so it never overlaps the menu.
 .topbar__account {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, auto) auto;
   align-items: center;
   gap: var(--dc-space-3);
-  min-inline-size: 0;
   margin-inline-start: auto;
 }
 
@@ -69,8 +70,9 @@
 }
 
 .topbar__logout {
-  flex: none;
+  grid-column: 2;
   padding-inline: var(--dc-space-3);
+  white-space: nowrap;
 }
 
 .topbar__menu-toggle {

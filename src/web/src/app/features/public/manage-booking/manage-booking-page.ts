@@ -2,6 +2,7 @@ import { HttpClient, HttpHeaders, httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { CallLink } from '../../../shared/ui/call-link/call-link';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { SectionHeading } from '../../../shared/ui/section-heading/section-heading';
 import {
@@ -43,7 +44,7 @@ type Message = { kind: 'error' | 'info'; text: string };
  */
 @Component({
   selector: 'dc-manage-booking-page',
-  imports: [RouterLink, Icon, SectionHeading],
+  imports: [RouterLink, CallLink, Icon, SectionHeading],
   templateUrl: './manage-booking-page.html',
   styleUrl: './manage-booking-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

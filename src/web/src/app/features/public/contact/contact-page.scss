@@ -1,0 +1,16 @@
+// Mobile-first; logical properties only.
+
+.contact {
+  display: grid;
+  gap: var(--dc-space-6);
+  padding-block: var(--dc-space-6) var(--dc-section-space);
+
+  > section {
+    display: grid;
+    gap: var(--dc-space-3);
+  }
+
+  h2 {
+    font-size: var(--dc-text-xl);
+  }
+}

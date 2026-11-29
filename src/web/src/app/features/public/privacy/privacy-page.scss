@@ -1,0 +1,27 @@
+// A readable single column, aligned with the page heading; logical properties only.
+
+.privacy {
+  display: grid;
+  gap: var(--dc-space-6);
+  padding-block: var(--dc-space-6) var(--dc-section-space);
+
+  > * {
+    max-inline-size: 52rem;
+  }
+
+  section {
+    display: grid;
+    justify-items: start;
+    gap: var(--dc-space-3);
+  }
+
+  h2 {
+    font-size: var(--dc-text-xl);
+  }
+
+  ul {
+    display: grid;
+    gap: var(--dc-space-2);
+    padding-inline-start: var(--dc-space-5);
+  }
+}

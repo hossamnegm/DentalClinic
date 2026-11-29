@@ -25,6 +25,15 @@ describe('layouts', () => {
     await harness.fixture.whenStable();
   };
   const pressEscape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  /** Navigates within the public site and answers what the new page reads, so the app becomes stable again. */
+  async function visit(url: string): Promise<void> {
+    await harness.navigateByUrl(url);
+    TestBed.tick();
+    for (const request of TestBed.inject(HttpTestingController).match(() => true)) {
+      if (!request.cancelled) request.flush({ items: [] });
+    }
+    await settle();
+  }
 
   describe('public layout', () => {
     beforeEach(async () => {
@@ -54,9 +63,53 @@ describe('layouts', () => {
       expect(TestBed.inject(Router).url).toBe('/book');
     });
 
-    it('marks the current page in the navigation', () => {
+    it('marks the current page in the navigation', async () => {
       const current = query('nav#public-nav [aria-current="page"]');
       expect(current?.getAttribute('href')).toBe('/book');
+
+      await visit('/contact');
+      expect([...root().querySelectorAll('nav#public-nav [aria-current="page"]')].map((a) => a.getAttribute('href'))).toEqual([
+        '/contact',
+      ]);
+    });
+
+    it('links every public page from the header and the footer, the footer including privacy and both numbers', () => {
+      const hrefs = (selector: string) => [...root().querySelectorAll(`${selector} a`)].map((a) => a.getAttribute('href'));
+      const pages = ['/', '/doctor', '/services', '/manage-booking', '/contact', '/privacy'];
+
+      expect(hrefs('nav#public-nav')).toEqual([...pages, '/book', 'tel:+201016033698']);
+      expect(hrefs('footer nav')).toEqual(['/', '/doctor', '/services', '/book', '/manage-booking', '/contact', '/privacy']);
+      expect(hrefs('footer')).toEqual(expect.arrayContaining(['tel:+201016033698', 'tel:+201025937307']));
+      expect(query('footer')?.textContent).toContain('عيادة د/ أحمد هاشم للأسنان');
+      expect(query('footer [lang="en"]')?.textContent).toBe('Ahmed Hashem Dental Clinic');
+      expect(query('footer')?.textContent).toContain('لا يعني رقم الطوارئ والتواصل توفّر خدمة على مدار الساعة');
+      expect(query('footer')?.textContent).not.toContain('©'); // copyright wording is not approved yet
+    });
+
+    it('moves focus to the new page after navigating, but not on load or for in-page anchors', async () => {
+      const main = query('main#main-content')!;
+      expect(document.activeElement).not.toBe(main); // the first page load keeps the browser's focus
+
+      await visit('/privacy');
+      expect(document.activeElement).toBe(main);
+
+      const footerLink = query<HTMLAnchorElement>('footer nav a')!;
+      footerLink.focus();
+      await visit('/privacy#privacy-booking');
+      expect(document.activeElement).toBe(footerLink);
+    });
+
+    it('closes the open menu and returns focus to the toggle when the current page is chosen again', async () => {
+      const toggle = query<HTMLButtonElement>('button[aria-controls="public-nav"]')!;
+      const focus = vi.spyOn(toggle, 'focus');
+      toggle.click();
+      await settle();
+
+      await TestBed.inject(Router).navigateByUrl('/book'); // already there: the navigation is skipped
+      await settle();
+
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(focus).toHaveBeenCalled();
     });
 
     it('opens and closes the mobile menu with the toggle button and Escape', async () => {
@@ -81,10 +134,29 @@ describe('layouts', () => {
       query<HTMLButtonElement>('button[aria-controls="public-nav"]')!.click();
       await settle();
 
-      await harness.navigateByUrl('/');
-      await settle();
+      await visit('/');
 
       expect(query('button[aria-controls="public-nav"]')?.getAttribute('aria-expanded')).toBe('false');
+    });
+  });
+
+  describe('between the admin portal and the public site', () => {
+    it('opens the public site from the admin portal without errors, leaving focus to the browser', async () => {
+      const errors = vi.spyOn(console, 'error');
+      await navigateAs(harness, '/admin', TEST_SESSION);
+
+      query<HTMLAnchorElement>('nav#admin-nav a[href="/"]')!.click();
+      TestBed.tick();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      for (const request of TestBed.inject(HttpTestingController).match(() => true)) {
+        if (!request.cancelled) request.flush({ items: [] });
+      }
+      await settle();
+
+      expect(TestBed.inject(Router).url).toBe('/');
+      expect(query('dc-public-layout main h1')?.textContent).toContain('عيادة د/ أحمد هاشم للأسنان');
+      expect(document.activeElement).not.toBe(query('main#main-content'));
+      expect(errors).not.toHaveBeenCalled();
     });
   });
 

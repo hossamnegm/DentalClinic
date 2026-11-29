@@ -1,11 +1,15 @@
 # Clinic profile: Ahmed Hashem Dental Clinic
 
 This document is the **single canonical source** for the clinic's approved information (Issue #28, MVP-013, DEC-025).
-The bookable part (doctor, services, hours) is provisioned into the Clinic database by the owner-run
-`clinic provision` command. That command's code manifest
-(`src/backend/Modules/Clinic/Features/Provisioning/ApprovedClinicProfile.cs`) must stay identical to the "Bookable
-catalog" section below, and a test enforces this. Everything else here is reference content for the later **Public
-Website Completion** phase. None of it is published by this slice.
+- **Bookable part** (doctor, services, hours): provisioned into the Clinic database by the owner-run `clinic provision`
+  command. That command's code manifest
+  (`src/backend/Modules/Clinic/Features/Provisioning/ApprovedClinicProfile.cs`) must stay identical to the "Bookable
+  catalog" section below, and a test enforces this.
+- **Identity and contact** (section 1) and the weekly hours: shown on the public website since Public Website Completion
+  (MVP-016, DEC-028) as build-time configuration (`src/web/src/app/core/brand/brand.config.ts` and `index.html`). A web
+  test (`clinic-profile.spec.ts`) keeps them identical to this document. Change this document first, then the web
+  configuration, then rebuild and redeploy. The public site lists services only from the public API, never from this
+  document.
 
 Status legend:
 - **Approved**: confirmed by the owner, use as written.
@@ -14,7 +18,7 @@ Status legend:
 
 ## 1. Identity and contact
 
-Approved, but not yet shown on the public site. No Clinic database columns exist for these on purpose.
+Approved and shown on the public site (MVP-016). No Clinic database columns exist for these on purpose.
 
 | Field | Value | Status |
 |---|---|---|
@@ -82,21 +86,24 @@ the window, and advance by the grid.
 
 ## 3. Awaiting content approval (do not publish or invent)
 - Final long-form marketing description and homepage copy.
-- Brand logo source, final photography, permission for any patient photos, image credits and the final asset selection.
+- Brand logo source, final photography, permission for any patient photos, image credits, copyright wording and the
+  final asset selection. The current mark, favicon and colour palette are **provisional** and are not presented as the
+  clinic's logo or brand.
 - Detailed treatment claims, specialist status, awards, medical promises, prices, taxes and payment options.
+- The **privacy notice**: `/privacy` is a labelled draft describing the implemented system. It needs owner and legal
+  approval (controller identity and legal basis, retention and deletion, patient requests, messaging provider, hosting,
+  minors) before public launch.
+
+The site's one-line description «عيادة أسنان في مركز منوف، محافظة المنوفية» and its page descriptions are plain factual
+microcopy composed from the approved name, doctor, address and hours. They are not approved marketing copy.
 
 ## 4. Deferred (later phases or vendor decisions)
 - **Messaging and OTP vendor.** This awaits the CashMisr discussion. Until a vendor is approved, **public online booking
   stays off in production**. OTP is never bypassed, and the development test transport is never enabled in production.
   Staff booking (MVP-010) works without OTP.
 - **Independent doctor login and role.** Today the only role is `clinic_admin`.
-- **Public Website Completion phase:**
-  - rebranding;
-  - doctor, about, contact and services landing pages;
-  - marketing content;
-  - prerender and SEO;
-  - design changes;
-  - showing the identity and contact facts from section 1.
+- **Public website follow-ups** (after MVP-016, DEC-028): marketing content, the final logo, palette and photography,
+  structured data, a canonical URL, sitemap and robots rules once a domain and host are approved.
 - Prelaunch stabilization. The website is **not** live or launch-ready.
 
 ## 5. Provisioning runbook (owner/operator)

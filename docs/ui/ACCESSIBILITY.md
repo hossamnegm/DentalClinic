@@ -7,9 +7,10 @@ This document records what was checked, how, and what is still open. Re-run the 
 
 | Check | Command | What it proves |
 | --- | --- | --- |
-| Unit tests (Vitest + jsdom) | `npm run test:ci` in `src/web` | Routes and layouts; branded titles; one `h1` and no skipped heading levels on every route; no invented clinic facts (prices, currencies, ratings, doctor titles); no HTTP calls from any page; skip link focuses `<main>` without navigating; menu toggle `aria-expanded`, Escape closes and returns focus; admin sections disabled and not links; booking preview has no `<form>` and only disabled controls; re-branding through `BrandConfig`; phone shown LTR with `tel:` only for E.164. |
+| Unit tests (Vitest + jsdom) | `npm run test:ci` in `src/web` | Routes and layouts; branded titles and metadata; one `h1` and no skipped heading levels on every route; no invented clinic facts or claims (prices, currencies, ratings, titles, 24-hour service); approved facts equal to `docs/CLINIC_PROFILE.md`; pages only read public APIs; skip link, menu and route-change focus; admin sections disabled and not links; re-branding through `BrandConfig`; phone shown LTR with `tel:` only for E.164. |
 | Contrast | `npm run check:contrast` in `src/web` | 22 foreground/background token pairs meet WCAG AA (4.5:1 text, 3:1 non-text). |
 | Production build | `npm run build` in `src/web` | No budget warnings. |
+| Static pages | `npm run check:prerender` in `src/web` | The prerendered public pages: language and direction, unique titles and descriptions, one `h1`, approved facts, safe map link, no invented URL or image, no cross-origin reference, no API data; booking and admin never prerendered. |
 
 ## Browser checks (headless Chrome through the DevTools protocol)
 
@@ -36,12 +37,14 @@ These were run by the author with throwaway scripts (not committed). The results
 
 Run `npm start` in `src/web`, then check:
 
-- [ ] At 320, 390, 768 and ≥1280 px wide: no horizontal scrollbar on `/`, `/book`, `/admin` and `/x`.
-- [ ] Text reads right-to-left. Arrows on "احجز موعدًا" point left (forward in RTL).
+- [ ] At 320, 390, 768 and ≥1280 px wide: no horizontal scrollbar on the public pages (`/`, `/doctor`,
+      `/services`, `/contact`, `/privacy`, `/book`, `/manage-booking`), `/admin` and `/x`.
+- [ ] Text reads right-to-left. Arrows on "صفحة الحجز" point left (forward in RTL).
 - [ ] Tab from the address bar: the first stop is "تخطَّ إلى المحتوى". Enter moves to the content and the URL does
       not change.
 - [ ] Every focused element has a clearly visible ring. Nothing can be focused while hidden.
-- [ ] Below 768 px: the menu button opens and closes the menu. Escape closes it and focus returns to the button.
+- [ ] Public site below 1152 px (admin below 1024 px): the menu button opens and closes the menu. Escape closes it
+      and focus returns to the button. Choosing a page closes it and focus moves to the new content.
 - [ ] `/book`: every step works by keyboard. Tab reaches each group; arrow keys move between services, days
       and times; the selected card shows a focus ring.
 - [ ] `/book`: the summary says "تأكيد الحجز غير متاح بعد" and the confirmation button is disabled. There is no
@@ -53,7 +56,7 @@ Run `npm start` in `src/web`, then check:
 - [ ] `/admin/appointments`: the view toggle buttons expose `aria-pressed`; each week day heading is a button that
   opens that day; times are clinic-local with Latin digits and read left-to-right (`10:00 – 10:30`); phone numbers
   are LTR `tel:` links; loading, empty and error states are announced (`aria-live`, `role="alert"`).
-- [ ] OS setting "reduce motion" on: the hero icons do not float and in-page links jump without smooth scrolling.
+- [ ] OS setting "reduce motion" on: in-page links jump without smooth scrolling.
 - [ ] Browser zoom at 200%: content reflows with no overlap and no horizontal scrolling.
 - [ ] A screen reader (NVDA, VoiceOver or TalkBack) announces landmarks, the menu button state and the page titles.
 
@@ -91,13 +94,30 @@ Run `npm start` in `src/web`, then check:
 - **Tested:** keyboard flow and screen-reader announcements were not tested with assistive technology (see the
   gaps below). Layout was verified at 390 and 1280 px in Chrome.
 
+## MVP-016 public website (Issue #34)
+
+Checked in headless Chrome 158 against the production build, served with the `index.csr.html` fallback and the real
+API (throwaway scripts, not committed; results in the PR):
+- **Viewports:** 320, 390, 640 (200% of 1280), 768, 1024, 1152 and 1280 px on `/`, `/doctor`, `/services`,
+  `/contact`, `/privacy`, `/book`, `/manage-booking` and a 404 URL: no horizontal overflow, nothing outside the
+  viewport, every link, button and control at least 44 px tall except links inside a sentence. The admin top bar no
+  longer overlaps its menu button on phones.
+- **axe-core** (WCAG 2.0–2.2 A/AA and best practices) at 320, 390 and 1280 px on those pages: no violations.
+- **Keyboard:** the skip link is first and moves focus to `<main>`; tab order follows the reading order with a visible
+  focus ring; the phone menu opens with Enter, Tab enters it and Escape closes it and returns focus.
+- **Route changes:** on the public site focus now moves to `<main>` after navigating to another page (not on first
+  load or in-page anchors), closing the gap below for patients; the admin portal is unchanged.
+- **Layout stability:** cumulative layout shift at most 0.001 while the booking state and catalog load.
+- **Without JavaScript:** the prerendered pages show their heading, content and booking phone.
+- **Left-to-right switch:** `<html dir="ltr">` at runtime mirrors the new pages without overflow.
+
 ## Known gaps and remaining issues
 
-- **No assistive-technology testing.** No screen reader (NVDA, JAWS, VoiceOver, TalkBack) and no automated
-  axe/Lighthouse audit was run, because no tool dependency was added. Real phones were not tested; widths were
-  emulated in Chrome. Firefox and Safari were not tested.
-- **Route changes:** after an in-app navigation, focus stays on the clicked link and the new page is not
-  announced. Moving focus to the new `h1` or using a live region is a follow-up.
+- **No assistive-technology testing.** No screen reader (NVDA, JAWS, VoiceOver, TalkBack) was used; the axe audit above
+  covers the public pages only. Real phones were not tested; widths were emulated in Chrome. Firefox and Safari were
+  not tested.
+- **Route changes (admin portal):** after an in-app navigation, focus stays on the clicked link and the new page is not
+  announced. Moving focus to the new content is a follow-up.
 - **Browser support:** `:dir(rtl)` (arrow mirroring) and `color-mix()` (shadows and tints) need current browsers
   (Chrome 120+, Safari 16.4+, Firefox 113+). Older browsers keep working, but with an unmirrored arrow and plain
   shadows.
@@ -105,6 +125,5 @@ Run `npm start` in `src/web`, then check:
   self-hosted Arabic font is a pending owner decision.
 - **Decorative gradients:** the hero background gradients use physical positions. They are decorative and do not
   affect reading order or layout in LTR.
-- **Placeholder copy:** the hero copy and the planned-capability texts describe the website, based on
-  docs/PRD.md. They must be reviewed when real clinic content arrives (DEC-010 prerendering comes with that
-  content).
+- **Copy:** the public pages hold approved facts and plain instructions; final marketing copy, the privacy notice,
+  the logo and photography await approval (docs/CLINIC_PROFILE.md).
