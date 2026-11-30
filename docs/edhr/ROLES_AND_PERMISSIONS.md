@@ -1,75 +1,131 @@
-# Roles and permissions (proposed)
+# Roles and permissions
 
-Requirements: [FR-AUTH-01…04](REQUIREMENTS.md#2-authorization-and-audit). The three roles requested by Issue #37
-(Owner, Doctor, Receptionist) are owner-approved goals; the exact matrix, the treatment of `clinic_admin` and the
-clinical scope are proposals ([OPEN_DECISIONS](OPEN_DECISIONS.md), OD-AUTH-*).
+Requirements: [FR-AUTH-01…04](REQUIREMENTS.md#2-authorization-and-audit).
 
-## 1. Today
+**Status:** the operational part (§2–§6) is **approved and implemented** by EDHR-002A (Issue #39, DEC-030). The
+clinical and patient permissions in §7 remain **reserved proposals**: they are not granted to any role and no endpoint
+exists for them.
 
-One role, `clinic_admin` (database CHECK), required by one authorization policy on the whole `/api/admin` group and by
-the session validator. It sees appointments with patient names and phones, and configures the clinic. No doctor or
-receptionist account exists, and no account is linked to a doctor (DEC-018, DEC-020).
+## 1. Before EDHR-002A
+
+One role, `clinic_admin` (database CHECK on `staff_accounts.role`), required by one authorization policy on the whole
+`/api/admin` group and by the session validator (DEC-018, DEC-020). The column remains, always `clinic_admin`, and is
+**no longer authoritative**.
 
 ## 2. Roles
 
 | Role | Intent | Clinical access |
 |---|---|---|
-| `clinic_admin` (existing) | Compatibility role: exactly today's capabilities, plus patient demographics (proposal) | **None** |
-| `owner` | Configuration, account management, audit | **None inherent** |
-| `receptionist` | Demographics and appointments | **None** |
-| `doctor` | Authorized clinical read, write, finalize | Yes, with an active doctor link |
+| `clinic_admin` (existing) | Compatibility role: the pre-EDHR operational capabilities | **None** |
+| `owner` | Configuration, reports, account management, audit | **None inherent** |
+| `receptionist` | Appointments | **None** |
+| `doctor` | Appointment reading and progress, own calendar blocks | None yet (later slices) |
 
-An account may hold several approved roles (for example the owner who is also the doctor holds `owner` and `doctor`).
-Permissions are the union. There is no role inheritance and no wildcard.
+An account holds zero or more of these fixed, code-defined roles (OD-AUTH-01). Permissions are the **union** of explicit
+grants. No inheritance, no wildcard. An account with no active role cannot sign in or use a session.
 
-## 3. Permission matrix
+## 3. Operational permission matrix (authoritative, implemented)
 
-✔ granted · — denied
-
-| Permission | clinic_admin | owner | receptionist | doctor |
+| Permission / action | clinic_admin | owner | receptionist | doctor |
 |---|:-:|:-:|:-:|:-:|
 | `appointments.read` | ✔ | — | ✔ | ✔ |
 | `appointments.manage` (book, reschedule, cancel, check-in, no-show) | ✔ | — | ✔ | — |
 | `appointments.progress` (start, complete) | ✔ | — | ✔ | ✔ |
+| `calendar.blocks.manage` (create, release) | all doctors | — | — | own linked active doctor only |
+| `clinic.configure` (doctors, services, hours, closures) | ✔ | ✔ | — | — |
+| `booking.configure` | ✔ | ✔ | — | — |
+| `reports.read` | ✔ | ✔ | — | — |
+| `accounts.manage` (CLI only; no HTTP endpoint) | — | ✔ | — | — |
+| `audit.read` | — | ✔ | — | — |
+
+Appointment progress is operational. It is **not** clinical encounter finalization. A pure doctor account cannot book,
+check in, mark no-show, cancel or reschedule; `doctor` + `receptionist` gains both roles' grants. Authorized staff keep
+the existing clinic-wide appointment read; this is not a future multi-doctor clinical access policy (OD-AUTH-03 is open).
+
+## 4. Route map (every `/api/admin` endpoint)
+
+| Access | Endpoints |
+|---|---|
+| anonymous (HTTPS, same-origin, antiforgery) | `GET auth/csrf`, `POST auth/login` |
+| any valid session | `GET auth/me`, `POST auth/logout` |
+| `appointments.read` | `GET appointments`, `GET appointments/{reference}`, `GET calendar/blocks` |
+| `appointments.manage` | `POST appointments`, `GET appointments/immediate-slots`, `POST …/{reference}/cancel`, `POST …/reschedule`, `GET …/reschedule-options` |
+| `appointments.progress` | `POST appointments/{reference}/status` (see below) |
+| `calendar.blocks.manage` | `POST calendar/blocks`, `POST calendar/blocks/{id}/release` |
+| `clinic.configure` | every `doctors…` and `services…` route, reads included |
+| `booking.configure` | `GET`/`PUT booking-settings` |
+| `reports.read` | `GET reports/appointments` |
+| `audit.read` | `GET audit/access` |
+
+Each endpoint carries exactly one declaration (`StaffEndpointAccess`). An endpoint without exactly one stops host
+startup, is denied by the authorization handler and fails the route test.
+
+**Status route.** The route needs `appointments.progress`; the handler then requires the exact permission of the target
+(`checked_in`, `no_show` → `appointments.manage`; `in_progress`, `completed` → `appointments.progress`) **before any
+lookup**, and again inside the transaction, including for replays. `allowedActions` is the intersection of the state and
+time rules with the caller's permissions.
+
+## 5. Object-level rule: calendar blocks (OD-AUTH-07)
+
+- `clinic_admin` manages every doctor's blocks (also when the account additionally holds `doctor`).
+- `doctor` manages blocks only for the own **actively linked, active** doctor. No link or an inactive doctor: none.
+- `owner` and `receptionist` grant nothing here and never widen a doctor's scope.
+- Create checks the requested doctor; release checks the **stored** block's doctor. Client-supplied ids never authorize.
+- Out of scope and unknown targets are answered identically: `404 booking.doctor_not_found` (create) or
+  `404 booking.block_not_found` (release). A missing permission is `403 auth.forbidden` before any lookup.
+- Reading blocks needs only `appointments.read`; `canRelease` reflects the caller's scope.
+
+**Race safety.** Every audited staff mutation re-reads the session, account, roles and link inside its own transaction,
+holding the account row `FOR SHARE` until commit. Every access change locks that row `FOR UPDATE` first, so it either
+commits before the check (request refused) or waits for the mutation. An own-doctor block change also holds the doctor's
+schedule advisory lock in shared mode; deactivation takes it exclusively.
+
+Clinic configuration and booking settings writes (`clinic.configure`, `booking.configure`) are authorized at the start
+of the request, not revalidated inside their transaction: a revocation takes effect from the next request.
+
+## 6. Provisioning, migration and revocation
+
+Owner-run offline CLI only (OD-AUTH-04): see the
+[IdentityAccess README](../../src/backend/Modules/IdentityAccess/README.md#owner-cli-the-only-way-to-manage-accounts)
+for commands and the rollout runbook.
+
+- Migration `StaffPermissions` gives every existing account `clinic_admin` and nothing else. No account becomes owner or
+  clinical by migration; sessions, password hashes and audit history are untouched.
+- A real owner who is also the dentist is configured deliberately: `bootstrap-owner`, `grant-role --role doctor`,
+  `link-doctor` (and keeps or revokes `clinic_admin` by choice).
+- Any role or link change, disable or password reset rotates the security stamp: sessions end on the next request.
+- Once an owner exists, the last active `accounts.manage` holder cannot be revoked or disabled.
+- `clinic provision --actor` requires an active account holding `clinic.configure`.
+
+## 7. Reserved permissions (proposed, not implemented, not approved)
+
+| Permission | clinic_admin | owner | receptionist | doctor |
+|---|:-:|:-:|:-:|:-:|
 | `appointments.subject.assign` | ✔ | — | ✔ | ✔ |
-| `calendar.blocks.manage` | ✔ | — | — (OD-AUTH-07) | — |
-| `clinic.configure` (doctors, services, hours) | ✔ | ✔ | — | — |
-| `booking.configure` (booking settings) | ✔ | ✔ | — | — |
-| `reports.read` | ✔ | ✔ | — (OD-AUTH-07) | — |
 | `patients.read` / `patients.write` | ✔ | — | ✔ | ✔ |
 | `patients.archive` | ✔ | — | — | ✔ |
 | `patients.identity.verify` (includes quarantine and reconciliation) | ✔ | — | ✔ | ✔ |
 | `patients.channel.manage` (grant, revoke, phone change) | ✔ | — | ✔ | ✔ |
 | `patients.merge` | — | — | — | ✔ |
 | `followups.manage` (due date and label only) | ✔ | — | ✔ | ✔ |
-| `clinical.read` | — | — | — | ✔ |
-| `clinical.write` | — | — | — | ✔ |
+| `clinical.read` / `clinical.write` | — | — | — | ✔ |
 | `clinical.finalize` / `clinical.amend` | — | — | — | ✔ |
 | `clinical.attachments.read` / `.write` | — | — | — | ✔ |
-| `clinical.prescribe` | — | — | — | ✔ |
-| `clinical.print` (clinical documents, consent summary) | — | — | — | ✔ |
+| `clinical.prescribe` / `clinical.print` | — | — | — | ✔ |
 | `consent.record` | — | — | — (OD-AUTH-08) | ✔ |
 | `consent.templates.manage` | — | ✔ | — | ✔ |
 | `import.run` | — | ✔ | — | — |
-| `accounts.manage` | — | ✔ | — | — |
-| `audit.read` | — | ✔ | — | — |
 | `clinical.export` | — | — | — | — (not offered until OD-SEC-04) |
 
-Notes:
+Notes for the owning slices:
 
-- Mapping to today's routes: the single appointment status route (`…/appointments/{reference}/status`) declares
-  `appointments.progress`, and its handler additionally requires `appointments.manage` for `checked_in` and `no_show`;
-  `allowedActions` reflects the caller. Reading calendar blocks needs `appointments.read`; creating or releasing them
-  needs `calendar.blocks.manage`. Staff booking, reschedule options and immediate slots need `appointments.manage`.
-- "Owner is not inherently clinical": `owner` reads audit metadata (ids, actions, times) but no clinical content. The
-  audit viewer shows record numbers only if the account also holds `patients.read`.
-- Import also needs `patients.write` for patient rows (duplicate candidates are identity data) and `clinical.write`
-  for clinical rows, so an `owner`-only account can validate files but sees no candidate details and applies nothing.
+- The audit viewer returns ids and codes only. It withholds appointment ids from a viewer without
+  `appointments.read`; record numbers (when they exist) will require `patients.read`.
 - Receptionists never receive diagnoses, images, medical history, alerts, prescriptions, consents' content, plan items
   or follow-up clinical reasons — not as data, counts, badges or error details. Free-text appointment reasons they can
   see must not be used for clinical content.
 
-## 4. Object-level rules (checked on the server for every request)
+### Proposed object-level rules for clinical objects
 
 | Rule | Applies to |
 |---|---|
@@ -81,50 +137,14 @@ Notes:
 | Download/preview: permission + status `available` + patient scope | attachments, documents |
 | Out of scope or unknown id → `404`; missing permission → `403` before lookup | all |
 
-Clinic-wide read for linked doctors is proposed for the one-doctor clinic (OD-AUTH-03). It must be re-decided before a
-second doctor is onboarded; the check lives in one policy component so it can be narrowed to a care relationship.
+Clinic-wide clinical read for linked doctors is proposed for the one-doctor clinic (OD-AUTH-03) and must be decided
+before clinical endpoints ship and again before a second doctor. **Break-glass is not proposed.**
 
-**Break-glass is not proposed.** No emergency override exists unless the owner approves a written policy (who, when,
-reason, alerting, review).
+## 8. Frontend behaviour
 
-## 5. Provisioning, migration and revocation
-
-Owner-run CLI (names indicative):
-
-```
-admin grant-role   --username <u> --role <role>
-admin revoke-role  --username <u> --role <role>
-admin link-doctor  --username <u> --doctor <doctorId>
-admin unlink-doctor --username <u>
-admin show-access  --username <u>
-```
-
-- Each mutating command previews the effective permission change, needs confirmation, is idempotent and writes a
-  security audit event.
-- Migration gives every existing account `clinic_admin` and nothing else. **No account becomes clinical by
-  migration.**
-- Any role or link change, disable or password reset rotates the security stamp: sessions end on the next request.
-- `clinic provision --actor` keeps requiring an active account with `clinic.configure`.
-- The first clinical account is created deliberately: `grant-role doctor` then `link-doctor`.
-
-## 6. Backend enforcement design
-
-1. Session validator: account active, stamp unchanged and **at least one active role** (replaces the `clinic_admin`
-   equality check). Roles are loaded from the database on every request; cookie claims are not trusted for decisions.
-2. Host group `/api/admin`: authenticated staff + a rule that every endpoint declares exactly one permission.
-3. A test enumerates all routes against an expected route → permission table; startup fails on an unmapped route.
-4. A matrix test calls every route as each single role and asserts 403/allowed exactly as above.
-5. Existing public routes and OTP flows are unaffected; patient proofs never authenticate staff.
-
-EDHR-002A ships this alone, with existing accounts behaving identically, before any new role is granted.
-
-## 7. Frontend behaviour
-
-- `GET /api/admin/auth/me` adds `permissions` (additive; `roles` kept).
-- Routes declare a required permission; a guard shows a "no permission" page (no data requested). Navigation hides
-  unavailable sections.
-- Components never request clinical data without the permission; a 403 clears any shown content.
-- The dashboard and calendar hide sections the account cannot read (e.g. the report summary without `reports.read`).
-- Session end clears all in-memory clinical state (the one exception is unsaved draft text, UX workflow rule in
-  [CLINICAL_WORKFLOWS §8](CLINICAL_WORKFLOWS.md#8-interruptions-and-conflicts)). The UI is a convenience; the server
-  decides.
+- `login` and `GET auth/me` add `permissions`, `linkedDoctorId` and `calendarBlockScope` (`all`, `own`, `none`);
+  `roles` is kept.
+- Routes declare a required permission; a guard shows a "no permission" page and requests no data. Navigation and the
+  dashboard hide what the account cannot use.
+- `401` signs out locally; `403 auth.forbidden` re-reads the session and leaves a page whose permission is gone.
+- The UI is a convenience; the server decides.

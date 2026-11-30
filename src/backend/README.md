@@ -19,6 +19,7 @@ src/backend/
     Patients/                        DentalClinic.Modules.Patients
     Notifications/                   DentalClinic.Modules.Notifications
     IdentityAccess/                  DentalClinic.Modules.IdentityAccess
+    IdentityAccess.Contracts/        DentalClinic.Modules.IdentityAccess.Contracts (permissions, access guard, access audit)
 tests/backend/
   DentalClinic.Api.Tests/            host smoke tests, persistence wiring, module-boundary tests
 ```

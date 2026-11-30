@@ -1,4 +1,4 @@
-# Implementation roadmap (proposed backlog — nothing here is implemented or approved)
+# Implementation roadmap (backlog; only EDHR-002A is approved and implemented, everything else is proposed)
 
 Each item needs its own approved GitHub Issue, branch and Draft PR. Test ids refer to
 [ACCEPTANCE_CRITERIA](ACCEPTANCE_CRITERIA.md); decisions to [OPEN_DECISIONS](OPEN_DECISIONS.md).
@@ -34,13 +34,17 @@ the timeline in 006B.
 ## 2. Work items
 
 ### EDHR-002A — Authorization foundation
-- **FR:** AUTH-01, AUTH-02, AUTH-03, AUTH-04. **Depends on:** this design approved; OD-AUTH-01…08.
-- **Backend:** IdentityAccess.Contracts; role assignments; permission policies on every existing route; session
-  validator change; CLI; access audit; boundary tests.
-- **Frontend:** `permissions` in session, permission guard, navigation, no-permission page, audit viewer.
+- **Status:** implemented under Issue #39 (DEC-030), pending review and merge.
+- **FR:** AUTH-01, AUTH-02 (association only), AUTH-03, AUTH-04. **Depends on:** OD-AUTH-01, 02, 04, 07 (decided).
+  OD-AUTH-03, 05, 06 and 08 do **not** block it; they gate 003, 002C, 003 and 005B.
+- **Backend:** IdentityAccess.Contracts; role assignments; doctor links; one permission on every existing route; session
+  validator change; doctor-scoped calendar blocks; CLI; access audit and read API; boundary tests.
+- **Frontend:** `permissions` in session, permission guard, navigation, no-permission page. The audit viewer is the
+  `GET /api/admin/audit/access` API; an audit screen is deferred.
 - **DB:** M1 `StaffPermissions`.
-- **Permissions:** whole matrix; no clinical endpoint yet.
+- **Permissions:** the operational matrix; patient and clinical names stay reserved.
 - **Migration:** backfill `clinic_admin`; existing behaviour identical.
+- **Deferred to the owning slices:** `clinical.doctor_link_required` and author-from-link (003).
 - **Acceptance/tests:** AC-AUTH-01…04; route enumeration; role × route matrix; session invalidation; migration up/down.
 
 ### EDHR-002B — Stable identity, channel grants, booking compatibility

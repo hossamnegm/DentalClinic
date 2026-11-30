@@ -1,6 +1,7 @@
 # EDHR acceptance criteria (proposed)
 
-For future implementation items; **none has been executed**. Levels: **U** unit, **I** real-PostgreSQL integration,
+For implementation items. Only the AUTH group (EDHR-002A, §2) has been implemented and tested; **no other criterion has
+been executed**. Levels: **U** unit, **I** real-PostgreSQL integration,
 **A** API/contract, **C** concurrency, **W** web unit, **E** end to end, **M** manual/professional review. `AC-<area>-<n>`
 matches `FR-<area>-<n>`. Every API criterion also asserts the stable status + `code` pair.
 
@@ -22,6 +23,15 @@ matches `FR-<area>-<n>`. Every API criterion also asserts the stable status + `c
 | AC-AUTH-02 | Doctor role without link: clinical write → `403 clinical.doctor_link_required`. Two active links impossible (concurrent attempts: one wins). Author is taken from the link, a body `doctorId` is refused | A, I, C |
 | AC-AUTH-03 | Migration gives every account only `clinic_admin`; existing admin behaviour unchanged. Grant/revoke/link end live sessions on the next request; commands are idempotent, previewed and audited; last `accounts.manage` holder cannot be removed; down migration rules hold | I, A |
 | AC-AUTH-04 | Read, search, download, print, change and denial each produce one audit row without content or search term; audit insert failure → `503 audit.unavailable` and no data; UPDATE/DELETE refused by the database; only `audit.read` can query | I, A |
+
+002A applicability (Issue #39, DEC-030):
+
+- AC-AUTH-01: no clinical route exists yet, so the clinical `403` part is verified by the owning slices.
+- AC-AUTH-02: 002A covers link uniqueness (also concurrent) and the doctor calendar-block scope
+  ([REQUIREMENTS FR-AUTH-02](REQUIREMENTS.md#2-authorization-and-audit)). `clinical.doctor_link_required` and
+  author-from-link move to 003. Link conflicts are CLI refusals (no HTTP `409` exists, the CLI is the only writer).
+- AC-AUTH-04: download and print do not exist yet. Tests: `StaffAuthorizationTests`, `DoctorCalendarScopeTests`,
+  `StaffAccountCliTests`, `AccessAuditTests`, `IdentityAccessMigrationTests`, `permissions.spec.ts`.
 
 ## 3. Patients (EDHR-002B / 002C)
 

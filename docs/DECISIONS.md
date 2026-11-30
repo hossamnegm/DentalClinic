@@ -605,3 +605,23 @@ DEC-029 — Scope expansion: Electronic Dental Health Record, requirements and a
 - **Proposed (pending architect and owner approval):** everything under [edhr/](edhr/REQUIREMENTS.md), including the
   `ClinicalRecords` module, the identity and migration design, the permission matrix and the backlog.
 - **Open:** [edhr/OPEN_DECISIONS.md](edhr/OPEN_DECISIONS.md) (owner, dentist and legal). No compliance claim is made.
+
+DEC-030 — Authorization foundation: fixed staff roles, per-endpoint permissions, doctor-scoped calendar blocks and
+access audit (EDHR-002A, Issue #39).
+- **Owner-approved (Issue #37 follow-up, Issue #39):** OD-AUTH-01 (fixed code-defined roles `clinic_admin`, `owner`,
+  `receptionist`, `doctor`; union of explicit grants; owner not clinical), OD-AUTH-02 (`clinic_admin` is the
+  compatibility role; every existing account gets exactly it), OD-AUTH-04 (owner-run offline CLI only), OD-AUTH-07
+  (receptionist without reports or calendar blocks; a doctor manages blocks only for the own linked active doctor;
+  `clinic_admin` for all; owner none). The matrix is in
+  [edhr/ROLES_AND_PERMISSIONS.md](edhr/ROLES_AND_PERMISSIONS.md). OD-AUTH-03, 05, 06, 08 and all identity, clinical,
+  legal, storage and go-live decisions remain open.
+- **Supersedes** (earlier entries are unchanged): the single-role policy of DEC-018/DEC-020, "only the owner creates
+  blocks" style assumptions of DEC-021, and the `clinic_admin` actor check of MVP-013 (now `clinic.configure`).
+- **Technical choices:** authorization reads current database roles on every request (no role claim);
+  one declared access rule per `/api/admin` endpoint, enforced at startup; staff mutations revalidate access in their own
+  transaction under a share lock on the account row; access changes lock it exclusively, rotate the security stamp and,
+  for owner changes, take one advisory lock so the last active owner cannot be removed; append-only
+  `identity_access.access_audit`, fail closed (`503 audit.unavailable`).
+- **Rollback:** the migration's Down refuses once any non-backfill role, revocation, link or audit evidence exists.
+  After activation, deploying older application code is **unsafe**: it authorizes by the legacy column, which would give
+  every account (including doctor, receptionist and owner accounts) full `clinic_admin` access.

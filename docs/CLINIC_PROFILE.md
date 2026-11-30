@@ -101,7 +101,8 @@ microcopy composed from the approved name, doctor, address and hours. They are n
 - **Messaging and OTP vendor.** This awaits the CashMisr discussion. Until a vendor is approved, **public online booking
   stays off in production**. OTP is never bypassed, and the development test transport is never enabled in production.
   Staff booking (MVP-010) works without OTP.
-- **Independent doctor login and role.** Today the only role is `clinic_admin`.
+- **Granting a real doctor login.** The `doctor` role and doctor link exist (EDHR-002A, DEC-030); no production
+  account has been granted it. The owner does that deliberately with the CLI.
 - **Public website follow-ups** (after MVP-016, DEC-028): marketing content, the final logo, palette and photography,
   structured data, a canonical URL, sitemap and robots rules once a domain and host are approved.
 - Prelaunch stabilization. The website is **not** live or launch-ready.
@@ -121,7 +122,8 @@ server.
 1. Back up the database, then apply **all** migrations (Clinic, Booking, Patients, IdentityAccess) as described in the
    backend README. `ClinicProvisioningKeys` adds the reconciliation keys.
 2. No `Booking__Availability__*` settings may remain. The API refuses to start while any is set (MVP-012).
-3. An active `clinic_admin` account exists (`admin provision`, IdentityAccess README). Provisioning is audited under it.
+3. An active account with `clinic.configure` (`clinic_admin` or `owner`) exists (`admin provision`, IdentityAccess
+   README). Provisioning is audited under it.
 
 **Dry run** (read-only; prints every create, assign and hours change, every conflict, the read-only policy, the slot
 fit and a plan fingerprint):
