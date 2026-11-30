@@ -50,6 +50,26 @@ A public Arabic-first dental clinic website with self-service online booking and
 ## Non-goals for first release
 Medical records, prescriptions, payments, inventory, multi-clinic tenancy, loyalty, and native apps.
 
+## Scope expansion after the MVP: Electronic Dental Health Record (Issue #37, DEC-029)
+
+The owner has requested a dentist-authored Electronic Dental Health Record (EDHR) as a scope expansion after the MVP.
+The non-goals above ("Medical records, prescriptions") stay true for the first release as delivered through MVP-016;
+this section expands the product scope beyond it.
+
+| Item | Status |
+|---|---|
+| Goals: patient directory and profile, family-safe identity and migration, medical history, encounters, odontogram and periodontal chart, images and documents, treatment plans, prescriptions, timeline, consents, follow-ups and legacy-import design | **Owner-approved as goals** (Issue #37) |
+| EDHR-001: requirements and architecture documents only | **Owner-approved** (Issue #37); delivered for review |
+| Requirements detail, identity model, roles, data model, security and UX design ([edhr/](edhr/REQUIREMENTS.md)) | **Proposed**; not approved |
+| Clinical conventions, legal texts, retention, storage and other providers ([edhr/OPEN_DECISIONS.md](edhr/OPEN_DECISIONS.md)) | **Open** (owner, dentist, legal) |
+| Implementation (EDHR-002 onward, [edhr/IMPLEMENTATION_ROADMAP.md](edhr/IMPLEMENTATION_ROADMAP.md)) | **Not approved, not started**; each item needs its own issue |
+
+Still outside scope: payments, billing and accounting, inventory, multi-clinic tenancy, a public clinical portal,
+automated diagnosis or dosing, and native apps. Existing booking, patient self-service, staff booking, calendar and
+fail-closed OTP behaviour must be preserved; any proposed change to them is listed in
+[edhr/IDENTITY_AND_MIGRATION.md](edhr/IDENTITY_AND_MIGRATION.md#9-compatibility-and-regression-matrix) and needs
+owner approval.
+
 ## MVP acceptance criteria
 - Two simultaneous requests for overlapping periods on the same doctor cannot both succeed.
 - Two different doctors can have overlapping times once an additional doctor is added.

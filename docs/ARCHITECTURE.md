@@ -43,5 +43,18 @@ Modules own their schema/data. Cross-module direct table access should be avoide
 - Idempotency key reuse and mismatched request fingerprints
 - Daylight-saving boundaries where applicable
 
+## Proposed extension: Electronic Dental Health Record (Issue #37, DEC-029)
+
+**Status: proposed, not approved, not implemented.** Detail: [edhr/ARCHITECTURE.md](edhr/ARCHITECTURE.md). The rules
+above stay in force. The proposal:
+- adds one module, **ClinicalRecords** (schema `clinical`), depending only on other modules' contracts; no existing
+  module depends on it;
+- extends Patients (stable identity independent of phone, channel grants, merge without rewriting), IdentityAccess
+  (multiple roles, permissions, doctor-staff link, access audit) and Booking (additive appointment subject and read
+  contracts);
+- replaces the single `clinic_admin` policy on `/api/admin` with one declared permission per endpoint, default-deny;
+- adds private object storage behind an abstraction with no provider chosen, failing closed;
+- introduces no microservice, broker or other distributed infrastructure.
+
 ## Review boundary
 A clean build is not sufficient for approval; reviewer checks business correctness, concurrency and security.

@@ -593,3 +593,15 @@ DEC-028 — Public website with the approved clinic identity, static prerenderin
   approval; it must be approved before launch and updated before a messaging provider or host is introduced.
 - **Open (owner):** privacy approval, logo, photography, marketing copy and copyright wording; domain and hosting; OTP
   and messaging vendor (online booking stays off in production until then).
+
+DEC-029 — Scope expansion: Electronic Dental Health Record, requirements and architecture foundation (EDHR-001, Issue #37).
+- **Owner-approved (Issue #37):** a dentist-authored EDHR is a user-approved scope expansion beyond the MVP, with the
+  goals listed in the PRD; this item delivers documents only (no code, migration, spending or deployment); Arabic-first
+  modular monolith; `clinic_admin` gains no automatic clinical privilege; synthetic data only.
+- **Relation to earlier entries:** DEC-009 ("no medical records in MVP") remains the record of the MVP scope; this entry
+  expands scope after it. No earlier entry is changed. The design proposes later changes to behaviour recorded in
+  DEC-017, DEC-018, DEC-022 and DEC-023 (public verification no longer renaming a patient; a phone no longer identifying
+  one person; multiple staff roles); none takes effect without owner approval in a later item.
+- **Proposed (pending architect and owner approval):** everything under [edhr/](edhr/REQUIREMENTS.md), including the
+  `ClinicalRecords` module, the identity and migration design, the permission matrix and the backlog.
+- **Open:** [edhr/OPEN_DECISIONS.md](edhr/OPEN_DECISIONS.md) (owner, dentist and legal). No compliance claim is made.
