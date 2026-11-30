@@ -1,0 +1,147 @@
+# Implementation roadmap (proposed backlog — nothing here is implemented or approved)
+
+Each item needs its own approved GitHub Issue, branch and Draft PR. Test ids refer to
+[ACCEPTANCE_CRITERIA](ACCEPTANCE_CRITERIA.md); decisions to [OPEN_DECISIONS](OPEN_DECISIONS.md).
+
+## 1. Order and dependencies
+
+```mermaid
+flowchart TD
+  A[002A Authorization foundation] --> B[002B Identity migration and booking compatibility]
+  B --> C[002C Directory, demographics, family, merge]
+  C --> D[003 Medical history, alerts, encounters]
+  D --> E[004 Odontogram and periodontal]
+  D --> F[005A Private attachments]
+  F --> G[005B Consents]
+  E --> H[006A Plans, follow-ups, timeline]
+  G --> H
+  D --> I[006B Prescriptions]
+  H --> J[006C Legacy import dry run]
+  H --> K[007 Integration, security, E2E]
+  I --> K
+  J --> K
+```
+
+**Why the splits:** 002 is split because the authorization refactor (touches every staff route) and the identity
+migration (touches booking and existing data) are separate high-risk changes that need separate review; 005 separates
+the file-security surface from legally gated consent; 006 separates legally gated prescriptions and the optional import.
+
+**Cross-slice rule:** a link or source that points at something built later (encounter → plan item and follow-up,
+attachment → plan or consent, consent → plan, prescription in the timeline, last-encounter date in the profile) is added
+by the slice that introduces the target, with its own tests. A timeline source that arrives after 006A (006B) extends
+the timeline in 006B.
+
+## 2. Work items
+
+### EDHR-002A — Authorization foundation
+- **FR:** AUTH-01, AUTH-02, AUTH-03, AUTH-04. **Depends on:** this design approved; OD-AUTH-01…08.
+- **Backend:** IdentityAccess.Contracts; role assignments; permission policies on every existing route; session
+  validator change; CLI; access audit; boundary tests.
+- **Frontend:** `permissions` in session, permission guard, navigation, no-permission page, audit viewer.
+- **DB:** M1 `StaffPermissions`.
+- **Permissions:** whole matrix; no clinical endpoint yet.
+- **Migration:** backfill `clinic_admin`; existing behaviour identical.
+- **Acceptance/tests:** AC-AUTH-01…04; route enumeration; role × route matrix; session invalidation; migration up/down.
+
+### EDHR-002B — Stable identity, channel grants, booking compatibility
+- **FR:** PAT-01, IDN-01, IDN-02, IDN-03, IDN-04, IDN-05, IDN-06, IDN-07, IDN-08. **Depends on:** 002A; OD-ID-01…04,
+  OD-PAT-01.
+- **Backend:** Patients identity model, resolution, grants, contracts (versioned contact reader, proof authorization in
+  the caller's transaction, staff registry); Booking subject, cancellation and commit checks; dry-run report and
+  activation command.
+- **Frontend:** staff booking explicit selection, subject and phone-change actions, minimal review queue.
+- **DB:** M2, M3.
+- **Permissions:** `patients.channel.manage`, `patients.identity.verify`, `appointments.subject.assign`.
+- **Migration:** rehearsed on a restored synthetic dataset; rollback window rules.
+- **Acceptance/tests:** AC-PAT-01, AC-IDN-01…08; regression matrix R1–R20; shared-phone negative tests; identity
+  migration tests; booking regression (all existing suites); concurrency tests.
+
+### EDHR-002C — Directory, demographics, family and merge
+- **FR:** PAT-02…PAT-10. **Depends on:** 002B; OD-PAT-02, OD-LEG-02, OD-AUTH-05.
+- **Backend:** search, registration, duplicates, relationships, archive, revisions, merge/reversal; Booking batched
+  patient appointment summaries.
+- **Frontend:** directory, register, profile, merge, review queue completion.
+- **DB:** Patients migration for search index and any remaining columns.
+- **Permissions:** `patients.read/write/archive/merge`.
+- **Migration:** search-name backfill; `pg_trgm`.
+- **Acceptance/tests:** AC-PAT-02…10; Arabic search cases; merge concurrency; no grant widening.
+
+### EDHR-003 — Medical history, alerts, encounters
+- **FR:** MH-01…04, ENC-01…05. **Depends on:** 002C; OD-CL-03, OD-CL-04, OD-CL-05, OD-AUTH-03, OD-AUTH-06.
+- **Backend:** `ClinicalRecords` module and contracts; history, encounters, amendments; Patients gate and Booking link
+  contracts; immutability triggers.
+- **Frontend:** header, alert banner, history, encounter editor, appointment-dialog link.
+- **DB:** M4 (`clinical` core).
+- **Permissions:** `clinical.read/write/finalize/amend` + doctor link.
+- **Migration:** new schema only.
+- **Acceptance/tests:** AC-MH-*, AC-ENC-*; clinical authorization negatives; amendment tests; cancel-vs-finalize and
+  merge-vs-write races; a Booking test pinning that `in_progress`/`completed` cannot become cancelled/no-show.
+
+### EDHR-004 — Odontogram and periodontal chart
+- **FR:** ODO-01…04, PER-01, PER-02. **Depends on:** 003; OD-CL-01, OD-CL-02.
+- **Backend:** observations, projections, perio exams, comparison. **Frontend:** chart, table view, perio grid.
+- **DB:** chart and perio tables. **Permissions:** `clinical.*`. **Migration:** additive.
+- **Acceptance/tests:** AC-ODO-*, AC-PER-*; tooth/surface validation; keyboard and RTL/LTR chart checks.
+
+### EDHR-005A — Private attachments
+- **FR:** ATT-01…06. **Depends on:** 003 (004 optional for tooth links); OD-ST-01…04.
+- **Backend:** storage abstraction, local adapter, scanner abstraction (fail closed), encryption, streaming,
+  cleanup and reconciliation jobs. **Frontend:** upload, status, preview, download.
+- **DB:** stored objects, attachments, links. **Permissions:** `clinical.attachments.*`.
+- **Migration:** additive; backup/restore runbook.
+- **Acceptance/tests:** AC-ATT-*; **file leakage negative tests** (other patient, other role, unscanned, rejected,
+  guessed key, cached response), malicious samples (synthetic/EICAR), crash between steps, restore drill.
+
+### EDHR-005B — Consents
+- **FR:** CON-01…04. **Depends on:** 005A; OD-LEG-03, OD-AUTH-08. Disabled for a kind without an approved template.
+- **Backend/Frontend:** templates, records, withdrawal, print. **DB:** consent tables.
+- **Permissions:** `consent.record`, `consent.templates.manage`, `clinical.print`. **Migration:** additive; no seeded
+  legal text.
+- **Acceptance/tests:** AC-CON-*; immutability; guardian rules with synthetic templates.
+
+### EDHR-006A — Treatment plans, follow-ups, timeline
+- **FR:** TP-01…04, FU-01, FU-02, TL-01. **Depends on:** 004, 005B; OD-NOT-01 for reminders only.
+- **Backend:** plans, decisions, progress, follow-ups, timeline with Booking history contract. **Frontend:** plans,
+  follow-up list, timeline. **DB:** plan and follow-up tables (outbox only with reminders).
+- **Permissions:** `clinical.*`, `followups.manage`. **Migration:** additive.
+- **Acceptance/tests:** AC-TP-*, AC-FU-*, AC-TL-01; no-leak timeline tests per role; cursor stability.
+
+### EDHR-006B — Prescriptions
+- **FR:** RX-01…04. **Depends on:** 005A (stored documents), 003; OD-LEG-04, OD-RX-01. Disabled in production until
+  approval.
+- **Backend:** drafts, issue snapshot, PDF, cancel/replace. **Frontend:** form, review, print.
+- **DB:** prescription tables. **Permissions:** `clinical.prescribe`, `clinical.print`. **Migration:** additive.
+- **Acceptance/tests:** AC-RX-*; immutability; Arabic PDF visual checks; fail-closed allergy loading.
+
+### EDHR-006C — Legacy import (dry run first)
+- **FR:** IMP-01, IMP-02. **Depends on:** 006A; OD-IMP-01. Synthetic data only; no real import.
+- **Backend:** parse, validate, report, reconcile, apply. **Frontend:** upload, report, decisions.
+- **DB:** import tables. **Permissions:** `import.run` (+ `clinical.write` for clinical rows). **Migration:** additive.
+- **Acceptance/tests:** AC-IMP-*; idempotent apply; no-write dry run; formula-injection and encoding cases.
+
+### EDHR-007 — Integration, security and end-to-end verification
+- **FR:** all (verification only; defects are fixed in the owning slice's code with tests).
+- **Depends on:** all enabled slices.
+- **Scope:** E2E journeys; full role × route × object matrix; IDOR sweep; log and browser-storage sentinel tests;
+  upload security review; performance on synthetic volume; accessibility with a screen reader; backup/restore and
+  migration rehearsal; go-live checklist evidence.
+- **DB/Migration:** none expected. **Permissions:** verification of the matrix.
+- **Acceptance/tests:** AC-X-01…06.
+
+## 3. Cross-cutting definition of done
+
+Per item: migrations reviewed with data-preservation evidence; real-PostgreSQL tests (not skipped) for constraints and
+races; existing suites pass; boundary tests updated; API contract and stable error codes pinned; synthetic data only;
+logs checked; docs and decision log updated; Draft PR with honest results; owner merges.
+
+## 4. Go-live gate (not a work item an agent can complete)
+
+Clinical modules stay disabled in production until the owner records: legal review, dentist approval of conventions,
+storage/key/scanner/backup choices, restore drill, MFA decision, privacy notice, and
+[SECURITY §10](SECURITY_AND_PRIVACY.md#10-go-live-prerequisites-all-must-be-evidenced).
+
+## 5. Deferred enhancements
+
+Diagnostic DICOM viewer; large multi-file CBCT upload; electronic signatures; diagnosis/procedure coding systems;
+billing; patient portal; per-doctor record segmentation; break-glass; in-app account administration; OCR; reminders
+beyond follow-ups; analytics.

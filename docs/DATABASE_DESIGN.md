@@ -27,6 +27,11 @@
 - BookingPolicyHistory (`booking.booking_policy_history`): append-only — FromVersion, ToVersion (unique), ChangedByStaffId,
   ChangedAtUtc, TimeZoneId, From/To for each of the three values.
 
+## Proposed EDHR data model (not implemented)
+The Electronic Dental Health Record tables, patient-identity changes and migrations proposed under Issue #37 (DEC-029)
+are described only in [edhr/DATABASE_DESIGN.md](edhr/DATABASE_DESIGN.md). The entities above remain the current model,
+including one patient row per unique phone.
+
 ## Non-overlap invariant
 Enable btree_gist extension. Add a CHECK that EndAtUtc > StartAtUtc. Add a partial exclusion constraint on CalendarEntries with DoctorId equality and tstzrange(StartAtUtc, EndAtUtc, '[)') overlap, WHERE IsActive = true. Applies to appointment occupations and blocks; overlapping different doctors remain valid.
 
