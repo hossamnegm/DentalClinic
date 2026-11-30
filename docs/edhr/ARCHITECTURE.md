@@ -62,13 +62,15 @@ flowchart LR
   BK -->|IdentityAccess.Contracts| IA
   PT -->|IdentityAccess.Contracts| IA
   PT -->|Notifications.Contracts| NT
+  NT -->|Patients.Contracts| PT
   CL -->|IdentityAccess.Contracts| IA
   CL -->|Booking.Contracts| BK
   IA -->|Clinic.Contracts| CL
 ```
 
-Arrows mean "references the contracts project of", never an implementation. `Clinic → Booking.Contracts` and
-`Booking → Clinic.Contracts` exist today. Rules:
+Arrows mean "references the contracts project of", never an implementation. Today's references already include
+`Clinic ⇄ Booking` contracts, `Booking → Patients, Notifications`, `Patients → Notifications` and
+`Notifications → Patients`; the `IdentityAccess` and `ClinicalRecords` arrows are new. Rules:
 
 - Booking, Patients, Clinic and IdentityAccess **never** depend on ClinicalRecords. Booking correctness never depends
   on clinical data; the state machine gives the needed guarantee (§5).

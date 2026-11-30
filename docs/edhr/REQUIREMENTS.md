@@ -60,7 +60,13 @@ All patient data is personal data. **S** marks data that additionally needs clin
 - Times are stored in UTC and shown in the clinic time zone (`Africa/Cairo`, DEC-024); calendar dates (DOB, clinical
   dates) are stored as dates. Numbers, phones, tooth codes and references use Latin digits (DEC-012).
 
-### 1.4 Text limits (proposed technical bounds, not clinical policy)
+### 1.4 Reading a requirement
+
+Each requirement states what is specific to it. Where it has no **Fields** line, it introduces no new input beyond the
+table or requirement it names. Where it has no **Validation**, **Errors** or **Concurrency** line, exactly §1.2 and
+§1.3 apply. "S", "M", "O" and "D" are the marks of §1.1.
+
+### 1.5 Text limits (proposed technical bounds, not clinical policy)
 
 Names 2–100 characters (existing rule); short labels ≤ 200; reasons 1–500; clinical free text ≤ 4,000 per field.
 Control characters are refused (line breaks allowed in multi-line clinical fields).
@@ -89,6 +95,7 @@ Control characters are refused (line breaks allowed in multi-line clinical field
   `doctorId` from the link; clients never choose the author.
 - **Validation:** at most one active link per account and per doctor; the doctor must exist (Clinic contract).
 - **Errors:** `403 clinical.doctor_link_required`, `409 auth.doctor_link_conflict`.
+- **Authorization:** links are managed only through FR-AUTH-03.
 - **Scope (proposal, OD-AUTH-03):** every linked doctor may read all clinical records of the single clinic; may create,
   edit and finalize only their own drafts; may amend only records they authored.
 - **Concurrency:** link changes rotate the security stamp.
@@ -99,6 +106,8 @@ Control characters are refused (line breaks allowed in multi-line clinical field
   explicit confirmation. No registration endpoint, seed or default credential. An in-app account screen is deferred
   (OD-AUTH-04).
 - **Validation:** refuse removing the last active account with `accounts.manage`, once any account holds it.
+- **Errors:** CLI refusal with a non-zero exit code and no partial change.
+- **Authorization:** whoever can run commands on the host with database access (owner).
 - **Migration:** each existing account gets exactly one `clinic_admin` assignment; nothing else.
 - **Concurrency:** idempotent commands under an account row lock.
 - **Acceptance:** AC-AUTH-03.
@@ -210,10 +219,12 @@ Control characters are refused (line breaks allowed in multi-line clinical field
 ### FR-PAT-09 Controlled merge and reversal
 - **Fields:** source id, target id, reason (all M), both expected versions (M), comparison confirmation (M).
 - **Workflow:** preview (side by side: demographics, contacts, appointment and record counts for doctors) → confirm →
-  the source becomes `merged` with its canonical id pointing at the target. **No row is moved or deleted**; reads of
-  the target include the source's records, labelled with their origin. Channel grants are not copied or widened.
-  The latest merge can be reversed with a reason; records created on the target after the merge stay on the target and
-  are listed for review.
+  the source becomes `merged`; the canonical id of the source and of every record previously merged into it points at
+  the target. **No appointment or clinical row is moved, re-pointed or deleted**; reads of the target include the
+  cluster's records, labelled with their origin. New records and demographic edits on a merged record are refused;
+  amendments of its existing records remain possible and keep their origin id. Channel grants are not copied or
+  widened. The latest merge can be reversed with a reason; records created on the target after the merge stay on the
+  target and are listed for review.
 - **Validation:** source ≠ target; both active (not merged); archived records allowed with warning.
 - **Errors:** `409 patients.merge_not_allowed`, `409 patients.record_merged`, `412`.
 - **Authorization:** `patients.merge` (doctor, proposal OD-AUTH-05). **Concurrency:** both rows locked `FOR UPDATE`
@@ -291,10 +302,11 @@ Full design: [IDENTITY_AND_MIGRATION](IDENTITY_AND_MIGRATION.md).
 - **Concurrency:** grant row lock. **Acceptance:** AC-IDN-07.
 
 ### FR-IDN-08 Legacy migration, quarantine and reconciliation
+- **Fields:** review case kind, status, declared name (S), resolution and actor (D).
 - **Workflow:** the migration keeps ids and references, backfills numbers, contacts and one grant per existing phone,
-  and marks every legacy record `unverified` (stored data cannot prove which family member a legacy booking was for).
-  Staff reconcile review cases; `quarantined` blocks clinical writes and new grants but not existing booking
-  self-service unless a grant is revoked.
+  and marks every legacy record `unverified`, a clinical hold (stored data cannot prove which family member a legacy
+  booking was for). Detectable signals open review cases. Staff reconcile them; `quarantined` blocks clinical writes
+  and new grants but not existing booking self-service unless a grant is revoked.
 - **Validation:** dry-run report before apply; post-migration counts must match.
 - **Errors:** `409 patients.quarantined`. **Authorization:** `patients.identity.verify`.
 - **Concurrency:** resolution is versioned and audited. **Acceptance:** AC-IDN-08.
@@ -347,7 +359,8 @@ Full design: [IDENTITY_AND_MIGRATION](IDENTITY_AND_MIGRATION.md).
 - **Fields:** patient (M), doctor (D from link), encounter date (M), appointment (O), chief complaint (M to finalize),
   history, examination, notes, instructions, outcome (O, S).
 - **Workflow:** create draft → save repeatedly → finalize or discard. Drafts are visible to clinical readers, clearly
-  labelled, and excluded from the official chart.
+  labelled, and excluded from the official chart. A draft with an issued prescription cannot be discarded
+  (`409 clinical.encounter_in_use`).
 - **Validation:** date not in the future; standalone visits are allowed.
 - **Errors:** `409 clinical.encounter_exists` (an appointment already has a live encounter),
   `409 patients.identity_not_verified`, `412 clinical.version_mismatch`.
@@ -367,7 +380,7 @@ Full design: [IDENTITY_AND_MIGRATION](IDENTITY_AND_MIGRATION.md).
 ### FR-ENC-03 Finalization and immutability
 - **Workflow:** the authoring doctor reviews alerts and finalizes. The version becomes immutable, including all child
   rows. A linked appointment must be `in_progress` or `completed` (states from which cancellation and no-show are
-  impossible).
+  impossible), and every FR-ENC-02 rule is checked again inside the finalizing transaction.
 - **Validation:** chief complaint and at least one of examination, diagnosis, procedure or note `[CL]` (OD-CL-04).
 - **Errors:** `409 clinical.finalized_immutable`, `409 clinical.appointment_not_linkable`, `422 clinical.incomplete`.
 - **Authorization:** `clinical.finalize`, own draft. **Concurrency:** idempotency key + version; database triggers
@@ -385,7 +398,8 @@ Full design: [IDENTITY_AND_MIGRATION](IDENTITY_AND_MIGRATION.md).
 ### FR-ENC-05 Clinical content: vitals, diagnoses, procedures, follow-up
 - **Fields:** vitals (O, S): blood pressure, pulse, temperature, other, with units; diagnoses (O, S): free text,
   optional tooth/surfaces, optional code (coding system deferred); performed procedures (O, S): description (M),
-  teeth/surfaces (O), outcome (O), plan item (O); follow-up recommendation (O) creates FR-FU-01 on finalization.
+  teeth/surfaces (O), outcome (O), plan item (O, added with treatment plans); follow-up recommendation (O), which
+  creates an FR-FU-01 item on finalization once follow-ups exist (until then it is recorded text only).
 - **Validation:** technical numeric bounds only; **no** normal ranges, flags or interpretation. Each diagnosis and
   procedure has a stable key carried across amendments.
 - **Errors:** `400 clinical.invalid_request`, `400 clinical.invalid_tooth` / `.invalid_surface`.
@@ -536,7 +550,8 @@ Disabled in production until legal and professional approval (OD-LEG-04): `503 p
   frequency (M), duration (M), instructions (O) — all clinician-entered free text, **S**. Issue time, number and
   snapshot (D).
 - **Workflow:** draft → review with active allergies and current medications visible → issue. The issued record
-  snapshots patient, doctor, lines and the allergy list shown (including "not recorded").
+  snapshots patient, doctor, lines and the allergy list shown (including "not recorded"). The encounter must be a
+  draft or finalized (not discarded or voided); voiding it later flags its prescriptions for the doctor's decision.
 - **Errors:** `409 prescriptions.already_issued`, `412`, `422 prescriptions.incomplete`.
 - **Authorization:** `clinical.prescribe`, encounter's doctor. **Concurrency:** idempotent issue; immutable after.
 - **Acceptance:** AC-RX-01.
@@ -631,11 +646,13 @@ No legal text or signature method is authored here `[LEGAL]`. Production use nee
 - **Workflow:** upload → validate → report per row: valid, invalid (field names), duplicate candidates, conflicts.
   Writes nothing to patient or clinical tables. **Synthetic data only** until real import is separately approved.
 - **Errors:** `400 import.invalid_file`, `413`, `503 import.not_enabled`.
-- **Authorization:** `import.run`. **Concurrency:** batch fingerprint. **Acceptance:** AC-IMP-01.
+- **Authorization:** `import.run` (candidate details also need `patients.read`). **Concurrency:** batch fingerprint.
+  **Acceptance:** AC-IMP-01.
 
 ### FR-IMP-02 Reconciliation and apply
 - Every ambiguous row needs an explicit decision (create, link to existing, skip). Apply uses the reviewed plan
   fingerprint, is idempotent, records provenance, creates `unverified` records, never overwrites existing data, and
   never finalizes clinical content automatically.
-- **Errors:** `409 import.plan_changed`, `422 import.unresolved_rows`. **Authorization:** `import.run`; clinical rows
-  also need `clinical.write`. **Concurrency:** one applier per batch. **Acceptance:** AC-IMP-02.
+- **Errors:** `409 import.plan_changed`, `422 import.unresolved_rows`. **Authorization:** `import.run` plus
+  `patients.write`; clinical rows also need `clinical.write`. **Concurrency:** one applier per batch.
+  **Acceptance:** AC-IMP-02.

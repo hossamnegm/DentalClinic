@@ -125,8 +125,10 @@ Comparison shows two dated exams side by side; no automated classification.
 ## 8. Interruptions and conflicts
 
 - Drafts save to the server; leaving with unsaved changes warns.
-- Session expiry: unsaved text stays in memory on the page until sign-in of the **same** account, then can be saved;
-  any other account or a reload discards it. Nothing is written to browser storage.
+- Session expiry: today the app navigates to the login page. The proposal for clinical editors is autosave to the
+  server at short intervals, plus keeping only the unsaved text of the open draft in memory (screen hidden) until the
+  **same** account signs in again; any other account or a reload discards it. Nothing is written to browser storage.
+  If review prefers clearing everything at session end, autosave alone limits the loss.
 - Stale version: show the server version, keep the user's text visible for copying, require reload before saving.
 - Audit, storage or database unavailable: show unavailable; never show partial history as complete.
 

@@ -26,6 +26,11 @@ flowchart TD
 migration (touches booking and existing data) are separate high-risk changes that need separate review; 005 separates
 the file-security surface from legally gated consent; 006 separates legally gated prescriptions and the optional import.
 
+**Cross-slice rule:** a link or source that points at something built later (encounter → plan item and follow-up,
+attachment → plan or consent, consent → plan, prescription in the timeline, last-encounter date in the profile) is added
+by the slice that introduces the target, with its own tests. A timeline source that arrives after 006A (006B) extends
+the timeline in 006B.
+
 ## 2. Work items
 
 ### EDHR-002A — Authorization foundation

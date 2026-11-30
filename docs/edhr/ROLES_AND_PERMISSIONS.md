@@ -57,9 +57,14 @@ Permissions are the union. There is no role inheritance and no wildcard.
 
 Notes:
 
+- Mapping to today's routes: the single appointment status route (`…/appointments/{reference}/status`) declares
+  `appointments.progress`, and its handler additionally requires `appointments.manage` for `checked_in` and `no_show`;
+  `allowedActions` reflects the caller. Reading calendar blocks needs `appointments.read`; creating or releasing them
+  needs `calendar.blocks.manage`. Staff booking, reschedule options and immediate slots need `appointments.manage`.
 - "Owner is not inherently clinical": `owner` reads audit metadata (ids, actions, times) but no clinical content. The
   audit viewer shows record numbers only if the account also holds `patients.read`.
-- Import of clinical rows additionally needs `clinical.write`.
+- Import also needs `patients.write` for patient rows (duplicate candidates are identity data) and `clinical.write`
+  for clinical rows, so an `owner`-only account can validate files but sees no candidate details and applies nothing.
 - Receptionists never receive diagnoses, images, medical history, alerts, prescriptions, consents' content, plan items
   or follow-up clinical reasons — not as data, counts, badges or error details. Free-text appointment reasons they can
   see must not be used for clinical content.
@@ -119,4 +124,7 @@ EDHR-002A ships this alone, with existing accounts behaving identically, before 
 - Routes declare a required permission; a guard shows a "no permission" page (no data requested). Navigation hides
   unavailable sections.
 - Components never request clinical data without the permission; a 403 clears any shown content.
-- Session end clears all in-memory clinical state. The UI is a convenience; the server decides.
+- The dashboard and calendar hide sections the account cannot read (e.g. the report summary without `reports.read`).
+- Session end clears all in-memory clinical state (the one exception is unsaved draft text, UX workflow rule in
+  [CLINICAL_WORKFLOWS §8](CLINICAL_WORKFLOWS.md#8-interruptions-and-conflicts)). The UI is a convenience; the server
+  decides.

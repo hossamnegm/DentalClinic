@@ -9,7 +9,7 @@ matches `FR-<area>-<n>`. Every API criterion also asserts the stable status + `c
 | Id | Criterion |
 |---|---|
 | AC-D-01 | The eleven documents exist under `docs/edhr/` and root PRD/architecture record the scope expansion without rewriting historical decisions |
-| AC-D-02 | Every requirement has an id, field classes, workflow, validation, errors, authorization, concurrency and a criterion here |
+| AC-D-02 | Every requirement has an id and a criterion here, and states (itself or through the shared conventions of REQUIREMENTS §1) its field classes, workflow, validation, errors, authorization and concurrency |
 | AC-D-03 | Every requirement is assigned to one backlog item |
 | AC-D-04 | Owner-approved goals, proposals, clinical/legal decisions and deferrals are distinguished |
 | AC-D-05 | No application code, migration, workflow, contract or configuration changed |
@@ -35,7 +35,7 @@ matches `FR-<area>-<n>`. Every API criterion also asserts the stable status + `c
 | AC-PAT-06 | Age correct at birthday and leap-day boundaries in the clinic zone; estimated flagged; summaries batched (no per-row calls); doctor-only encounter date absent for others; failure shows "unavailable" | U, A, W |
 | AC-PAT-07 | Archived hidden by default, appointments and grants unchanged, reactivation works, both audited | A |
 | AC-PAT-08 | Candidates by each rule; create without acknowledgement → 409; new candidate invalidates acknowledgement; nothing auto-linked | A, C |
-| AC-PAT-09 | Merge moves no row; canonical cluster reads both; source writes refused; grants not widened (negative self-service test); concurrent opposite merges: one wins, no cycle; reversal restores clustering and lists later records; non-doctor → 403 | I, A, C |
+| AC-PAT-09 | Merge moves no row; canonical cluster reads both; new records and demographic edits on the source refused, amendments keep the origin id; grants not widened (negative self-service test); concurrent opposite merges: one wins, no cycle; reversal restores clustering and lists later records; non-doctor → 403 | I, A, C |
 | AC-PAT-10 | Every change appends a revision with actor; reason required for verified identity fields; history immutable | I, A |
 
 ## 4. Identity (EDHR-002B)
@@ -59,7 +59,7 @@ matches `FR-<area>-<n>`. Every API criterion also asserts the stable status + `c
 | AC-MH-02 | "Not recorded" never rendered as absent; contradiction refused, including concurrently; source and clinician stored | A, W, C |
 | AC-MH-03 | Only clinician-set alerts shown; non-clinical roles get no alert data in any response; load failure shows blocking warning | A, W |
 | AC-MH-04 | Review snapshots revision ids; later change marks stale; stale review refused | I, A |
-| AC-ENC-01 | Standalone and linked drafts; second live encounter per appointment refused under concurrency; others cannot edit a draft | A, I, C |
+| AC-ENC-01 | Standalone and linked drafts; second live encounter per appointment refused under concurrency, allowed after discard or voiding; others cannot edit a draft; a draft with an issued prescription cannot be discarded | A, I, C |
 | AC-ENC-02 | Wrong doctor, wrong patient, unattested match, confirmed/cancelled/no-show appointment each refused; linking changes no appointment column | A, I |
 | AC-ENC-03 | Finalize freezes version and children (direct SQL refused); finalize on `checked_in` refused; cancel-vs-finalize race ends consistent; completion does not finalize; double submit yields one version | I, A, C |
 | AC-ENC-04 | Amendment needs reason; original retrievable; one draft amendment; other doctor refused; voiding amendment removes effect from projections but stays visible | I, A, C |

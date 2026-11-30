@@ -49,8 +49,9 @@ comparison is exact equality after normalization (whitespace, diacritics, tatwee
 **Legacy column rule.** During the transition `phone_e164` is a nullable *anchor*: at most one record per phone holds
 it (the existing unique index stays until the column is dropped). New code finds records through grants, not through
 this column. Revoking or moving a phone clears the anchor on the old record in the same transaction, so a new holder
-can be registered cleanly. Records that share a phone with the anchor holder keep `NULL` there and are allowed only
-after **phone-sharing activation** (§7).
+can be registered cleanly. Before **phone-sharing activation** (§7) a phone has **at most one active grant**, and the
+commands refuse a second record or grant for it (`409 patients.phone_sharing_not_enabled`). After activation, further
+records may share the phone and keep `NULL` in the anchor.
 
 | Case | Before phone-sharing activation | After activation |
 |---|---|---|
@@ -80,6 +81,9 @@ identity depend on a race between a booking and the first clinical entry, and st
 | No `patientId` | 2 or more | `409 patients.selection_required` |
 | `patientId` | selected record | Use it. A grant for the entered phone is added only if staff tick "allow this phone to manage" (needs `patients.channel.manage`) or it already exists |
 | `createNewPatient` | any | New record after duplicate acknowledgement (post-activation if the phone is taken) |
+
+A booking filed under a record that has **no** grant for the entered phone (explicit selection without ticking the
+option) has no online self-service; the staff screen says so, and the patient manages it by calling the clinic.
 
 The v1 and v2 idempotency fingerprints stay byte-identical for requests without the new fields; new fields use a new,
 length-framed domain prefix (the MVP-014 technique), so existing records keep replaying.
@@ -140,8 +144,17 @@ Old and new application versions must never run together once either condition a
 
 ### Quarantine and reconciliation
 
-Every legacy row starts `unverified`. A record is set `quarantined` (staff action or review case) when staff find that
-it mixes people, e.g. conflicting names or ages. While quarantined: no clinical writes and no new grants; after
+Ambiguous legacy identities are never guessed. Two levels of holding:
+
+- **Clinical hold on every legacy record:** each starts `unverified`, so nothing clinical can be written and no legacy
+  booking is attributed to a person until authorized staff verify it. This is the safeguard for ambiguity that cannot
+  be detected.
+- **Review cases for detectable signals:** after M2 an owner-run command opens `legacy_ambiguous` cases, obtaining
+  booking signals through a Booking contract (e.g. overlapping or several open appointments on one record, records
+  mixing online and `reused` staff bookings). The exact signals are confirmed from the dry run.
+
+A record is set `quarantined` (staff action on a review case) when staff find that it mixes people, e.g. conflicting
+names or ages. While quarantined: no clinical writes and no new grants; after
 activation public booking does not attach to it (before activation it must, and opens a case). Existing bookings and
 their self-service stay as they are unless staff revoke a grant.
 
