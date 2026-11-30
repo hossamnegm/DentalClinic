@@ -23,7 +23,7 @@ public sealed class AdminAuthApiTests(PostgresDatabaseFixture database) : AdminT
 
         Assert.Equal(HttpStatusCode.OK, login.Status);
         AssertNoStore(login.Raw);
-        Assert.Equal(["displayName", "roles", "sessionExpiresAtUtc", "username"],
+        Assert.Equal(["calendarBlockScope", "displayName", "linkedDoctorId", "permissions", "roles", "sessionExpiresAtUtc", "username"],
             login.Body.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal(AdminUser, login.Body.RootElement.GetProperty("username").GetString());
         Assert.Equal(["clinic_admin"], login.Body.RootElement.GetProperty("roles").EnumerateArray().Select(r => r.GetString()));

@@ -702,7 +702,7 @@ public sealed partial class ClinicProvisioningTests(PostgresDatabaseFixture data
         var disabled = await ClinicAsync(factory, "--apply", "--plan", FingerprintOf(preview), "--actor", AdminUser);
 
         Assert.Equal(2, unknown.Exit);
-        Assert.Contains("No active clinic_admin account named 'nobody.here'. Nothing was changed.", unknown.Output, StringComparison.Ordinal);
+        Assert.Contains("No active account with clinic.configure named 'nobody.here'. Nothing was changed.", unknown.Output, StringComparison.Ordinal);
         Assert.Equal(2, disabled.Exit);
         Assert.Equal(0, await CountAsync("clinic.doctors") + await CountAsync("clinic.configuration_audit"));
         Assert.DoesNotContain("Password", preview, StringComparison.OrdinalIgnoreCase);
