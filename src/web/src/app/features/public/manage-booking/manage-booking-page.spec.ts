@@ -143,6 +143,8 @@ describe('manage booking page', () => {
 
     expect(text()).toContain('إدارة الحجز عبر الموقع غير متاحة حاليًا');
     expect(root().querySelector('#manage-phone')).toBeNull();
+    expect(root().querySelector('.panel a[href="tel:+201016033698"]')?.textContent).toContain('01016033698');
+    expect(root().querySelector('.aside a[href="tel:+201016033698"]')).not.toBeNull();
     http().expectNone('/api/otp/send');
   });
 
@@ -300,6 +302,7 @@ describe('manage booking page', () => {
     await verifyAndLoad();
     await harness.navigateByUrl('/');
     await settle();
+    http().match('/api/booking/capabilities'); // the home page's own availability check
     await open();
 
     expect(root().querySelector('.details')).toBeNull();

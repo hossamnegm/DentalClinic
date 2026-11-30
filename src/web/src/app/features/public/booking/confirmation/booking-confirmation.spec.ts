@@ -143,11 +143,13 @@ describe('booking confirmation', () => {
 
     expect(text()).toContain('تأكيد الحجز الإلكتروني غير متاح حاليًا');
     expect(summary().querySelectorAll('input').length).toBe(0);
+    expect(summary().querySelector('a[href="tel:+201016033698"]')?.textContent).toContain('01016033698');
   });
 
   it('verifies the phone, books with an Idempotency-Key and shows only the server receipt', async () => {
     await openWithSlot();
     expect(text()).not.toContain('تم تأكيد حجزك');
+    expect(summary().querySelector('a[href^="tel:"]')).toBeNull(); // no fallback while online booking works
 
     await verifyPhone();
     expect(text()).not.toContain('تم تأكيد حجزك'); // OTP success is not a booking
@@ -187,6 +189,7 @@ describe('booking confirmation', () => {
 
     expect(text()).toContain('لن يُكرَّر الحجز');
     expect(text()).not.toContain('تم تأكيد حجزك');
+    expect(summary().querySelector('a[href="tel:+201016033698"]')).not.toBeNull(); // help by phone next to an error
     confirmButton().click();
     await settle();
 

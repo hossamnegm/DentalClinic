@@ -34,7 +34,7 @@ A public Arabic-first dental clinic website with self-service online booking and
 9. Clinic data setup (owner-approved, DEC-025, MVP-013): the real bookable catalog (one doctor, eight services with
    durations and a 10-minute buffer, NULL prices, Sunday–Thursday 16:00–22:00, no recurring break) is recorded in
    [CLINIC_PROFILE.md](CLINIC_PROFILE.md) and provisioned by an owner-run, previewed, idempotent command. Identity,
-   contact and address facts are recorded there for the Public Website Completion phase, not yet published.
+   contact and address facts are recorded there and published by item 12.
 10. Appointment operations (owner-approved, DEC-026, MVP-014): staff record a No-show manually from 15 minutes after
    the scheduled start (terminal; the reserved time is not released; never automatic), and may make an audited
    same-day immediate booking inside the minimum lead time with a mandatory reason, which bypasses only the lead time.
@@ -42,6 +42,10 @@ A public Arabic-first dental clinic website with self-service online booking and
    (total, completed, cancelled, no-show; plus confirmed, checked-in, in-progress) of the appointments whose current
    scheduled clinic-local date is in an inclusive date range; the dashboard shows today's exact summary. No revenue,
    exports or charts.
+12. Public website (DEC-028, MVP-016): Arabic-first home, doctor, services (from the public catalog API only),
+   contact and privacy-draft pages with the approved identity and contact facts, search metadata and build-time
+   prerendering of the static pages. Online booking messaging follows the server (fail closed) and always offers the
+   booking phone. No marketing claims, photographs or prices.
 
 ## Non-goals for first release
 Medical records, prescriptions, payments, inventory, multi-clinic tenancy, loyalty, and native apps.
@@ -58,13 +62,15 @@ Medical records, prescriptions, payments, inventory, multi-clinic tenancy, loyal
 
 ## Explicitly unresolved product decisions
 - Resolved in Issue #26 (DEC-024): clinic time zone `Africa/Cairo`; appointment grid, minimum lead time and booking
-  horizon with the editable defaults 15 / 60 / 30. Clinic location details remain public-website content.
+  horizon with the editable defaults 15 / 60 / 30. Clinic location details are public-website content (DEC-028).
 - Resolved in Issue #30 (DEC-026): late-arrival grace 15 minutes and a manual, staff-only No-show that keeps the time
   reserved; staff immediate booking inside the lead time with a reason. Still open: staff cancellation policy, fees and
   penalties (none in V1).
 - Resolved in Issue #28 (DEC-025): actual doctor, services, durations, buffers, working hours and "no recurring break"
   (CLINIC_PROFILE.md). Still open: the price list and its display (prices stay NULL and hidden), holidays (staff add
   closures/blocks), marketing copy and media.
+- Open after Issue #34 (DEC-028): owner and legal approval of the privacy notice, the final logo and photography, the
+  production domain and static hosting.
 - Phone verification and notification vendors, quotas and message content.
 - Admin roles and operational reporting requirements.
 No implementing agent may invent these as permanent business policy; use named configuration defaults where needed and document them.

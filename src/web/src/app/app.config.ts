@@ -1,5 +1,6 @@
 import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
+import { provideClientHydration, withEventReplay, withNoHttpTransferCache } from '@angular/platform-browser';
 import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from '@angular/router';
 import { provideBrand } from './core/brand/provide-brand';
 import { routes } from './app.routes';
@@ -20,5 +21,8 @@ export const appConfig: ApplicationConfig = {
     // Same origin: the browser sends the HttpOnly admin cookie itself; the interceptor adds the in-memory CSRF token
     // to admin writes and turns an admin 401 into "session ended".
     provideHttpClient(withFetch(), withInterceptors([adminHttpInterceptor])),
+    // Prerendered public pages are reused in the browser (DEC-010), and clicks made before that finishes are replayed.
+    // No HTTP response is ever carried in the HTML: API data is always requested fresh by the browser.
+    provideClientHydration(withEventReplay(), withNoHttpTransferCache()),
   ],
 };

@@ -32,10 +32,14 @@
           <dc-icon name="info" [size]="20" />
           <span>تعذّر تحميل الخدمات. تحقّق من الاتصال وحاول مرة أخرى.</span>
           <button type="button" class="dc-btn dc-btn--secondary state__action" (click)="retryCatalog()">إعادة المحاولة</button>
+          <dc-call-link look="link" label="أو اتصل بالعيادة" />
         </div>
       } @else if (services().length === 0) {
         <dc-empty-state icon="clipboard" title="لا توجد خدمات متاحة للحجز حاليًا" [headingLevel]="3" [plain]="true">
           <p>ستظهر الخدمات هنا عندما تضيفها إدارة العيادة.</p>
+          <div dcEmptyStateActions>
+            <dc-call-link />
+          </div>
         </dc-empty-state>
       } @else {
         <div class="choices choices--list">
@@ -119,6 +123,9 @@
         @if (p.code === codes.notConfigured) {
           <dc-empty-state icon="clock" title="عرض المواعيد غير مُهيّأ بعد" [headingLevel]="3" [plain]="true">
             <p>لم تُضبط إعدادات مواعيد العيادة على الخادم بعد، لذلك لا تُعرض أي مواعيد.</p>
+            <div dcEmptyStateActions>
+              <dc-call-link />
+            </div>
           </dc-empty-state>
         } @else if (isCatalogChanged(p.code)) {
           <div class="dc-notice dc-notice--warning state" role="alert">

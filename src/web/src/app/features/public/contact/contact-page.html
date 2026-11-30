@@ -1,0 +1,23 @@
+<dc-page-header
+  crumb="تواصل معنا"
+  eyebrow="التواصل"
+  heading="تواصل مع العيادة"
+  lead="العنوان وأرقام الهاتف ومواعيد العمل المعتادة."
+/>
+
+<div class="dc-container contact">
+  <dc-clinic-info [headingLevel]="2" />
+
+  <section class="dc-card" aria-labelledby="existing-booking-title">
+    <h2 id="existing-booking-title">لديك حجز قائم؟</h2>
+    <p>
+      لعرض موعدك أو إلغائه استخدم صفحة <a class="dc-link" routerLink="/manage-booking">إدارة الحجز</a> عند توفّرها، أو
+      اتصل بالعيادة على رقم الحجز والاستفسار.
+    </p>
+  </section>
+
+  <section class="booking" aria-labelledby="contact-booking-title">
+    <h2 id="contact-booking-title">حجز موعد</h2>
+    <dc-booking-cta />
+  </section>
+</div>

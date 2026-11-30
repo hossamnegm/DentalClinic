@@ -3,29 +3,83 @@ import { InjectionToken } from '@angular/core';
 /**
  * Clinic identity used by every layout and page. Pages never hard-code the clinic name or contact details.
  *
- * TEMPORARY: the values below are the provisional identity approved for Issue #7, not the clinic's real brand.
- * The real name, contact details and address are unknown and must come from the owner. Do not invent them.
- * To re-brand:
- *  - name and contact details: change DEFAULT_BRAND below
- *  - colours: change the brand primitives in src/styles/_tokens.scss
- *  - logo mark: replace the SVG in shared/ui/brand-mark/brand-mark.ts and public/favicon.svg
+ * DEFAULT_BRAND is the owner-approved profile in docs/CLINIC_PROFILE.md, which is canonical: change the document first,
+ * then this file (clinic-profile.spec.ts keeps them identical, index.html included). Only identity and contact facts
+ * belong here. Services, doctors offering them and bookable times come from the Clinic database through the public API.
+ *
+ * Still provisional and awaiting approval: the logo mark (shared/ui/brand-mark and public/favicon.svg) and the colour
+ * palette (src/styles/_tokens.scss). Neither is the clinic's final brand.
  */
 export interface BrandConfig {
-  /** Display name of the clinic. */
+  /** Arabic clinic name: header, footer, logo, document titles and social metadata. */
   readonly name: string;
-  /** One-sentence description used in the footer. Describes the website, not unverified clinic facts. */
+  /** English name, an optional transliteration; the public interface is Arabic-first. */
+  readonly nameEn: string;
+  /** One factual sentence: footer text and the fallback page description. */
   readonly description: string;
-  /** Telephone number in E.164 format (DEC-012), for example "+<country><number>". `null` until provided. */
-  readonly phoneE164: string | null;
-  /** Postal address as the clinic writes it. `null` until provided. */
-  readonly address: string | null;
+  /** The approved doctor introduction. No other title, specialty or experience claim is approved. */
+  readonly doctor: {
+    readonly name: string;
+    readonly qualification: string;
+  };
+  readonly phones: {
+    /** Booking and inquiries. */
+    readonly booking: ClinicPhone;
+    /** Emergencies and contact. Never presented as a 24-hour service. */
+    readonly emergency: ClinicPhone;
+  };
+  /** Postal address exactly as the clinic writes it. */
+  readonly address: string;
+  /** External map link. The site embeds no map and states no coordinates. */
+  readonly mapUrl: string;
+  /** The approved normal week. Whether a time can be booked is decided by the server, never by this. */
+  readonly openingHours: OpeningHours;
+}
+
+export interface ClinicPhone {
+  /** As the clinic writes it; shown left-to-right with Latin digits (DEC-012). */
+  readonly number: string;
+  /** E.164, used for the `tel:` link. */
+  readonly e164: string;
+}
+
+export interface OpeningHours {
+  /** IANA zone of the times below. */
+  readonly timeZone: string;
+  /** How patients read that zone. */
+  readonly timeZoneLabel: string;
+  readonly week: readonly OpeningHoursRow[];
+}
+
+export interface OpeningHoursRow {
+  /** Same numbering as the clinic database: 0 = Sunday … 6 = Saturday. */
+  readonly weekdays: readonly number[];
+  /** Clinic-local "HH:mm" range, or `null` when closed. */
+  readonly open: { readonly from: string; readonly to: string } | null;
 }
 
 export const DEFAULT_BRAND: BrandConfig = {
-  name: 'عيادة الأسنان',
-  description: 'موقع العيادة للحجز الإلكتروني ومتابعة المواعيد.',
-  phoneE164: null,
-  address: null,
+  name: 'عيادة د/ أحمد هاشم للأسنان',
+  nameEn: 'Ahmed Hashem Dental Clinic',
+  description: 'عيادة أسنان في مركز منوف، محافظة المنوفية',
+  doctor: {
+    name: 'د. أحمد هاشم',
+    qualification: 'حاصل على بكالوريوس طب وجراحة الفم والأسنان من جامعة طنطا',
+  },
+  phones: {
+    booking: { number: '01016033698', e164: '+201016033698' },
+    emergency: { number: '01025937307', e164: '+201025937307' },
+  },
+  address: 'مدخل فيشا الكبرى، الشارع الكبير، بجوار البريد، فوق محل سفنكس، مركز منوف، محافظة المنوفية، مصر',
+  mapUrl: 'https://maps.app.goo.gl/Dkr94qJhJzeNHVop9',
+  openingHours: {
+    timeZone: 'Africa/Cairo',
+    timeZoneLabel: 'بتوقيت القاهرة',
+    week: [
+      { weekdays: [0, 1, 2, 3, 4], open: { from: '16:00', to: '22:00' } },
+      { weekdays: [5, 6], open: null },
+    ],
+  },
 };
 
 export const BRAND = new InjectionToken<BrandConfig>('BRAND', {

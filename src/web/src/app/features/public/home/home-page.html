@@ -1,63 +1,20 @@
 <section class="hero" aria-labelledby="hero-title">
   <div class="dc-container hero__inner">
     <div class="hero__content">
-      <p class="hero__eyebrow">{{ brand.name }}</p>
-      <h1 id="hero-title" class="hero__title">رعاية أسنانك تبدأ بموعد واضح</h1>
-      <p class="hero__lead">
-        نُجهّز لك حجزًا إلكترونيًا بسيطًا: تختار الخدمة والوقت المناسب، وتؤكد رقم هاتفك، ويصلك رقم الحجز.
-      </p>
-      <p class="dc-badge hero__status"><span class="dc-badge__dot"></span>تأكيد الحجز الإلكتروني قيد الإعداد</p>
-      <div class="hero__actions">
-        <a class="dc-btn dc-btn--primary dc-btn--lg" routerLink="/book">
-          احجز موعدًا
-          <dc-icon name="arrow-forward" [size]="20" />
-        </a>
-        <a class="dc-btn dc-btn--secondary dc-btn--lg" routerLink="/" fragment="how-it-works">كيف يعمل الحجز</a>
-      </div>
+      <p class="hero__eyebrow">{{ brand.description }}</p>
+      <h1 id="hero-title" class="hero__title">{{ brand.name }}</h1>
+      <p class="hero__lead">{{ brand.doctor.name }}، {{ brand.doctor.qualification }}.</p>
+      <dc-booking-cta />
     </div>
 
-    <!-- Decorative composition: no stock photography, no real data. -->
+    <!-- Decorative composition with the provisional mark: no photography, no data. -->
     <div class="hero__visual" aria-hidden="true">
       <div class="hero__orb">
         <span class="hero__ring hero__ring--outer"></span>
         <span class="hero__ring hero__ring--inner"></span>
         <dc-brand-mark [size]="132" />
       </div>
-      <span class="hero__chip hero__chip--a"><dc-icon name="calendar" [size]="20" />اختيار الموعد</span>
-      <span class="hero__chip hero__chip--b"><dc-icon name="shield" [size]="20" />تحقق آمن</span>
-      <span class="hero__chip hero__chip--c"><dc-icon name="ticket" [size]="20" />رقم الحجز</span>
     </div>
-  </div>
-</section>
-
-<section id="how-it-works" class="dc-section dc-section--tinted" aria-labelledby="how-title">
-  <div class="dc-container section-stack">
-    <dc-section-heading
-      headingId="how-title"
-      eyebrow="خطوات الحجز"
-      title="كيف سيعمل الحجز الإلكتروني"
-      lead="أربع خطوات قصيرة من هاتفك، من اختيار الخدمة إلى استلام رقم الحجز."
-    />
-    <dc-booking-steps />
-  </div>
-</section>
-
-<section class="dc-section" aria-labelledby="highlights-title">
-  <div class="dc-container section-stack">
-    <dc-section-heading
-      headingId="highlights-title"
-      eyebrow="قريبًا على الموقع"
-      title="حجز مصمَّم ليكون واضحًا وآمنًا"
-    />
-    <ul class="highlights">
-      @for (item of highlights; track item.title) {
-        <li class="dc-card highlight">
-          <span class="dc-icon-tile"><dc-icon [name]="item.icon" /></span>
-          <h3 class="dc-card__title">{{ item.title }}</h3>
-          <p>{{ item.text }}</p>
-        </li>
-      }
-    </ul>
   </div>
 </section>
 
@@ -65,41 +22,49 @@
   <div class="dc-container section-stack">
     <dc-section-heading
       headingId="info-title"
-      eyebrow="معلومات العيادة"
-      title="زيارة العيادة"
-      lead="تُنشر بيانات العيادة هنا بعد اعتمادها من إدارة العيادة."
+      [eyebrow]="'معلومات العيادة'"
+      [title]="'زيارة العيادة'"
+      [lead]="'العنوان وأرقام التواصل ومواعيد العمل المعتادة.'"
     />
-    <ul class="info">
-      <li class="info__item">
-        <span class="dc-icon-tile"><dc-icon name="map-pin" /></span>
-        <div>
-          <h3 class="info__title">العنوان</h3>
-          @if (brand.address) {
-            <p>{{ brand.address }}</p>
-          } @else {
-            <p class="dc-badge dc-badge--neutral">يُعلن قريبًا</p>
-          }
-        </div>
+    <dc-clinic-info />
+    <p>
+      <a class="dc-btn dc-btn--secondary" routerLink="/contact">
+        صفحة التواصل
+        <dc-icon name="arrow-forward" [size]="20" />
+      </a>
+    </p>
+  </div>
+</section>
+
+<section class="dc-section" aria-labelledby="more-title">
+  <div class="dc-container section-stack">
+    <dc-section-heading headingId="more-title" [eyebrow]="'تعرّف على العيادة'" [title]="'الطبيب والخدمات'" />
+    <ul class="highlights">
+      <li class="dc-card highlight">
+        <span class="dc-icon-tile"><dc-icon name="user" /></span>
+        <h3 class="dc-card__title">{{ brand.doctor.name }}</h3>
+        <p>{{ brand.doctor.qualification }}.</p>
+        <a class="dc-link highlight__link" routerLink="/doctor">عن الطبيب</a>
       </li>
-      <li class="info__item">
-        <span class="dc-icon-tile"><dc-icon name="phone" /></span>
-        <div>
-          <h3 class="info__title">الهاتف</h3>
-          @if (phoneUri) {
-            <a class="dc-link dc-ltr" [href]="phoneUri">{{ brand.phoneE164 }}</a>
-          } @else {
-            <p class="dc-badge dc-badge--neutral">يُعلن قريبًا</p>
-          }
-        </div>
-      </li>
-      <li class="info__item">
-        <span class="dc-icon-tile"><dc-icon name="clock" /></span>
-        <div>
-          <h3 class="info__title">مواعيد العمل</h3>
-          <p class="info__muted">تظهر مع المواعيد المتاحة عند تفعيل الحجز الإلكتروني.</p>
-        </div>
+      <li class="dc-card highlight">
+        <span class="dc-icon-tile"><dc-icon name="clipboard" /></span>
+        <h3 class="dc-card__title">خدمات العيادة</h3>
+        <p>الخدمات المتاحة للحجز ومدة موعد كل خدمة، كما يعرضها نظام العيادة.</p>
+        <a class="dc-link highlight__link" routerLink="/services">عرض الخدمات</a>
       </li>
     </ul>
+  </div>
+</section>
+
+<section id="how-it-works" class="dc-section dc-section--tinted" aria-labelledby="how-title">
+  <div class="dc-container section-stack">
+    <dc-section-heading
+      headingId="how-title"
+      [eyebrow]="'خطوات الحجز'"
+      [title]="'خطوات الحجز الإلكتروني'"
+      [lead]="'تنطبق هذه الخطوات عندما يكون تأكيد الحجز الإلكتروني متاحًا.'"
+    />
+    <dc-booking-steps />
   </div>
 </section>
 
@@ -107,13 +72,13 @@
   <div class="dc-container">
     <div class="cta">
       <div class="cta__text">
-        <h2 id="cta-title">هل تريد حجز موعد؟</h2>
-        <p>تعرّف على خطوات الحجز واطّلع على حالة الحجز الإلكتروني من صفحة الحجز.</p>
+        <h2 id="cta-title">للحجز أو الاستفسار</h2>
+        <p>اتصل بالعيادة، أو اطّلع على المواعيد المتاحة من صفحة الحجز.</p>
       </div>
-      <a class="dc-btn dc-btn--inverse dc-btn--lg" routerLink="/book">
-        صفحة الحجز
-        <dc-icon name="arrow-forward" [size]="20" />
-      </a>
+      <div class="cta__actions">
+        <dc-call-link look="inverse" [large]="true" />
+        <a class="cta__link" routerLink="/book">صفحة الحجز</a>
+      </div>
     </div>
   </div>
 </section>

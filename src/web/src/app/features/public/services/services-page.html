@@ -1,0 +1,82 @@
+<dc-page-header
+  crumb="الخدمات"
+  eyebrow="خدمات العيادة"
+  heading="خدمات العيادة"
+  lead="الخدمات المتاحة للحجز كما يعرضها نظام العيادة، مع المدة التقريبية لموعد كل خدمة."
+/>
+
+<p class="dc-visually-hidden" aria-live="polite">{{ status() }}</p>
+
+<div class="dc-container services">
+  @switch (state()) {
+    @case ('loading') {
+      <div class="loading">
+        <p class="hint" aria-hidden="true">جارٍ تحميل قائمة الخدمات…</p>
+        <dc-call-link look="link" label="أو اتصل بالعيادة" />
+      </div>
+      <!-- Card-sized placeholders: the page below does not jump when the catalog arrives. -->
+      <div class="grid" aria-hidden="true">
+        @for (placeholder of [1, 2, 3, 4, 5, 6]; track placeholder) {
+          <span class="dc-skeleton placeholder"></span>
+        }
+      </div>
+    }
+    @case ('error') {
+      <div class="dc-notice dc-notice--warning failure" role="alert">
+        <dc-icon name="info" [size]="20" />
+        <span>تعذّر تحميل قائمة الخدمات. تحقّق من الاتصال وحاول مرة أخرى، أو اتصل بالعيادة.</span>
+        <button type="button" class="dc-btn dc-btn--secondary" (click)="retry()">إعادة المحاولة</button>
+        <dc-call-link look="link" label="اتصل بالعيادة" />
+      </div>
+    }
+    @case ('empty') {
+      <dc-empty-state icon="clipboard" title="لا تتوفر قائمة الخدمات حاليًا">
+        <p>لم تُنشر بعد خدمات للحجز من نظام العيادة. للاستفسار عن الخدمات اتصل بالعيادة.</p>
+        <div dcEmptyStateActions>
+          <dc-call-link label="اتصل بالعيادة" />
+        </div>
+      </dc-empty-state>
+    }
+    @default {
+      <ul class="grid">
+        @for (card of cards(); track card.id) {
+          <li class="dc-card service">
+            <span class="dc-icon-tile"><dc-icon name="clipboard" /></span>
+            <h2>{{ card.name }}</h2>
+            <dl>
+              <div>
+                <dt>المدة التقريبية للموعد</dt>
+                <dd>{{ card.duration }}</dd>
+              </div>
+              @if (card.doctors.length > 0) {
+                <div>
+                  <dt>الطبيب</dt>
+                  <dd>
+                    @for (name of card.doctors; track $index; let last = $last) {
+                      @if (name === brand.doctor.name) {
+                        <a class="dc-link" routerLink="/doctor">{{ name }}</a>
+                      } @else {
+                        <span>{{ name }}</span>
+                      }
+                      @if (!last) {
+                        <span>، </span>
+                      }
+                    }
+                  </dd>
+                </div>
+              }
+            </dl>
+          </li>
+        }
+      </ul>
+    }
+  }
+
+  @if (state() === 'ready' || state() === 'loading') {
+    <section class="booking" aria-labelledby="services-booking-title">
+      <h2 id="services-booking-title">حجز موعد</h2>
+      <p class="hint">تُختار الخدمة واليوم والوقت من صفحة الحجز.</p>
+      <dc-booking-cta />
+    </section>
+  }
+</div>

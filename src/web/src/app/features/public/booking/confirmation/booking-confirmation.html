@@ -6,6 +6,7 @@
     <dc-icon name="lock" [size]="20" />
     <span><strong>تأكيد الحجز الإلكتروني غير متاح حاليًا.</strong> لم يُحجز أي موعد.</span>
   </p>
+  <dc-call-link [block]="true" />
   <button type="button" class="dc-btn dc-btn--primary dc-btn--block" disabled>تأكيد الحجز (غير متاح)</button>
 } @else if (stage() === 'done' && receipt(); as r) {
   <div class="receipt" role="status">
@@ -34,6 +35,9 @@
       <dc-icon [name]="m.kind === 'error' ? 'info' : 'check'" [size]="20" />
       <span>{{ m.text }}</span>
     </p>
+    @if (m.kind === 'error') {
+      <dc-call-link look="link" label="للمساعدة اتصل بالعيادة" />
+    }
   }
   @if (!slot()) {
     <p class="hint">اختر وقتًا متاحًا لمتابعة الحجز.</p>

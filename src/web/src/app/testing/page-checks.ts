@@ -21,3 +21,17 @@ export function headingOutlineProblem(root: ParentNode): string | null {
 
 /** Text that would look like invented clinic facts: prices, currencies, ratings or doctor titles. */
 export const FABRICATED_FACT_PATTERN = /(ج\.م|جنيه|EGP|\$|€|ريال|درهم|★|تقييم|نجوم|دكتور|طبيب الأسنان)/;
+
+/**
+ * Claims the clinic never approved (docs/CLINIC_PROFILE.md): specialist or academic titles, experience, superiority,
+ * guarantees or round-the-clock opening. "استشارة" (consultation) is a service and does not match.
+ */
+export const UNSUPPORTED_CLAIM_PATTERN =
+  /(أخصائي|اخصائي|استشاري|أستاذ|بروفيسور|خبرة|الأفضل|أفضل|رائد|متميز|مضمون|ضمان|بدون ألم|24 ساعة|٢٤ ساعة|طوال اليوم)/;
+
+/** "Round the clock" may appear only where the site says the emergency number is NOT such a service. */
+export function claimsRoundTheClockService(text: string): boolean {
+  const mentions = text.match(/على مدار الساعة/g)?.length ?? 0;
+  const denials = text.match(/لا يعني رقم الطوارئ والتواصل توفّر خدمة على مدار الساعة/g)?.length ?? 0;
+  return mentions > denials;
+}
