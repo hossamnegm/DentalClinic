@@ -6,6 +6,7 @@ using DentalClinic.Modules.Booking.Features.CreateAppointment;
 using DentalClinic.Modules.Booking.Features.GetAvailability;
 using DentalClinic.Modules.Booking.Persistence;
 using DentalClinic.Modules.Clinic.Contracts;
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -32,7 +33,7 @@ public sealed record RescheduleOptionsResponse(
 
 /// <summary>
 /// Staff appointment commands (MVP-006, proposed DEC-019), mapped on the host's protected <c>/api/admin</c> group:
-/// <c>clinic_admin</c> policy, same-origin + antiforgery for every POST, <c>no-store</c>. All three POSTs need an
+/// per-action permission (EDHR-002A), same-origin + antiforgery for every POST, <c>no-store</c>. All three POSTs need an
 /// <c>Idempotency-Key</c> header and the <c>expectedVersion</c> the client last saw; the staff account comes from
 /// the authenticated principal. Nothing here is reachable from the public <c>/api/appointments</c> routes.
 /// </summary>
@@ -42,14 +43,21 @@ internal static partial class AppointmentCommandEndpoints
 
     public static void Map(IEndpointRouteBuilder admin)
     {
-        admin.MapPost("/appointments/{reference}/status", ChangeStatusAsync).WithTags("Admin appointments").WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes));
-        admin.MapPost("/appointments/{reference}/cancel", CancelAsync).WithTags("Admin appointments").WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes));
-        admin.MapPost("/appointments/{reference}/reschedule", RescheduleAsync).WithTags("Admin appointments").WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes));
-        admin.MapGet("/appointments/{reference}/reschedule-options", RescheduleOptionsAsync).WithTags("Admin appointments");
+        // The status route is shared: its route permission is appointments.progress and the handler additionally requires
+        // the exact target-action permission (AppointmentActionPermissions) before anything is looked up.
+        admin.MapPost("/appointments/{reference}/status", ChangeStatusAsync).WithTags("Admin appointments").WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.AppointmentsProgress));
+        admin.MapPost("/appointments/{reference}/cancel", CancelAsync).WithTags("Admin appointments").WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.AppointmentsManage));
+        admin.MapPost("/appointments/{reference}/reschedule", RescheduleAsync).WithTags("Admin appointments").WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.AppointmentsManage));
+        admin.MapGet("/appointments/{reference}/reschedule-options", RescheduleOptionsAsync).WithTags("Admin appointments")
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.AppointmentsManage));
     }
 
-    internal static Task<IResult> ChangeStatusAsync(
-        string reference, AppointmentStatusRequest? request, HttpContext http, AppointmentLifecycleHandler handler, CancellationToken cancellationToken)
+    internal static async Task<IResult> ChangeStatusAsync(
+        string reference, AppointmentStatusRequest? request, HttpContext http, AppointmentLifecycleHandler handler, IAccessAudit audit,
+        CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
         var target = AppointmentTransitions.FromApi(request?.Status);
@@ -57,18 +65,31 @@ internal static partial class AppointmentCommandEndpoints
         {
             errors["status"] = ["status must be checked_in, in_progress, completed or no_show (cancel with POST …/cancel)."];
         }
+        else
+        {
+            // Exact target permission BEFORE any lookup (so also before a replay): the answer never depends on the target.
+            var access = StaffAccessResults.Current(http);
+            var required = AppointmentActionPermissions.For(target.Value);
+            if (!access.Has(required))
+            {
+                return await StaffAccessResults.ForbiddenAsync(http, audit, access, required, AccessAuditActions.StatusChange,
+                    AccessAuditResources.Appointment, AppointmentTransitions.ToApi(target.Value), cancellationToken);
+            }
+        }
 
-        return RunAsync(AppointmentAction.StatusChanged, reference, request?.ExpectedVersion, request?.Reason, reasonRequired: false,
-            target, null, errors, http, handler, cancellationToken);
+        return await RunAsync(AppointmentAction.StatusChanged, reference, request?.ExpectedVersion, request?.Reason, reasonRequired: false,
+            target, null, errors, http, handler, audit, cancellationToken);
     }
 
     internal static Task<IResult> CancelAsync(
-        string reference, AppointmentCancelRequest? request, HttpContext http, AppointmentLifecycleHandler handler, CancellationToken cancellationToken) =>
+        string reference, AppointmentCancelRequest? request, HttpContext http, AppointmentLifecycleHandler handler, IAccessAudit audit,
+        CancellationToken cancellationToken) =>
         RunAsync(AppointmentAction.Cancelled, reference, request?.ExpectedVersion, request?.Reason, reasonRequired: true,
-            null, null, new Dictionary<string, string[]>(StringComparer.Ordinal), http, handler, cancellationToken);
+            null, null, new Dictionary<string, string[]>(StringComparer.Ordinal), http, handler, audit, cancellationToken);
 
     internal static Task<IResult> RescheduleAsync(
-        string reference, AppointmentRescheduleRequest? request, HttpContext http, AppointmentLifecycleHandler handler, CancellationToken cancellationToken)
+        string reference, AppointmentRescheduleRequest? request, HttpContext http, AppointmentLifecycleHandler handler, IAccessAudit audit,
+        CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
         var start = request?.StartAtUtc;
@@ -78,13 +99,13 @@ internal static partial class AppointmentCommandEndpoints
         }
 
         return RunAsync(AppointmentAction.Rescheduled, reference, request?.ExpectedVersion, request?.Reason, reasonRequired: true,
-            null, start, errors, http, handler, cancellationToken);
+            null, start, errors, http, handler, audit, cancellationToken);
     }
 
     private static async Task<IResult> RunAsync(
         AppointmentAction action, string reference, int? expectedVersion, string? reason, bool reasonRequired,
         AppointmentStatus? target, DateTime? start, Dictionary<string, string[]> errors,
-        HttpContext http, AppointmentLifecycleHandler handler, CancellationToken cancellationToken)
+        HttpContext http, AppointmentLifecycleHandler handler, IAccessAudit audit, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var staffAccountId))
         {
@@ -129,10 +150,20 @@ internal static partial class AppointmentCommandEndpoints
                 extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = "admin.invalid_appointment_command", ["errors"] = errors });
         }
 
+        var access = StaffAccessResults.Current(http);
         var outcome = await handler.HandleAsync(
-            new LifecycleCommand(action, reference, staffAccountId, key, expectedVersion!.Value, target, start, trimmed), cancellationToken);
+            new LifecycleCommand(action, reference, staffAccountId, key, expectedVersion!.Value, target, start, trimmed)
+            {
+                SessionId = access.SessionId,
+                Route = StaffAccessResults.Route(http),
+            },
+            cancellationToken);
         switch (outcome)
         {
+            case LifecycleOutcome.Forbidden forbidden:
+                // Access was removed while the request was in flight (revalidated inside the transaction).
+                return await StaffAccessResults.ForbiddenAsync(http, audit, access, forbidden.Permission, AppointmentLifecycleHandler.AuditAction(action),
+                    AccessAuditResources.Appointment, null, cancellationToken);
             case LifecycleOutcome.Succeeded { Replayed: true } replay:
                 http.Response.Headers["Idempotent-Replayed"] = "true";
                 return TypedResults.Ok(replay.Result);
@@ -147,7 +178,7 @@ internal static partial class AppointmentCommandEndpoints
 
     internal static async Task<IResult> RescheduleOptionsAsync(
         string reference, string? date, BookingDbContext db, BookingPolicyStore policies, IClinicScheduleReader clinic,
-        TimeProvider clock, CancellationToken cancellationToken)
+        TimeProvider clock, HttpContext http, IAccessAudit audit, CancellationToken cancellationToken)
     {
         if (!AdminAppointmentsEndpoint.IsReference(reference)
             || await db.Appointments.AsNoTracking().SingleOrDefaultAsync(a => a.Reference == reference, cancellationToken) is not { } appointment)
@@ -200,6 +231,9 @@ internal static partial class AppointmentCommandEndpoints
             .Where(s => s.StartAtUtc != appointment.StartAtUtc)
             .Select(s => new AvailabilitySlotDto(s.StartAtUtc, s.EndAtUtc, s.StartLocal, s.EndLocal))
             .ToList();
+        var access = StaffAccessResults.Current(http);
+        await audit.RecordCommittedAsync(StaffAccessResults.Entry(http, access, StaffPermissions.AppointmentsManage, AccessAuditActions.Read,
+            AccessAuditResources.Appointment, appointment.Id, AccessAuditOutcomes.Allowed), cancellationToken);
         return TypedResults.Ok(new RescheduleOptionsResponse(appointment.Reference, appointment.Version, day, policy.TimeZone.Id, window, slots));
     }
 

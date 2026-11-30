@@ -211,9 +211,17 @@ internal sealed partial class StaffBookingHandler(
             .SingleOrDefaultAsync(r => r.StaffAccountId == command.StaffAccountId && r.IdempotencyKey == command.IdempotencyKey, cancellationToken);
         if (existing is not null)
         {
-            return (CryptographicOperations.FixedTimeEquals(existing.RequestFingerprint, fingerprint)
-                ? new StaffBookingOutcome.Booked(existing.AppointmentId, Replayed: true)
-                : new StaffBookingOutcome.Failed(BookingFailure.IdempotencyKeyConflict), null);
+            if (!CryptographicOperations.FixedTimeEquals(existing.RequestFingerprint, fingerprint))
+            {
+                return (new StaffBookingOutcome.Failed(BookingFailure.IdempotencyKeyConflict), null);
+            }
+
+            await services.GetRequiredService<IAccessAudit>().RecordAsync(
+                new AccessAuditEntry(command.StaffAccountId, command.SessionId, StaffPermissions.AppointmentsManage, AccessAuditActions.Create,
+                    AccessAuditResources.Appointment, existing.AppointmentId, AccessAuditOutcomes.Allowed, command.Route, "replay"),
+                transaction.GetDbTransaction(), cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return (new StaffBookingOutcome.Booked(existing.AppointmentId, Replayed: true), null);
         }
 
         // 2. Schedule synchronization contract (same as public booking): shared; Clinic writers take it exclusively.

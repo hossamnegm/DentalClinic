@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -6,7 +7,9 @@ using DentalClinic.Modules.Booking.Domain;
 using DentalClinic.Modules.Booking.Features.CreateAppointment;
 using DentalClinic.Modules.Booking.Persistence;
 using DentalClinic.Modules.Clinic.Contracts;
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -33,7 +36,14 @@ internal sealed record LifecycleCommand(
     int ExpectedVersion,
     AppointmentStatus? TargetStatus,
     DateTime? NewStartAtUtc,
-    string? Reason);
+    string? Reason)
+{
+    /// <summary>EDHR-002A: the staff session, revalidated (with the account) inside the transaction.</summary>
+    public Guid SessionId { get; init; }
+
+    /// <summary>EDHR-002A: audit route template of the calling endpoint.</summary>
+    public string? Route { get; init; }
+}
 
 internal enum LifecycleFailure
 {
@@ -61,6 +71,9 @@ internal abstract record LifecycleOutcome
     public sealed record Succeeded(AppointmentChangeResult Result, bool Replayed) : LifecycleOutcome;
 
     public sealed record Failed(LifecycleFailure Failure) : LifecycleOutcome;
+
+    /// <summary>EDHR-002A: the session/account no longer grants <paramref name="Permission"/> (revalidated in the transaction).</summary>
+    public sealed record Forbidden(string Permission) : LifecycleOutcome;
 }
 
 /// <summary>Test seam: runs inside each attempt after all locks are held and validation passed, before the writes.</summary>
@@ -152,15 +165,33 @@ internal sealed partial class AppointmentLifecycleHandler(
         await db.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({"admin-op:" + command.StaffAccountId.ToString("N") + ":" + command.IdempotencyKey}, 0))",
             cancellationToken);
+
+        // 1b. EDHR-002A: current access, revalidated in THIS transaction (account row share-locked until commit, so a
+        //     concurrent role revocation, disable or session revocation cannot commit in between). Replays too.
+        var required = command is { Action: AppointmentAction.StatusChanged, TargetStatus: { } wanted }
+            ? AppointmentActionPermissions.For(wanted)
+            : StaffPermissions.AppointmentsManage;
+        var access = await services.GetRequiredService<IStaffAccessGuard>()
+            .RevalidateAsync(command.StaffAccountId, command.SessionId, transaction.GetDbTransaction(), cancellationToken);
+        if (access?.Has(required) != true)
+        {
+            return new LifecycleOutcome.Forbidden(required);
+        }
+
         var nowOffset = clock.GetUtcNow();
         var now = nowOffset.UtcDateTime;
         var existing = await db.AdminOperations.AsNoTracking()
             .SingleOrDefaultAsync(o => o.StaffAccountId == command.StaffAccountId && o.Key == command.IdempotencyKey, cancellationToken);
         if (existing is not null)
         {
-            return existing.ExpiresAtUtc > now && CryptographicOperations.FixedTimeEquals(existing.RequestFingerprint, fingerprint)
-                ? new LifecycleOutcome.Succeeded(JsonSerializer.Deserialize<AppointmentChangeResult>(existing.ResponseBody, Json)!, Replayed: true)
-                : Fail(LifecycleFailure.IdempotencyKeyConflict);
+            if (existing.ExpiresAtUtc <= now || !CryptographicOperations.FixedTimeEquals(existing.RequestFingerprint, fingerprint))
+            {
+                return Fail(LifecycleFailure.IdempotencyKeyConflict);
+            }
+
+            await AuditAsync(services, command, required, existing.AppointmentId, "replay", transaction.GetDbTransaction(), cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new LifecycleOutcome.Succeeded(JsonSerializer.Deserialize<AppointmentChangeResult>(existing.ResponseBody, Json)!, Replayed: true);
         }
 
         // 2. Schedule lock before row locks (same order as booking). The doctor of an appointment never changes.
@@ -280,10 +311,29 @@ internal sealed partial class AppointmentLifecycleHandler(
             JsonSerializer.Serialize(result, Json), now, now.AddHours(options.Value.IdempotencyRetentionHours)));
 
         await db.SaveChangesAsync(cancellationToken); // 23P01 here if the moved interval overlaps
+
+        // EDHR-002A access audit in the SAME transaction: no change commits without its audit row (and vice versa).
+        await AuditAsync(services, command, required, appointment.Id,
+            command.Action == AppointmentAction.StatusChanged ? result.Status : null, transaction.GetDbTransaction(), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         LogChanged(logger, appointment.Id, BookingDbContext.ActionToDatabase(command.Action), appointment.Version);
         return new LifecycleOutcome.Succeeded(result, Replayed: false);
     }
+
+    internal static string AuditAction(AppointmentAction action) => action switch
+    {
+        AppointmentAction.Cancelled => AccessAuditActions.Cancel,
+        AppointmentAction.Rescheduled => AccessAuditActions.Reschedule,
+        _ => AccessAuditActions.StatusChange,
+    };
+
+    private static Task AuditAsync(
+        IServiceProvider services, LifecycleCommand command, string permission, Guid appointmentId, string? detail,
+        DbTransaction transaction, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IAccessAudit>().RecordAsync(
+            new AccessAuditEntry(command.StaffAccountId, command.SessionId, permission, AuditAction(command.Action),
+                AccessAuditResources.Appointment, appointmentId, AccessAuditOutcomes.Allowed, command.Route, detail),
+            transaction, cancellationToken);
 
     private sealed record RescheduleCheck(LifecycleFailure? Failure, AvailableSlot? Slot, TimeZoneInfo? TimeZone);
 

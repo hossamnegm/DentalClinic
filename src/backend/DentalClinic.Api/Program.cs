@@ -5,6 +5,7 @@ using DentalClinic.Modules.Clinic;
 using DentalClinic.Modules.Clinic.Features.Provisioning;
 using DentalClinic.Modules.IdentityAccess;
 using DentalClinic.Modules.IdentityAccess.Access;
+using DentalClinic.Modules.IdentityAccess.Auth;
 using DentalClinic.Modules.IdentityAccess.Cli;
 using DentalClinic.Modules.IdentityAccess.Contracts;
 using DentalClinic.Modules.Notifications;

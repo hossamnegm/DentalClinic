@@ -9,6 +9,7 @@ using DentalClinic.Modules.Clinic.Contracts;
 using DentalClinic.Modules.Clinic.Features.Admin;
 using DentalClinic.Modules.Clinic.Features.Provisioning;
 using DentalClinic.Modules.IdentityAccess.Cli;
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -46,7 +47,8 @@ public sealed partial class ClinicProvisioningTests(PostgresDatabaseFixture data
     {
         using var output = new StringWriter();
         var exit = await ClinicCli.RunAsync(
-            ["clinic", "provision", .. args], factory.Services, (username, ct) => AdminCli.FindActiveAdminIdAsync(factory.Services, username, ct), output, Ct);
+            ["clinic", "provision", .. args], factory.Services,
+            (username, ct) => AdminCli.FindActiveStaffWithPermissionAsync(factory.Services, username, StaffPermissions.ClinicConfigure, ct), output, Ct);
         return (exit, output.ToString());
     }
 
