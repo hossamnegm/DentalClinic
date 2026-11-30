@@ -13,7 +13,8 @@ namespace DentalClinic.Modules.Clinic.Features.Provisioning;
 /// <list type="bullet">
 /// <item>Without <c>--apply</c>: a dry run. Prints every planned change, every conflict and the plan fingerprint; writes nothing.</item>
 /// <item><c>--apply --plan &lt;fingerprint&gt; --actor &lt;admin username&gt;</c>: commits exactly the previewed plan in one
-/// transaction, attributed in <c>clinic.configuration_audit</c> to that active admin account.</item>
+/// transaction, attributed in <c>clinic.configuration_audit</c> to that active account, which must currently hold
+/// <c>clinic.configure</c> (clinic_admin or owner role, EDHR-002A).</item>
 /// <item><c>--adopt-doctor &lt;id&gt;</c>, <c>--adopt-service &lt;key&gt;=&lt;id&gt;</c> (repeatable): reuse rows created
 /// earlier in the admin UI instead of creating new ones (ids kept). Never inferred from names.</item>
 /// </list>
@@ -26,7 +27,8 @@ public static class ClinicCli
 
     public static bool IsClinicCommand(string[] args) => args.Length > 0 && args[0] == CommandName;
 
-    /// <param name="findActiveAdminId">Resolves an ACTIVE clinic_admin username to its staff account id (IdentityAccess, wired by the host).</param>
+    /// <param name="findActiveAdminId">Resolves the username of an ACTIVE account whose current roles grant
+    /// <c>clinic.configure</c> (EDHR-002A) to its staff account id (IdentityAccess, wired by the host).</param>
     public static async Task<int> RunAsync(
         string[] args, IServiceProvider services, Func<string, CancellationToken, Task<Guid?>> findActiveAdminId, TextWriter output, CancellationToken cancellationToken)
     {
@@ -68,7 +70,7 @@ public static class ClinicCli
 
             if (await findActiveAdminId(request.Actor!, cancellationToken) is not { } actorId)
             {
-                output.WriteLine($"No active clinic_admin account named '{request.Actor}'. Nothing was changed.");
+                output.WriteLine($"No active account with clinic.configure named '{request.Actor}'. Nothing was changed.");
                 return 2;
             }
 

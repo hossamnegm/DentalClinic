@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using DentalClinic.Modules.Booking.Contracts;
 using DentalClinic.Modules.Clinic.Domain;
 using DentalClinic.Modules.Clinic.Persistence;
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -62,7 +63,9 @@ internal static partial class ClinicAdminEndpoints
 
     public static void Map(IEndpointRouteBuilder admin)
     {
-        var group = admin.MapGroup(string.Empty).WithTags("Admin clinic").WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes));
+        // EDHR-002A: every clinic configuration route, reads included, needs clinic.configure (clinic_admin, owner).
+        var group = admin.MapGroup(string.Empty).WithTags("Admin clinic").WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.ClinicConfigure));
         group.MapGet("/doctors", ListDoctorsAsync);
         group.MapPost("/doctors", CreateDoctorAsync);
         group.MapPut("/doctors/{id}", RenameDoctorAsync);

@@ -7,6 +7,7 @@ using DentalClinic.Modules.Booking.Features.CreateAppointment;
 using DentalClinic.Modules.Booking.Features.GetAvailability;
 using DentalClinic.Modules.Booking.Persistence;
 using DentalClinic.Modules.Clinic.Contracts;
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using DentalClinic.Modules.Patients.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Builder;
@@ -53,15 +54,17 @@ internal static partial class StaffBookingEndpoint
         admin.MapPost("/appointments", CreateAsync)
             .WithTags("Admin appointments")
             .WithName("CreateStaffAppointment")
-            .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes));
+            .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.AppointmentsManage));
         // A literal segment: route matching prefers it over GET /appointments/{reference}.
         admin.MapGet("/appointments/immediate-slots", ImmediateSlotsAsync)
             .WithTags("Admin appointments")
-            .WithName("GetImmediateStaffSlots");
+            .WithName("GetImmediateStaffSlots")
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.AppointmentsManage));
     }
 
     internal static async Task<IResult> CreateAsync(
-        StaffBookingRequest? request, HttpContext http, StaffBookingHandler handler, CancellationToken cancellationToken)
+        StaffBookingRequest? request, HttpContext http, StaffBookingHandler handler, IAccessAudit audit, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var staffAccountId) || staffAccountId == Guid.Empty)
         {
@@ -131,12 +134,17 @@ internal static partial class StaffBookingEndpoint
                 extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = "booking.invalid_staff_booking_request", ["errors"] = errors });
         }
 
+        var access = StaffAccessResults.Current(http);
         var outcome = await handler.HandleAsync(
             new StaffBookingCommand(staffAccountId, key, request!.DoctorId!.Value, request.ServiceId!.Value, request.StartAtUtc!.Value.UtcDateTime, phone!, name!,
-                immediate ? reason : null),
+                immediate ? reason : null) { SessionId = access.SessionId, Route = StaffAccessResults.Route(http) },
             cancellationToken);
         switch (outcome)
         {
+            case StaffBookingOutcome.Forbidden:
+                // Access was removed while the request was in flight (revalidated inside the booking transaction).
+                return await StaffAccessResults.ForbiddenAsync(http, audit, access, StaffPermissions.AppointmentsManage, AccessAuditActions.Create,
+                    AccessAuditResources.Appointment, null, cancellationToken);
             case StaffBookingOutcome.Booked booked:
                 var receipt = await handler.ReceiptAsync(booked.AppointmentId, name!, cancellationToken);
                 if (booked.Replayed)

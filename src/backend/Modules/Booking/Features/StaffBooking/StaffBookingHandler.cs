@@ -7,6 +7,7 @@ using DentalClinic.Modules.Booking.Features.AdminAppointments;
 using DentalClinic.Modules.Booking.Features.CreateAppointment;
 using DentalClinic.Modules.Booking.Persistence;
 using DentalClinic.Modules.Clinic.Contracts;
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using DentalClinic.Modules.Notifications.Contracts;
 using DentalClinic.Modules.Patients.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -69,6 +70,12 @@ internal sealed record StaffBookingCommand(
 {
     public bool IsImmediate => ImmediateReason is not null;
 
+    /// <summary>EDHR-002A: the staff session, revalidated inside the booking transaction (with the account).</summary>
+    public Guid SessionId { get; init; }
+
+    /// <summary>EDHR-002A: audit route template of the calling endpoint.</summary>
+    public string? Route { get; init; }
+
     /// <summary>Never print PII or the reason.</summary>
     public override string ToString() => $"StaffBookingCommand {{ StaffAccountId = {StaffAccountId}, DoctorId = {DoctorId}, Immediate = {IsImmediate} }}";
 }
@@ -81,6 +88,9 @@ internal abstract record StaffBookingOutcome
 
     /// <summary>No availability policy / clinic time zone: fail closed (no speculative slot).</summary>
     public sealed record NotConfigured : StaffBookingOutcome;
+
+    /// <summary>EDHR-002A: the session/account no longer grants appointments.manage (revalidated in the transaction).</summary>
+    public sealed record Forbidden : StaffBookingOutcome;
 }
 
 /// <summary>Test seams inside each commit attempt. Production registers <see cref="NoOpStaffBookingObserver"/>.</summary>
@@ -187,6 +197,16 @@ internal sealed partial class StaffBookingHandler(
         await db.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({"staff-booking:" + command.StaffAccountId.ToString("N") + ":" + command.IdempotencyKey}, 0))",
             cancellationToken);
+
+        // 1b. EDHR-002A: current access, revalidated in THIS transaction (account row share-locked until commit, so a
+        //     concurrent role revocation/disable cannot commit in between). Replays are authorized too.
+        var access = await services.GetRequiredService<IStaffAccessGuard>()
+            .RevalidateAsync(command.StaffAccountId, command.SessionId, transaction.GetDbTransaction(), cancellationToken);
+        if (access?.Has(StaffPermissions.AppointmentsManage) != true)
+        {
+            return (new StaffBookingOutcome.Forbidden(), null);
+        }
+
         var existing = await db.StaffBookings.AsNoTracking()
             .SingleOrDefaultAsync(r => r.StaffAccountId == command.StaffAccountId && r.IdempotencyKey == command.IdempotencyKey, cancellationToken);
         if (existing is not null)
@@ -273,6 +293,12 @@ internal sealed partial class StaffBookingHandler(
                 appointment.StartAtUtc, policy.TimeZone.Id), Json),
             now));
         await db.SaveChangesAsync(cancellationToken);
+
+        // EDHR-002A access audit in the SAME transaction: no booking commits without its audit row (and vice versa).
+        await services.GetRequiredService<IAccessAudit>().RecordAsync(
+            new AccessAuditEntry(command.StaffAccountId, command.SessionId, StaffPermissions.AppointmentsManage, AccessAuditActions.Create,
+                AccessAuditResources.Appointment, appointment.Id, AccessAuditOutcomes.Allowed, command.Route, command.IsImmediate ? "immediate" : "regular"),
+            transaction.GetDbTransaction(), cancellationToken);
         await observer.BeforeCommitAsync(attempt, cancellationToken);
 
         // Immediate mode (DEC-026): the start must still be strictly after the server's now at COMMIT time, not only when

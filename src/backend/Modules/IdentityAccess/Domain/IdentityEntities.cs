@@ -1,3 +1,5 @@
+using DentalClinic.Modules.IdentityAccess.Contracts;
+
 namespace DentalClinic.Modules.IdentityAccess.Domain;
 
 /// <summary>
@@ -35,7 +37,10 @@ internal sealed class StaffAccount
 
     public string PasswordHash { get; private set; } = string.Empty;
 
-    /// <summary>Only <see cref="StaffRoles.ClinicAdmin"/> exists (provisional technical minimum, DEC-018).</summary>
+    /// <summary>
+    /// LEGACY column (DEC-018), kept only so the pre-EDHR schema stays intact; always <c>clinic_admin</c>. It is NOT
+    /// authoritative: access comes from the active <see cref="StaffRoleAssignment"/> rows (EDHR-002A, DEC-030).
+    /// </summary>
     public string Role { get; private set; } = string.Empty;
 
     public bool IsActive { get; private set; }
@@ -110,10 +115,171 @@ internal sealed class StaffAccount
     private static string NewStamp() => Guid.NewGuid().ToString("N");
 }
 
-internal static class StaffRoles
+/// <summary>
+/// The fixed role → permission map (EDHR-002A, OD-AUTH-01/02/07, owner-approved in Issue #39). Explicit grants only:
+/// the effective permissions of an account are the UNION of its active roles' lists. No wildcard, no inheritance.
+/// </summary>
+internal static class RolePermissions
 {
-    /// <summary>The single provisional role: full read access to the admin portal. Staff role policy needs owner input.</summary>
-    public const string ClinicAdmin = "clinic_admin";
+    private static readonly Dictionary<string, string[]> Map = new(StringComparer.Ordinal)
+    {
+        [StaffRoles.ClinicAdmin] =
+        [
+            StaffPermissions.AppointmentsRead, StaffPermissions.AppointmentsManage, StaffPermissions.AppointmentsProgress,
+            StaffPermissions.CalendarBlocksManage, StaffPermissions.ClinicConfigure, StaffPermissions.BookingConfigure,
+            StaffPermissions.ReportsRead,
+        ],
+        [StaffRoles.Owner] =
+        [
+            StaffPermissions.ClinicConfigure, StaffPermissions.BookingConfigure, StaffPermissions.ReportsRead,
+            StaffPermissions.AccountsManage, StaffPermissions.AuditRead,
+        ],
+        [StaffRoles.Receptionist] =
+        [
+            StaffPermissions.AppointmentsRead, StaffPermissions.AppointmentsManage, StaffPermissions.AppointmentsProgress,
+        ],
+        // calendar.blocks.manage for a doctor is scoped to the own ACTIVE linked doctor (enforced by Booking).
+        [StaffRoles.Doctor] =
+        [
+            StaffPermissions.AppointmentsRead, StaffPermissions.AppointmentsProgress, StaffPermissions.CalendarBlocksManage,
+        ],
+    };
+
+    public static IReadOnlyList<string> For(string role) => Map.TryGetValue(role, out var permissions) ? permissions : [];
+
+    /// <summary>Sorted, de-duplicated union. Unknown role names grant nothing.</summary>
+    public static IReadOnlyList<string> Union(IEnumerable<string> roles) =>
+        [.. roles.Where(StaffRoles.IsKnown).SelectMany(For).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+}
+
+/// <summary>
+/// One role held by one account (EDHR-002A M1). Granting inserts a row; revoking stamps <see cref="RevokedAtUtc"/> (the
+/// row stays as history). The database allows at most one ACTIVE row per (account, role).
+/// </summary>
+internal sealed class StaffRoleAssignment
+{
+    public const string ByMigration = "migration";
+    public const string ByHostOperator = "host_operator";
+
+    private StaffRoleAssignment()
+    {
+    }
+
+    public StaffRoleAssignment(Guid staffAccountId, string role, string grantedBy, DateTime nowUtc)
+    {
+        Id = Guid.CreateVersion7();
+        StaffAccountId = staffAccountId;
+        Role = role;
+        GrantedBy = grantedBy;
+        GrantedAtUtc = nowUtc;
+    }
+
+    public Guid Id { get; private set; }
+
+    public Guid StaffAccountId { get; private set; }
+
+    public string Role { get; private set; } = string.Empty;
+
+    public DateTime GrantedAtUtc { get; private set; }
+
+    public string GrantedBy { get; private set; } = string.Empty;
+
+    public DateTime? RevokedAtUtc { get; private set; }
+
+    public string? RevokedBy { get; private set; }
+
+    public void Revoke(string by, DateTime nowUtc)
+    {
+        RevokedAtUtc ??= nowUtc;
+        RevokedBy ??= by;
+    }
+}
+
+/// <summary>
+/// Link between a staff account and a Clinic doctor id (EDHR-002A M1, FR-AUTH-02). At most one ACTIVE link per account
+/// and per doctor (partial unique indexes). Unlinking stamps <see cref="UnlinkedAtUtc"/>; rows are kept as history. No
+/// cross-schema foreign key: the doctor is validated through the Clinic contract.
+/// </summary>
+internal sealed class StaffDoctorLink
+{
+    private StaffDoctorLink()
+    {
+    }
+
+    public StaffDoctorLink(Guid staffAccountId, Guid doctorId, DateTime nowUtc)
+    {
+        Id = Guid.CreateVersion7();
+        StaffAccountId = staffAccountId;
+        DoctorId = doctorId;
+        LinkedAtUtc = nowUtc;
+    }
+
+    public Guid Id { get; private set; }
+
+    public Guid StaffAccountId { get; private set; }
+
+    public Guid DoctorId { get; private set; }
+
+    public DateTime LinkedAtUtc { get; private set; }
+
+    public DateTime? UnlinkedAtUtc { get; private set; }
+
+    public void Unlink(DateTime nowUtc) => UnlinkedAtUtc ??= nowUtc;
+}
+
+/// <summary>
+/// Append-only access audit row (EDHR-002A M1, FR-AUTH-04). Ids and codes only (see <see cref="AccessAuditEntry"/>).
+/// UPDATE and DELETE are refused by a database trigger. <c>actor_kind</c> is <c>staff</c> (HTTP, with the account and
+/// session) or <c>host_operator</c> (the owner-run offline CLI: no staff session exists, and none is invented).
+/// </summary>
+internal sealed class AccessAuditRecord
+{
+    public const string StaffActor = "staff";
+    public const string HostOperatorActor = "host_operator";
+
+    private AccessAuditRecord()
+    {
+    }
+
+    public AccessAuditRecord(string actorKind, AccessAuditEntry entry, DateTime nowUtc)
+    {
+        Id = Guid.CreateVersion7();
+        OccurredAtUtc = nowUtc;
+        ActorKind = actorKind;
+        StaffAccountId = entry.StaffAccountId;
+        SessionId = entry.SessionId;
+        Permission = entry.Permission;
+        Action = entry.Action;
+        ResourceType = entry.ResourceType;
+        ResourceId = entry.ResourceId;
+        Outcome = entry.Outcome;
+        Route = entry.Route;
+        Detail = entry.Detail;
+    }
+
+    public Guid Id { get; private set; }
+
+    public DateTime OccurredAtUtc { get; private set; }
+
+    public string ActorKind { get; private set; } = string.Empty;
+
+    public Guid? StaffAccountId { get; private set; }
+
+    public Guid? SessionId { get; private set; }
+
+    public string? Permission { get; private set; }
+
+    public string Action { get; private set; } = string.Empty;
+
+    public string? ResourceType { get; private set; }
+
+    public Guid? ResourceId { get; private set; }
+
+    public string Outcome { get; private set; } = string.Empty;
+
+    public string? Route { get; private set; }
+
+    public string? Detail { get; private set; }
 }
 
 /// <summary>
@@ -222,7 +388,23 @@ internal static class AuditEvents
     public const string Logout = "logout";
     public const string SessionRejected = "session_rejected";
 
+    // EDHR-002A (M1 StaffPermissions).
+    public const string RoleGranted = "role_granted";
+    public const string RoleRevoked = "role_revoked";
+    public const string DoctorLinked = "doctor_linked";
+    public const string DoctorUnlinked = "doctor_unlinked";
+    public const string OwnerBootstrapped = "owner_bootstrapped";
+    public const string LoginRejectedNoRole = "login_rejected_no_role";
+
     public static readonly string[] All =
+    [
+        AccountProvisioned, PasswordReset, AccountDisabled, AccountEnabled, SessionsRevoked, LoginSucceeded,
+        LoginFailedUnknownUser, LoginFailedBadPassword, LoginLockedOut, LoginRejectedLocked, LoginRejectedDisabled,
+        Logout, SessionRejected, RoleGranted, RoleRevoked, DoctorLinked, DoctorUnlinked, OwnerBootstrapped, LoginRejectedNoRole,
+    ];
+
+    /// <summary>The event types that existed before EDHR-002A (the migration's Down refuses while newer ones exist).</summary>
+    public static readonly string[] Legacy =
     [
         AccountProvisioned, PasswordReset, AccountDisabled, AccountEnabled, SessionsRevoked, LoginSucceeded,
         LoginFailedUnknownUser, LoginFailedBadPassword, LoginLockedOut, LoginRejectedLocked, LoginRejectedDisabled,

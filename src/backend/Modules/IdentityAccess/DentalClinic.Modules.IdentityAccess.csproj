@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Identity & Access module. May reference DentalClinic.BuildingBlocks only; never another module or the API host. -->
+  <!--
+    Identity & Access module. May reference DentalClinic.BuildingBlocks, its own contracts and other modules' *.Contracts
+    projects only (Clinic.Contracts: doctor existence/activity for doctor links); never another module or the API host.
+  -->
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
@@ -8,6 +11,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\DentalClinic.BuildingBlocks\DentalClinic.BuildingBlocks.csproj" />
+    <ProjectReference Include="..\IdentityAccess.Contracts\DentalClinic.Modules.IdentityAccess.Contracts.csproj" />
+    <ProjectReference Include="..\Clinic.Contracts\DentalClinic.Modules.Clinic.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

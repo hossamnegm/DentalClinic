@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using DentalClinic.Modules.Booking.Availability;
 using DentalClinic.Modules.Booking.Domain;
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -60,9 +61,11 @@ internal static partial class BookingSettingsEndpoints
 
     public static void Map(IEndpointRouteBuilder admin)
     {
-        admin.MapGet("/booking-settings", GetAsync).WithTags("Admin booking settings").WithName("GetBookingSettings");
+        admin.MapGet("/booking-settings", GetAsync).WithTags("Admin booking settings").WithName("GetBookingSettings")
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.BookingConfigure));
         admin.MapPut("/booking-settings", PutAsync).WithTags("Admin booking settings").WithName("UpdateBookingSettings")
-            .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes));
+            .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.BookingConfigure));
     }
 
     internal static async Task<IResult> GetAsync(BookingPolicyStore store, ILoggerFactory loggers, CancellationToken cancellationToken)

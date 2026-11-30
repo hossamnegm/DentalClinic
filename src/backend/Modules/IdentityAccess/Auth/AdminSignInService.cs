@@ -11,7 +11,7 @@ namespace DentalClinic.Modules.IdentityAccess.Auth;
 
 internal abstract record SignInResult
 {
-    public sealed record Succeeded(ClaimsPrincipal Principal, StaffAccount Account, DateTime SessionExpiresAtUtc) : SignInResult;
+    public sealed record Succeeded(ClaimsPrincipal Principal, StaffAccount Account, DateTime SessionExpiresAtUtc, Contracts.StaffAccessSnapshot Access) : SignInResult;
 
     /// <summary>Wrong username, wrong password, locked or disabled: deliberately indistinguishable to the caller.</summary>
     public sealed record Failed : SignInResult;
@@ -81,6 +81,16 @@ internal sealed partial class AdminSignInService(
             return new SignInResult.Failed();
         }
 
+        // EDHR-002A default-deny: an account without an active known role can sign in to nothing. Same answer and
+        // similar timing as every other failure (no enumeration); the failed-attempt counter is not touched.
+        var (roles, linkedDoctorId) = await Access.StaffAccessLoader.LoadAsync(db, account.Id, cancellationToken);
+        if (Access.StaffAccessLoader.Snapshot(account.Id, Guid.Empty, roles, linkedDoctorId) is null)
+        {
+            hasher.VerifyHashedPassword(account, DummyHash.Value, password);
+            await AuditAsync(AuditEvents.LoginRejectedNoRole, account.Id, null, now, transaction, cancellationToken);
+            return new SignInResult.Failed();
+        }
+
         var verification = account.PasswordHash.Length == 0
             ? PasswordVerificationResult.Failed
             : hasher.VerifyHashedPassword(account, account.PasswordHash, password);
@@ -105,16 +115,17 @@ internal sealed partial class AdminSignInService(
         await AuditAsync(AuditEvents.LoginSucceeded, account.Id, session.Id, now, transaction, cancellationToken);
 
         LogSignedIn(logger, account.Id, session.Id);
+        // No role or permission claim (EDHR-002A): authorization reads the CURRENT database roles on every request.
         var identity = new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.NameIdentifier, account.Id.ToString()),
                 new Claim(ClaimTypes.Name, account.Username),
-                new Claim(ClaimTypes.Role, account.Role),
                 new Claim(AdminClaims.SessionToken, Convert.ToBase64String(token)),
                 new Claim(AdminClaims.SecurityStamp, account.SecurityStamp),
             ],
             AdminAuthentication.Scheme);
-        return new SignInResult.Succeeded(new ClaimsPrincipal(identity), account, absolute);
+        return new SignInResult.Succeeded(
+            new ClaimsPrincipal(identity), account, absolute, Access.StaffAccessLoader.Snapshot(account.Id, session.Id, roles, linkedDoctorId)!);
     }
 
     /// <summary>Revokes the session behind <paramref name="principal"/> (logout).</summary>
