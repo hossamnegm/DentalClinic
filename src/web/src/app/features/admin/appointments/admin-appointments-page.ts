@@ -13,6 +13,7 @@ import {
   formatLongDate,
   formatWeekday,
 } from '../../public/booking/booking-api';
+import { AdminAuth } from '../auth/admin-auth';
 import {
   ADMIN_APPOINTMENTS_URL,
   ADMIN_LOAD_ERROR_TEXT,
@@ -59,6 +60,7 @@ interface DayColumn {
 })
 export class AdminAppointmentsPage {
   private readonly http = inject(HttpClient);
+  private readonly auth = inject(AdminAuth);
   private requestId = 0;
   private readonly details = viewChild.required(AppointmentDetailDialog);
 
@@ -87,6 +89,21 @@ export class AdminAppointmentsPage {
 
   protected readonly doctorsResource = httpResource<ItemsResponse<PublicDoctor>>(() => '/api/doctors');
   protected readonly doctors = computed(() => (this.doctorsResource.hasValue() ? this.doctorsResource.value().items : []));
+  /** EDHR-002A: controls only for what the server would accept (it re-checks every request). */
+  protected readonly canBook = computed(() => this.auth.can('appointments.manage'));
+  /** Doctors the account may block time for: all (clinic admin), only the own linked doctor, or none. */
+  protected readonly blockDoctors = computed(() => {
+    const session = this.auth.session();
+    if (!this.auth.can('calendar.blocks.manage')) return [];
+    if (session?.calendarBlockScope === 'all') return this.doctors();
+    return session?.calendarBlockScope === 'own' ? this.doctors().filter((d) => d.id === session.linkedDoctorId) : [];
+  });
+  protected readonly canBlock = computed(
+    () => this.auth.can('calendar.blocks.manage') && (this.auth.session()?.calendarBlockScope === 'all' || this.blockDoctors().length > 0),
+  );
+  protected readonly initialBlockDoctorId = computed(() =>
+    this.auth.session()?.calendarBlockScope === 'own' ? (this.blockDoctors()[0]?.id ?? '') : this.doctorId(),
+  );
 
   protected readonly errorText = computed(() => (this.error() ? ADMIN_LOAD_ERROR_TEXT[this.error()!] : ''));
   protected readonly referenceSearch = computed(() => {

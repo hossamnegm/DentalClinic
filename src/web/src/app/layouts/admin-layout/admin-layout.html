@@ -43,36 +43,44 @@
           نظرة عامة
         </a>
       </li>
-      <li>
-        <a class="sidebar__item" routerLink="/admin/appointments" routerLinkActive="is-active" ariaCurrentWhenActive="page">
-          <dc-icon name="calendar" [size]="20" />
-          المواعيد
-        </a>
-      </li>
-      <li>
-        <a class="sidebar__item" routerLink="/admin/reports" routerLinkActive="is-active" ariaCurrentWhenActive="page">
-          <dc-icon name="chart" [size]="20" />
-          التقارير
-        </a>
-      </li>
-      <li>
-        <a class="sidebar__item" routerLink="/admin/doctors" routerLinkActive="is-active" ariaCurrentWhenActive="page">
-          <dc-icon name="user" [size]="20" />
-          الأطباء وساعات العمل
-        </a>
-      </li>
-      <li>
-        <a class="sidebar__item" routerLink="/admin/services" routerLinkActive="is-active" ariaCurrentWhenActive="page">
-          <dc-icon name="clipboard" [size]="20" />
-          الخدمات
-        </a>
-      </li>
-      <li>
-        <a class="sidebar__item" routerLink="/admin/booking-settings" routerLinkActive="is-active" ariaCurrentWhenActive="page">
-          <dc-icon name="sliders" [size]="20" />
-          إعدادات الحجز
-        </a>
-      </li>
+      @if (auth.can('appointments.read')) {
+        <li>
+          <a class="sidebar__item" routerLink="/admin/appointments" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+            <dc-icon name="calendar" [size]="20" />
+            المواعيد
+          </a>
+        </li>
+      }
+      @if (auth.can('reports.read')) {
+        <li>
+          <a class="sidebar__item" routerLink="/admin/reports" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+            <dc-icon name="chart" [size]="20" />
+            التقارير
+          </a>
+        </li>
+      }
+      @if (auth.can('clinic.configure')) {
+        <li>
+          <a class="sidebar__item" routerLink="/admin/doctors" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+            <dc-icon name="user" [size]="20" />
+            الأطباء وساعات العمل
+          </a>
+        </li>
+        <li>
+          <a class="sidebar__item" routerLink="/admin/services" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+            <dc-icon name="clipboard" [size]="20" />
+            الخدمات
+          </a>
+        </li>
+      }
+      @if (auth.can('booking.configure')) {
+        <li>
+          <a class="sidebar__item" routerLink="/admin/booking-settings" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+            <dc-icon name="sliders" [size]="20" />
+            إعدادات الحجز
+          </a>
+        </li>
+      }
     </ul>
 
     <p class="sidebar__group" id="admin-upcoming">أقسام قادمة</p>

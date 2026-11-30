@@ -49,7 +49,15 @@ const OPERATIONAL: ReadonlySet<AppointmentStatus> = new Set<AppointmentStatus>([
 
       <p class="dc-visually-hidden" aria-live="polite">{{ status() }}</p>
 
-      @if (loading()) {
+      @if (!canSeeAppointments() && !canSeeReports()) {
+        <dc-empty-state icon="lock" title="لا توجد بيانات متاحة لحسابك هنا">
+          <p>استخدم الأقسام الظاهرة في القائمة، أو تواصل مع مالك العيادة.</p>
+        </dc-empty-state>
+      }
+
+      @if (!canSeeAppointments()) {
+        <!-- No appointment data is requested or shown without appointments.read. -->
+      } @else if (loading()) {
         <div class="stats" aria-hidden="true">
           <span class="dc-skeleton stat-skeleton"></span>
           <span class="dc-skeleton stat-skeleton"></span>
@@ -106,6 +114,7 @@ const OPERATIONAL: ReadonlySet<AppointmentStatus> = new Set<AppointmentStatus>([
         </section>
       }
 
+      @if (canSeeReports()) {
       <section class="dc-card summary" aria-labelledby="summary-title">
         <div class="summary__header">
           <h2 id="summary-title" class="dc-card__title">ملخص اليوم</h2>
@@ -130,6 +139,7 @@ const OPERATIONAL: ReadonlySet<AppointmentStatus> = new Set<AppointmentStatus>([
           <p class="dc-hint">عدد دقيق لمواعيد اليوم حسب حالتها الحالية.</p>
         }
       </section>
+      }
     </div>
   `,
   styles: `
@@ -253,9 +263,12 @@ export class AdminDashboardPage {
   protected readonly summaryErrorText = computed(() => (this.summaryError() ? REPORT_ERROR_TEXT[this.summaryError()!] : ''));
   private summaryRequest = 0;
 
+  protected readonly canSeeAppointments = computed(() => this.auth.can('appointments.read'));
+  protected readonly canSeeReports = computed(() => this.auth.can('reports.read'));
   protected readonly greeting = computed(() => {
     const name = this.auth.session()?.displayName;
-    return name ? `مرحبًا ${name}. هذه مواعيد اليوم والأيام السبعة القادمة.` : 'مواعيد اليوم والأيام السبعة القادمة.';
+    const about = this.canSeeAppointments() ? 'هذه مواعيد اليوم والأيام السبعة القادمة.' : 'هذا ملخص ما يتيحه حسابك.';
+    return name ? `مرحبًا ${name}. ${about}` : about;
   });
   protected readonly errorText = computed(() => (this.error() ? ADMIN_LOAD_ERROR_TEXT[this.error()!] : ''));
   protected readonly today = computed<readonly AdminAppointment[]>(() => {
@@ -282,8 +295,8 @@ export class AdminDashboardPage {
   });
 
   constructor() {
-    void this.load();
-    void this.loadSummary();
+    if (this.canSeeAppointments()) void this.load();
+    if (this.canSeeReports()) void this.loadSummary();
     inject(DestroyRef).onDestroy(() => {
       this.active = false;
       this.page.set(null); // drop private data with the page
