@@ -33,6 +33,20 @@ export const ADMIN_ROUTES: Routes = [
         loadComponent: () => import('./appointments/admin-appointments-page').then((m) => m.AdminAppointmentsPage),
       },
       {
+        path: 'patients',
+        title: 'سجلات المرضى',
+        canActivate: [adminPermissionGuard],
+        data: { permission: 'patients.read' },
+        loadComponent: () => import('./patients/admin-patients-page').then((m) => m.AdminPatientsPage),
+      },
+      {
+        path: 'patient-reviews',
+        title: 'مراجعة سجلات المرضى',
+        canActivate: [adminPermissionGuard],
+        data: { permission: 'patients.identity.verify' },
+        loadComponent: () => import('./patients/admin-patient-reviews-page').then((m) => m.AdminPatientReviewsPage),
+      },
+      {
         path: 'doctors',
         title: 'الأطباء',
         canActivate: [adminPermissionGuard],

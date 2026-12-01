@@ -229,6 +229,10 @@
         }
       }
 
+      @if (d.subject; as subject) {
+        <dc-appointment-subject [reference]="d.reference" [bookingPatientId]="d.patient.id" [subject]="subject" (changed)="onSubjectChanged()" />
+      }
+
       <section class="history" aria-labelledby="history-title">
         <h3 id="history-title">سجل التغييرات</h3>
         @if (d.history.length === 0) {

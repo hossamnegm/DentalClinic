@@ -33,7 +33,7 @@ export interface StaffBookingReceipt {
   readonly version: number;
   readonly doctor: { readonly id: string; readonly name: string | null };
   readonly service: { readonly id: string; readonly name: string | null };
-  readonly patient: { readonly id: string; readonly fullName: string | null; readonly phoneE164: string | null };
+  readonly patient: { readonly id: string; readonly fullName: string | null; readonly phoneE164: string | null; readonly recordNumber?: string | null };
   readonly patientRegistration: 'created' | 'reused';
   /** False: a reused patient's stored name differs from the typed one, which was NOT saved. */
   readonly enteredNameMatches: boolean;
@@ -50,7 +50,21 @@ export interface StaffBookingReceipt {
   readonly createdAtUtc: string;
   /** MVP-014: 'immediate' when booked inside the lead time with a reason (the reason itself is not in the receipt). */
   readonly bookingMode: StaffBookingMode;
+  /** EDHR-002B: whether the entered phone can manage this booking online. */
+  readonly onlineSelfService?: boolean;
 }
+
+/** EDHR-002B: how the patient record is chosen. 'auto' is the earlier behaviour (by phone). */
+export type PatientChoice = 'auto' | 'selected' | 'new';
+
+const PATIENT_REFUSALS: Record<string, string> = {
+  'patients.selection_required': 'أكثر من سجل يستخدم هذا الرقم. ابحث عن السجلات واختر السجل المقصود.',
+  'patients.not_found': 'السجل المختار غير موجود. ابحث مرة أخرى.',
+  'patients.duplicate_acknowledgement_required': 'توجد سجلات على هذا الرقم. أكّد أنك تحتاج سجلًا جديدًا منفصلًا.',
+  'patients.phone_sharing_not_enabled': 'الرقم مرتبط بسجل آخر، ومشاركة رقم بين سجلين غير مفعّلة. لم يُسجَّل أي حجز.',
+  'patients.record_quarantined': 'لا يمكن منح هذا الرقم صلاحية على سجل معزول. لم يُسجَّل أي حجز.',
+  'auth.forbidden': 'لا تملك صلاحية هذا الخيار. لم يُسجَّل أي حجز.',
+};
 
 export type SubmitErrorKind = 'slot' | 'catalog' | 'invalid' | 'unconfigured' | 'retry' | 'session';
 
@@ -62,6 +76,11 @@ export function staffBookingError(error: unknown): { message: string; kind: Subm
 
   const body = (typeof error.error === 'object' && error.error) || {};
   const code = (body as Record<string, unknown>)['code'];
+  // A refusal wrote nothing: a corrected request is a new attempt.
+  if (typeof code === 'string' && PATIENT_REFUSALS[code]) {
+    return { message: PATIENT_REFUSALS[code], kind: 'invalid', fields: [] };
+  }
+
   switch (code) {
     case 'booking.slot_unavailable':
       return { message: 'حُجز هذا الوقت للتو أو حُجب. اختر وقتًا آخر من القائمة المحدّثة.', kind: 'slot', fields: [] };

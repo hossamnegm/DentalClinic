@@ -19,6 +19,7 @@ import {
   IMMEDIATE_REASON_MAX,
   IMMEDIATE_SLOTS_URL,
   ImmediateSlotsResponse,
+  PatientChoice,
   PATIENT_NAME_MAX,
   PATIENT_NAME_MIN,
   STAFF_BOOKING_URL,
@@ -26,6 +27,9 @@ import {
   StaffBookingReceipt,
   staffBookingError,
 } from './staff-booking-api';
+import { AdminAuth } from '../auth/admin-auth';
+import { PatientPicker } from '../patients/patient-picker';
+import { PatientRecord } from '../patients/patients-api';
 
 /**
  * Staff booking (MVP-010, DEC-023): doctor → eligible service → clinic-local date → a time from the server's real
@@ -45,7 +49,7 @@ import {
  */
 @Component({
   selector: 'dc-staff-booking-form',
-  imports: [Icon],
+  imports: [Icon, PatientPicker],
   templateUrl: './staff-booking.html',
   styleUrl: './staff-booking.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -72,6 +76,14 @@ export class StaffBookingForm implements OnInit {
   protected readonly slotStart = signal('');
   protected readonly patientName = signal('');
   protected readonly phone = signal('');
+
+  protected readonly auth = inject(AdminAuth);
+  /** EDHR-002B record choice. A grant is only ever added by the explicit option with a reason. */
+  protected readonly patientChoice = signal<PatientChoice>('auto');
+  protected readonly selectedPatient = signal<PatientRecord | null>(null);
+  protected readonly acknowledgeDuplicate = signal(false);
+  protected readonly allowSelfService = signal(false);
+  protected readonly grantReason = signal('');
 
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -167,6 +179,27 @@ export class StaffBookingForm implements OnInit {
 
   protected setPatient(field: WritableSignal<string>, value: string): void {
     field.set(value);
+    if (field === this.phone) this.selectedPatient.set(null); // a selection belongs to the phone it was found by
+    this.newAttempt();
+  }
+
+  protected setChoice(choice: PatientChoice): void {
+    this.patientChoice.set(choice);
+    this.selectedPatient.set(null);
+    this.acknowledgeDuplicate.set(false);
+    this.allowSelfService.set(false);
+    this.grantReason.set('');
+    this.newAttempt();
+  }
+
+  protected pickPatient(record: PatientRecord): void {
+    this.selectedPatient.set(record);
+    if (this.patientName().trim().length < PATIENT_NAME_MIN) this.patientName.set(record.fullName);
+    this.newAttempt();
+  }
+
+  protected setOption<T>(field: WritableSignal<T>, value: T): void {
+    field.set(value);
     this.newAttempt();
   }
 
@@ -195,6 +228,16 @@ export class StaffBookingForm implements OnInit {
     if (immediate && (reason.length < 1 || reason.length > IMMEDIATE_REASON_MAX)) {
       errors['reason'] = `اكتب سبب الحجز الفوري (حتى ${IMMEDIATE_REASON_MAX} حرف، بدون تفاصيل طبية).`;
     }
+    const choice = this.patientChoice();
+    const selected = this.selectedPatient();
+    const allow = choice !== 'auto' && this.allowSelfService();
+    const grantReason = this.grantReason().trim();
+    if (choice === 'selected' && !selected) {
+      errors['patientId'] = 'ابحث عن سجلات الرقم واختر السجل المقصود.';
+    }
+    if (allow && !grantReason) {
+      errors['grantReason'] = 'اكتب سبب السماح لهذا الرقم بإدارة الحجز.';
+    }
     this.fieldErrors.set(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -213,6 +256,9 @@ export class StaffBookingForm implements OnInit {
             serviceId: this.service()!.id,
             startAtUtc: slot!.startAtUtc,
             ...(immediate ? { immediateBooking: true, reason } : {}),
+            ...(choice === 'selected' ? { patientId: selected!.id } : {}),
+            ...(choice === 'new' ? { createNewPatient: true, acknowledgeDuplicate: this.acknowledgeDuplicate() } : {}),
+            ...(allow ? { allowPhoneSelfService: true, grantReason } : {}),
           },
           { headers: new HttpHeaders({ 'Idempotency-Key': this.key.get() }) },
         ),
@@ -255,6 +301,7 @@ export class StaffBookingForm implements OnInit {
     this.phone.set('');
     this.slotStart.set('');
     this.reason.set('');
+    this.setChoice('auto');
     this.error.set(null);
     this.fieldErrors.set({});
     this.key.reset();

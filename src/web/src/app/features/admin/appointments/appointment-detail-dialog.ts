@@ -18,6 +18,7 @@ import {
   newOperationKey,
 } from './admin-appointments-api';
 import { AdminAuth } from '../auth/admin-auth';
+import { AppointmentSubjectSection } from '../patients/appointment-subject';
 
 type Mode = 'view' | 'cancel' | 'reschedule' | 'no_show';
 
@@ -31,7 +32,7 @@ const ACTION_HISTORY_LABEL = { status_changed: 'تغيير الحالة', cancel
  */
 @Component({
   selector: 'dc-appointment-detail-dialog',
-  imports: [Icon],
+  imports: [Icon, AppointmentSubjectSection],
   templateUrl: './appointment-detail-dialog.html',
   styleUrl: './appointment-detail-dialog.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -130,6 +131,12 @@ export class AppointmentDetailDialog {
     } finally {
       if (id === this.detailRequest) this.loading.set(false);
     }
+  }
+
+  /** A recorded visit subject: reload from the server. */
+  protected onSubjectChanged(): void {
+    this.changed.emit();
+    void this.load();
   }
 
   protected startCancel(): void {

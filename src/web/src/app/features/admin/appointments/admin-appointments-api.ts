@@ -1,4 +1,5 @@
 import { HttpErrorResponse, HttpParams } from '@angular/common/http';
+import type { AppointmentSubject } from '../patients/appointment-subject';
 
 /** GET /api/admin/appointments item (staff only; never cached, never stored in the browser). */
 export interface AdminAppointment {
@@ -77,6 +78,8 @@ export interface AppointmentHistoryEntry {
 
 /** GET /api/admin/appointments/{reference} */
 export interface AdminAppointmentDetail extends AdminAppointment {
+  /** EDHR-002B: whom the visit is for (separate from the booking record in `patient`). */
+  readonly subject?: AppointmentSubject;
   readonly history: readonly AppointmentHistoryEntry[];
   /** Evaluated with the server's clock when the detail was loaded; the server re-checks every command. */
   readonly allowedActions: readonly AppointmentAction[];
