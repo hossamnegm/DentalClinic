@@ -226,6 +226,10 @@ describe('EDHR-002B patient pages', () => {
     await settle();
     fixture.detectChanges();
     expect(text(fixture)).toContain('Typed Name');
+    // DEC-012: the phone stays left-to-right inside the Arabic queue ("+" before the digits).
+    const phone = Array.from(element(fixture).querySelectorAll('.reviews bdi')).find((b) => b.textContent === '+15550100001');
+    expect(phone?.getAttribute('dir')).toBe('ltr');
+    expect(phone?.classList.contains('dc-ltr')).toBe(true);
 
     button(fixture, 'إغلاق الحالة')!.click();
     fixture.detectChanges();

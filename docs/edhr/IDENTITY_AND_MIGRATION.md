@@ -47,7 +47,7 @@ changes need the architect's independent review before merge.
 - **Phone change:** a change that names no granted old number never keeps other grants silently. When `oldPhone` is
   omitted, or names a number without a grant, and the record has a grant on another number: `409 patients.grant_decision_required` unless
   `keepOldGrant: true` with `keepOldGrantReason` (now accepted without `oldPhone`). To revoke, name the granted number
-  (the default). A change that names a granted number still leaves the record's other, separately granted numbers. A
+  (the default). A change that names a granted number keeps the record's other, separately granted numbers (architect decision, DEC-032). A
   keep with no other granted number to keep is accepted and records no kept reason. The change form lists the numbers
   that will keep access before staff confirm.
 - **Quarantine after activation:** a new booking share-locks the record row (before the grant row) and refuses a
