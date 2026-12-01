@@ -93,7 +93,11 @@ public sealed class PatientSelfServiceMigrationTests(PostgresDatabaseFixture dat
         Assert.False(patients.Database.HasPendingModelChanges());
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(Ct);
-        Assert.Equal(["management_proofs", "otp_challenges", "patients", "verification_proofs"],
+        Assert.Equal(
+            [
+                "channel_changes", "channel_grants", "contact_points", "identity_markers", "management_proofs", "otp_challenges",
+                "patient_name_revisions", "patients", "review_cases", "verification_proofs",
+            ],
             await QueryStringsAsync(connection, "SELECT tablename FROM pg_tables WHERE schemaname = 'patients' AND tablename <> '__ef_migrations_history' ORDER BY tablename"));
         Assert.Equal(["YES"], await QueryStringsAsync(connection,
             "SELECT is_nullable FROM information_schema.columns WHERE table_schema = 'patients' AND table_name = 'management_proofs' AND column_name = 'patient_id'"));

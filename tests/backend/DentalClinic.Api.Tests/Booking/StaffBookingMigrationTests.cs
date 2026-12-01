@@ -93,7 +93,8 @@ public sealed class StaffBookingMigrationTests(PostgresDatabaseFixture database)
 
         await patients.GetService<IMigrator>().MigrateAsync(PatientsBefore, cancellationToken: Ct); // OTP-only data: allowed
         Assert.Empty(await QueryStringsAsync(connection, "SELECT column_name FROM information_schema.columns WHERE table_schema = 'patients' AND table_name = 'patients' AND column_name LIKE 'registered_%'"));
-        await patients.Database.MigrateAsync(Ct);
+        // Only up to this migration, so that its own rollback guard is the one exercised.
+        await patients.GetService<IMigrator>().MigrateAsync("20261125142135_StaffPatientRegistration", cancellationToken: Ct);
 
         await ExecuteAsync(connection, "INSERT INTO patients.patients VALUES (gen_random_uuid(), 'Staff Patient', '+15550100803', now(), now(), gen_random_uuid(), 'staff')");
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => patients.GetService<IMigrator>().MigrateAsync(PatientsBefore, cancellationToken: Ct));

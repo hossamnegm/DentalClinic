@@ -198,7 +198,7 @@ public sealed class PatientSelfServiceTests(PostgresDatabaseFixture database) : 
     }
 
     [Fact]
-    public async Task Management_verification_never_creates_or_renames_a_patient_while_booking_verification_still_upserts()
+    public async Task Neither_verification_renames_a_patient_and_management_verification_never_creates_one()
     {
         await using var s = await SeedAsync();
 
@@ -214,10 +214,13 @@ public sealed class PatientSelfServiceTests(PostgresDatabaseFixture database) : 
         await AssertRowsAsync(2, "patients.management_proofs");
         await AssertRowsAsync(1, "patients.verification_proofs"); // only the booking's own proof
 
-        // Existing booking-creation OTP keeps its contract: it upserts the name.
+        // OD-ID-01: booking verification with another name never renames. Before sharing activation the sole record is
+        // reused and the mismatch is flagged for review.
         s.Clock.Advance(TimeSpan.FromSeconds(61));
-        _ = await VerifyPhoneAsync(s.Factory, s.Client, s.Phone, "Renamed By Booking Flow");
-        await AssertRowsAsync(1, "patients.patients WHERE full_name = 'Renamed By Booking Flow'");
+        _ = await VerifyPhoneAsync(s.Factory, s.Client, s.Phone, "Declared By Booking Flow");
+        await AssertRowsAsync(1, "patients.patients");
+        await AssertRowsAsync(1, $"patients.patients WHERE full_name = '{OwnerName}'");
+        await AssertRowsAsync(1, "patients.review_cases WHERE kind = 'name_mismatch' AND declared_name = 'Declared By Booking Flow' AND status = 'open'");
         await AssertUntouchedAsync(s.Reference);
     }
 

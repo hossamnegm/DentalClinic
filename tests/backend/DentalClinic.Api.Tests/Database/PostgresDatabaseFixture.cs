@@ -94,13 +94,20 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
     {
         await using var connection = new NpgsqlConnection(ConnectionString);
         await connection.OpenAsync();
+        // EDHR-002B: some identity tables refuse TRUNCATE (append-only / one-way). Only test cleanup disables those
+        // triggers, on the throwaway database it created.
+        const string guarded = "channel_grants,patient_name_revisions,channel_changes,identity_markers";
+        var disable = string.Concat(guarded.Split(',').Select(t => $"ALTER TABLE patients.{t} DISABLE TRIGGER USER; "));
+        var enable = string.Concat(guarded.Split(',').Select(t => $"ALTER TABLE patients.{t} ENABLE TRIGGER USER; "));
         await using var command = new NpgsqlCommand(
-            "TRUNCATE booking.booking_policy_history, booking.booking_policy, booking.staff_bookings, booking.patient_operations, booking.calendar_block_history, booking.calendar_blocks, booking.admin_operations, booking.appointment_history, booking.outbox_messages, booking.idempotency_records, booking.appointments, booking.calendar_entries, " +
-            "patients.management_proofs, patients.verification_proofs, patients.otp_challenges, patients.patients, " +
+            disable +
+            "TRUNCATE booking.booking_policy_history, booking.booking_policy, booking.staff_bookings, booking.patient_operations, booking.calendar_block_history, booking.calendar_blocks, booking.admin_operations, booking.appointment_history, booking.appointment_subjects, booking.outbox_messages, booking.idempotency_records, booking.appointments, booking.calendar_entries, " +
+            "patients.management_proofs, patients.verification_proofs, patients.otp_challenges, patients.channel_grants, patients.contact_points, patients.review_cases, patients.patient_name_revisions, patients.channel_changes, patients.identity_markers, patients.patients, " +
             "clinic.configuration_audit, clinic.admin_operations, clinic.doctor_schedule_exceptions, clinic.doctor_working_hours, clinic.doctor_services, clinic.services, clinic.doctors, " +
             "identity_access.security_audit_events, identity_access.access_audit, identity_access.staff_role_assignments, identity_access.staff_doctor_links, identity_access.staff_sessions, identity_access.staff_accounts; " +
             // MVP-012: back to the migration baseline (Africa/Cairo / 15 / 60 / 30, version 1).
-            "INSERT INTO booking.booking_policy VALUES (1, 'Africa/Cairo', 15, 60, 30, 1, now(), NULL);",
+            "INSERT INTO booking.booking_policy VALUES (1, 'Africa/Cairo', 15, 60, 30, 1, now(), NULL); " +
+            enable,
             connection);
         await command.ExecuteNonQueryAsync();
     }

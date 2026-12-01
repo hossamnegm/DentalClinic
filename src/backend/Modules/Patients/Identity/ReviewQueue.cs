@@ -13,8 +13,11 @@ internal static class ReviewQueue
     public static async Task OpenAsync(PatientsDbContext db, ReviewCase candidate, CancellationToken cancellationToken)
     {
         var key = candidate.DedupeKey;
+        // Row-locked: a staff resolution committing meanwhile is seen (then a new case is opened) instead of racing.
         var open = db.ReviewCases.Local.FirstOrDefault(c => c.DedupeKey == key && c.Status == ReviewStatuses.Open)
-                   ?? await db.ReviewCases.SingleOrDefaultAsync(c => c.DedupeKey == key && c.Status == ReviewStatuses.Open, cancellationToken);
+                   ?? await db.ReviewCases
+                       .FromSql($"SELECT * FROM patients.review_cases WHERE dedupe_key = {key} AND status = 'open' FOR UPDATE")
+                       .SingleOrDefaultAsync(cancellationToken);
         if (open is null)
         {
             db.ReviewCases.Add(candidate);
