@@ -136,8 +136,9 @@ internal sealed partial class StaffPatientRegistry(IServiceProvider services, Ti
             return StaffPatientRegistration.Refused(StaffPatientOutcome.RecordQuarantined);
         }
 
-        if (!activated && await session.ExistsAsync(
-                "SELECT 1 FROM patients.channel_grants WHERE phone_e164 = @phone AND revoked_at_utc IS NULL AND patient_id <> @patient", patientId))
+        // Before activation a phone belongs to one record: another holder by grant OR contact refuses (the contact
+        // itself never gives access, it only keeps the number from being attached elsewhere).
+        if (!activated && await session.ExistsAsync($"SELECT 1 FROM ({HoldersSql}) AS h WHERE h.patient_id <> @patient", patientId))
         {
             return StaffPatientRegistration.Refused(StaffPatientOutcome.PhoneSharingNotEnabled);
         }

@@ -34,6 +34,10 @@
   `allowPhoneSelfService` + `grantReason`. Selecting a record grants nothing; the receipt says whether the phone can
   manage the booking online. Other codes: `patients.not_found`, `patients.duplicate_acknowledgement_required`,
   `patients.phone_sharing_not_enabled`, `patients.record_quarantined`.
+- Issue #44 review remediation ([edhr/IDENTITY_AND_MIGRATION.md](edhr/IDENTITY_AND_MIGRATION.md) §0): before
+  activation a phone another record holds only as a contact also refuses a grant; after activation a new online booking
+  of a quarantined record answers `401 booking.verification_required` (committed replays unchanged); phone change may
+  answer `409 patients.grant_decision_required`.
 - `POST /api/admin/appointments/{reference}/subject` `{subjectPatientId, reason?, expectedSequence}` records whom the
   visit is for (confirmed or checked in): `409 booking.subject_not_assignable` / `subject_changed` /
   `subject_unchanged` / `subject_record_unavailable`, `400 booking.subject_reason_required`.

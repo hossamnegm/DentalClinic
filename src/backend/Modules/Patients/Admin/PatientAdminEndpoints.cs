@@ -250,15 +250,12 @@ internal static partial class PatientAdminEndpoints
             errors.Add(("oldPhone", "oldPhone must be a different number in international E.164 format."));
         }
 
+        // Without oldPhone, keepOldGrant keeps the record's existing numbers (the decision a pure addition needs).
         var keep = request?.KeepOldGrant == true;
         string? keepReason = null;
         if (keep)
         {
             keepReason = Reason(request?.KeepOldGrantReason, "keepOldGrantReason", errors);
-            if (request?.OldPhone is null)
-            {
-                errors.Add(("keepOldGrant", "keepOldGrant needs oldPhone."));
-            }
         }
         else if (request?.KeepOldGrantReason is not null)
         {
@@ -352,6 +349,7 @@ internal static partial class PatientAdminEndpoints
         PatientCommandFailure.AlreadyQuarantined => Problem(409, "patients.already_quarantined", "Already quarantined.", "The record is already quarantined."),
         PatientCommandFailure.RecordQuarantined => Problem(409, "patients.record_quarantined", "Record is quarantined.", "No new phone access can be granted to a quarantined record."),
         PatientCommandFailure.PhoneSharingNotEnabled => Problem(409, "patients.phone_sharing_not_enabled", "Phone sharing is not enabled.", "This phone number already belongs to another record, and sharing a phone between records is not enabled."),
+        PatientCommandFailure.GrantDecisionRequired => Problem(409, "patients.grant_decision_required", "Say what happens to the current numbers.", "Another number of this record manages its bookings. Name it as the old number to revoke it, or keep it explicitly with a reason."),
         PatientCommandFailure.ChannelNotFound => Problem(404, "patients.channel_not_found", "Phone not found.", "The record has no such phone."),
         PatientCommandFailure.CaseNotFound => Problem(404, "patients.review_case_not_found", "Review case not found.", "No review case has this id."),
         PatientCommandFailure.CaseAlreadyResolved => Problem(409, "patients.review_case_resolved", "Already resolved.", "The review case is already resolved."),

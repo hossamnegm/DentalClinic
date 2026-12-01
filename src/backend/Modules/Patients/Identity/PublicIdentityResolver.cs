@@ -12,7 +12,8 @@ namespace DentalClinic.Modules.Patients.Identity;
 /// response.
 /// <para><c>G</c> = records with an active grant for the phone that are not quarantined.</para>
 /// <list type="bullet">
-/// <item>No active grant: create an <c>unverified</c> record, contact and grant (anchor only if free).</item>
+/// <item>No active grant: create an <c>unverified</c> record, contact and grant (anchor only if free), and flag it
+///   when other records hold the phone as a contact.</item>
 /// <item>Before phone-sharing activation: use the sole granted record without renaming it, even when quarantined, and
 ///   flag a mismatch or quarantine for review.</item>
 /// <item>After activation: use the ONE matching record of <c>G</c>; otherwise create (or, when several match, reuse the
@@ -33,13 +34,23 @@ internal sealed class PublicIdentityResolver(PatientsDbContext db, IOptions<Iden
                 select new Granted(patient, grant.GrantedAtUtc))
             .ToListAsync(cancellationToken);
 
+        var normalized = PatientNameNormalizer.Normalize(fullName);
         if (granted.Count == 0)
         {
-            return (await CreateAsync(phoneE164, fullName, IdentityStatuses.Unverified, nowUtc, cancellationToken)).Id;
+            // Records may hold the number as a contact only (staff-entered). A contact gives no access and nothing is
+            // inferred from it: the holder still gets a record of their own, and staff are told to look at both.
+            var contactOnly = await db.ContactPoints.AnyAsync(c => c.Value == phoneE164 && c.EndedAtUtc == null, cancellationToken);
+            var own = await CreateAsync(phoneE164, fullName, IdentityStatuses.Unverified, nowUtc, cancellationToken);
+            if (contactOnly)
+            {
+                await FlagAsync(own.Id, ReviewKinds.LegacyAmbiguous, ReviewSignals.ContactOnlyRecord, phoneE164, fullName, normalized, nowUtc, cancellationToken);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            return own.Id;
         }
 
         var activated = await db.IdentityMarkers.AnyAsync(m => m.Marker == IdentityMarkerNames.PhoneSharingActivation, cancellationToken);
-        var normalized = PatientNameNormalizer.Normalize(fullName);
         bool Matches(Granted g) => string.Equals(PatientNameNormalizer.Normalize(g.Patient.FullName), normalized, StringComparison.Ordinal);
 
         if (!activated)

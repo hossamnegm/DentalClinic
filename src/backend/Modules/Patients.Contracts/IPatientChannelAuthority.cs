@@ -11,7 +11,8 @@ public interface IPatientChannelAuthority
 {
     /// <summary>
     /// For a new booking, INSIDE the booking transaction: the grant row stays share-locked until it ends, so a
-    /// revocation cannot commit in between.
+    /// revocation cannot commit in between. After phone-sharing activation a quarantined record is refused; the record
+    /// row is share-locked too (before the grant), so a quarantine cannot commit in between either.
     /// </summary>
     Task<bool> MayBookAsync(Guid verificationProofId, Guid patientId, DbTransaction transaction, CancellationToken cancellationToken);
 

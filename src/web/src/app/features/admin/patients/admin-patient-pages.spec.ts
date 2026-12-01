@@ -6,7 +6,7 @@ import { TEST_SESSION, settle } from '../../../testing/admin-testing';
 import { AdminAuth, AdminPermission } from '../auth/admin-auth';
 import { AdminPatientReviewsPage } from './admin-patient-reviews-page';
 import { AdminPatientsPage } from './admin-patients-page';
-import { PatientRecord } from './patients-api';
+import { PatientRecord, REVIEW_KIND_LABEL, ReviewCase, reviewTitle } from './patients-api';
 
 describe('EDHR-002B patient pages', () => {
   const record: PatientRecord = {
@@ -48,7 +48,7 @@ describe('EDHR-002B patient pages', () => {
     fixture.detectChanges();
   }
 
-  async function openRecord(fixture: ComponentFixture<AdminPatientsPage>): Promise<void> {
+  async function openRecord(fixture: ComponentFixture<AdminPatientsPage>, loaded = detail): Promise<void> {
     fixture.detectChanges();
     type(fixture, '#patients-phone', '+15550100001');
     await settle();
@@ -59,10 +59,41 @@ describe('EDHR-002B patient pages', () => {
     await settle();
     fixture.detectChanges();
     (element(fixture).querySelector('input[type="radio"]') as HTMLInputElement).dispatchEvent(new Event('change'));
-    http.expectOne('/api/admin/patients/p-1').flush(detail);
+    http.expectOne('/api/admin/patients/p-1').flush(loaded);
     await settle();
     fixture.detectChanges();
   }
+
+  it('lists inside the change form the numbers that will keep managing the bookings', async () => {
+    await signIn(['patients.read', 'patients.channel.manage']);
+    const fixture = TestBed.createComponent(AdminPatientsPage);
+    await openRecord(fixture, {
+      patient: record,
+      phones: [
+        { phone: '+15550100001', isContact: true, isPrimaryContact: true, onlineSelfService: true },
+        { phone: '+15550100003', isContact: false, isPrimaryContact: false, onlineSelfService: true },
+        { phone: '+15550100004', isContact: true, isPrimaryContact: false, onlineSelfService: false },
+      ],
+    });
+    button(fixture, 'تغيير رقم الجوال')!.click();
+    fixture.detectChanges();
+    const kept = () => Array.from(element(fixture).querySelectorAll('.patients__kept li')).map((li) => li.textContent!.trim());
+
+    type(fixture, '#new-phone', '+15550100002');
+    expect(kept()).toEqual(['+15550100001', '+15550100003']); // a contact without a grant is never listed
+
+    type(fixture, '#old-phone', '+1 555 010 0001'); // replacing a granted number takes it off the list
+    expect(kept()).toEqual(['+15550100003']);
+
+    const keep = element(fixture).querySelector('.patients__action input[type="checkbox"]') as HTMLInputElement;
+    keep.checked = true;
+    keep.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(kept()).toEqual(['+15550100001', '+15550100003']);
+
+    type(fixture, '#new-phone', '+15550100003'); // the number being set is not listed as an older one
+    expect(kept()).toEqual(['+15550100001']);
+  });
 
   it('offers only the actions the signed-in permissions allow', async () => {
     await signIn(['patients.read']);
@@ -148,6 +179,33 @@ describe('EDHR-002B patient pages', () => {
     expect(text(fixture)).toContain('+15550100002');
   });
 
+  it('explains a refused phone change that would silently keep another number', async () => {
+    await signIn(['patients.read', 'patients.channel.manage']);
+    const fixture = TestBed.createComponent(AdminPatientsPage);
+    await openRecord(fixture);
+
+    button(fixture, 'تغيير رقم الجوال')!.click();
+    fixture.detectChanges();
+    type(fixture, '#new-phone', '+15550100002');
+    type(fixture, '#action-reason', 'Synthetic addition');
+    element(fixture).querySelector('form')!.dispatchEvent(new Event('submit'));
+    const request = http.expectOne('/api/admin/patients/p-1/phone-change');
+    expect(request.request.body.keepOldGrant).toBe(false);
+    request.flush({ code: 'patients.grant_decision_required' }, { status: 409, statusText: 'Conflict' });
+    await settle();
+    fixture.detectChanges();
+
+    expect(element(fixture).querySelector('[role="alert"]')!.textContent).toContain('يوجد رقم آخر يدير حجوزات هذا السجل');
+    expect(element(fixture).querySelector('form')).not.toBeNull();
+  });
+
+  it('titles a contact-only duplicate case by its signal, not as a legacy record', () => {
+    const item = { kind: 'legacy_ambiguous', signal: 'contact_only_record' } as ReviewCase;
+
+    expect(reviewTitle(item)).toContain('جهة اتصال');
+    expect(reviewTitle({ ...item, signal: 'booking_signals' })).toBe(REVIEW_KIND_LABEL.legacy_ambiguous);
+  });
+
   it('closes a review case with the case version and reloads the queue', async () => {
     const item = {
       id: 'c-1',
@@ -168,6 +226,10 @@ describe('EDHR-002B patient pages', () => {
     await settle();
     fixture.detectChanges();
     expect(text(fixture)).toContain('Typed Name');
+    // DEC-012: the phone stays left-to-right inside the Arabic queue ("+" before the digits).
+    const phone = Array.from(element(fixture).querySelectorAll('.reviews bdi')).find((b) => b.textContent === '+15550100001');
+    expect(phone?.getAttribute('dir')).toBe('ltr');
+    expect(phone?.classList.contains('dc-ltr')).toBe(true);
 
     button(fixture, 'إغلاق الحالة')!.click();
     fixture.detectChanges();

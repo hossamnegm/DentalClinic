@@ -114,9 +114,7 @@ public sealed class IdentityCompletionTests(PostgresDatabaseFixture database) : 
         using var staff = await StaffAsync(world.Factory, "reception.one", ["receptionist"]);
         var url = $"/api/admin/patients/{patient}/phone-change";
 
-        AssertCode(await WriteAsync(staff, url,
-            new { newPhone = Phone(2), keepOldGrant = true, keepOldGrantReason = "x", reason = "x", expectedVersion = 1, confirmedInPerson = true }),
-            HttpStatusCode.BadRequest, "patients.invalid_request"); // nothing to keep
+        // Issue #44: keeping without oldPhone is now the explicit way to add a number (IdentityReviewRegressionTests).
         AssertCode(await WriteAsync(staff, url,
             new { oldPhone = Phone(1), newPhone = Phone(2), keepOldGrant = true, reason = "x", expectedVersion = 1, confirmedInPerson = true }),
             HttpStatusCode.BadRequest, "patients.invalid_request"); // keeping needs its own reason

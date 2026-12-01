@@ -19,6 +19,7 @@ internal enum PatientCommandFailure
     AlreadyQuarantined,
     RecordQuarantined,
     PhoneSharingNotEnabled,
+    GrantDecisionRequired,
     ChannelNotFound,
     CaseNotFound,
     CaseAlreadyResolved,
@@ -152,9 +153,23 @@ internal sealed partial class PatientAdminCommands(
                 return PatientCommandFailure.ChannelNotFound;
             }
 
-            var activated = await IsActivatedAsync(db, cancellationToken);
-            if (!activated && await db.ChannelGrants.AnyAsync(
-                    g => g.PhoneE164 == command.NewPhone && g.RevokedAtUtc == null && g.PatientId != patient.Id, cancellationToken))
+            // No silent authority retention: a change that names no granted old number would leave every other grant in
+            // place, so staff must say so explicitly (with a reason), or name the number to revoke.
+            if (command.KeepOldGrantReason is null
+                && grants.Any(g => g.PhoneE164 != command.NewPhone)
+                && !grants.Any(g => g.PhoneE164 == old))
+            {
+                return PatientCommandFailure.GrantDecisionRequired;
+            }
+
+            // Before activation a phone belongs to one record: a new grant is refused while another record holds the
+            // number by grant or contact. A record that already has the grant gains nothing here.
+            if (!grants.Any(g => g.PhoneE164 == command.NewPhone)
+                && !await IsActivatedAsync(db, cancellationToken)
+                && (await db.ChannelGrants.AnyAsync(
+                        g => g.PhoneE164 == command.NewPhone && g.RevokedAtUtc == null && g.PatientId != patient.Id, cancellationToken)
+                    || await db.ContactPoints.AnyAsync(
+                        c => c.Value == command.NewPhone && c.EndedAtUtc == null && c.PatientId != patient.Id, cancellationToken)))
             {
                 return PatientCommandFailure.PhoneSharingNotEnabled;
             }
@@ -204,11 +219,13 @@ internal sealed partial class PatientAdminCommands(
             }
 
             patient.Touch(now);
+            // Evidence and audit say "kept" only when a grant for another number really survives this change.
+            var keptReason = grants.Any(g => g.PhoneE164 != command.NewPhone) ? command.KeepOldGrantReason : null;
             db.ChannelChanges.Add(new ChannelChange(patient.Id, ChannelChangeActions.PhoneChange, old, command.NewPhone, command.Reason,
-                command.KeepOldGrantReason, actor.StaffAccountId, now));
+                keptReason, actor.StaffAccountId, now));
             await db.SaveChangesAsync(cancellationToken);
             await context.AuditAsync(AccessAuditActions.StatusChange, AccessAuditResources.PatientChannel, patient.Id,
-                command.KeepOldGrantReason is null ? "phone_change" : "phone_change_keep_old", cancellationToken);
+                keptReason is null ? "phone_change" : "phone_change_keep_old", cancellationToken);
             return null;
         }, cancellationToken);
 
