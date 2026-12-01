@@ -309,6 +309,58 @@ internal sealed class NameRevision
     public DateTime CorrectedAtUtc { get; private set; }
 }
 
+internal static class ChannelChangeActions
+{
+    public const string PhoneChange = "phone_change";
+    public const string Revoke = "revoke";
+    public const string PhoneReassigned = "phone_reassigned";
+}
+
+/// <summary>
+/// Append-only evidence of one administrative contact/grant change confirmed in person: what changed and why. The
+/// reasons are personal data and never reach logs or the access audit. It is not an identity verification.
+/// </summary>
+internal sealed class ChannelChange
+{
+    private ChannelChange()
+    {
+    }
+
+    public ChannelChange(
+        Guid patientId, string action, string? oldPhoneE164, string? newPhoneE164, string reason, string? keptOldGrantReason, Guid staffId,
+        DateTime nowUtc)
+    {
+        Id = Guid.CreateVersion7();
+        PatientId = patientId;
+        Action = action;
+        OldPhoneE164 = oldPhoneE164;
+        NewPhoneE164 = newPhoneE164;
+        Reason = reason;
+        KeptOldGrantReason = keptOldGrantReason;
+        ChangedByStaffId = staffId;
+        ChangedAtUtc = nowUtc;
+    }
+
+    public Guid Id { get; private set; }
+
+    public Guid PatientId { get; private set; }
+
+    public string Action { get; private set; } = string.Empty;
+
+    public string? OldPhoneE164 { get; private set; }
+
+    public string? NewPhoneE164 { get; private set; }
+
+    public string Reason { get; private set; } = string.Empty;
+
+    /// <summary>Non-null exactly when the old grant was explicitly kept.</summary>
+    public string? KeptOldGrantReason { get; private set; }
+
+    public Guid ChangedByStaffId { get; private set; }
+
+    public DateTime ChangedAtUtc { get; private set; }
+}
+
 internal sealed class IdentityMarker
 {
     private IdentityMarker()

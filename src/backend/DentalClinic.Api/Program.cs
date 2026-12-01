@@ -116,7 +116,8 @@ api.MapClinicEndpoints()
 var admin = api.MapGroup("/admin").RequireStaffEndpointAccess();
 admin.MapIdentityAccessAdminEndpoints()
      .MapBookingAdminEndpoints()
-     .MapClinicAdminEndpoints();
+     .MapClinicAdminEndpoints()
+     .MapPatientsAdminEndpoints();
 StaffEndpointAccessValidation.EnsureValid(app);
 
 await app.RunAsync();

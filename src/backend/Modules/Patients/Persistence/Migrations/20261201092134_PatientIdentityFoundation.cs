@@ -226,6 +226,41 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         onDelete: ReferentialAction.Restrict);
                 });
 
+            migrationBuilder.CreateTable(
+                name: "channel_changes",
+                schema: "patients",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    patient_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    action = table.Column<string>(type: "character varying(24)", maxLength: 24, nullable: false),
+                    old_phone_e164 = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: true),
+                    new_phone_e164 = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: true),
+                    reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false),
+                    kept_old_grant_reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                    changed_by_staff_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    changed_at_utc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_channel_changes", x => x.id);
+                    table.CheckConstraint("ck_channel_changes_action", "action IN ('phone_change', 'revoke', 'phone_reassigned')");
+                    table.CheckConstraint("ck_channel_changes_reason", "char_length(btrim(reason)) >= 1");
+                    table.ForeignKey(
+                        name: "fk_channel_changes_patients_patient_id",
+                        column: x => x.patient_id,
+                        principalSchema: "patients",
+                        principalTable: "patients",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Restrict);
+                });
+
+            migrationBuilder.CreateIndex(
+                name: "ix_channel_changes_patient_id",
+                schema: "patients",
+                table: "channel_changes",
+                column: "patient_id");
+
             // One contact and one backdated grant per existing record. Nothing about the owner of the phone is guessed.
             migrationBuilder.Sql(
                 """
@@ -462,6 +497,16 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                 CREATE TRIGGER tr_patient_name_revisions_no_truncate BEFORE TRUNCATE ON patients.patient_name_revisions
                     FOR EACH STATEMENT EXECUTE FUNCTION patients.patient_name_revisions_append_only();
 
+                CREATE FUNCTION patients.channel_changes_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    RAISE EXCEPTION 'patients.channel_changes is append-only' USING ERRCODE = 'restrict_violation';
+                END;
+                $$;
+                CREATE TRIGGER tr_channel_changes_append_only BEFORE UPDATE OR DELETE ON patients.channel_changes
+                    FOR EACH ROW EXECUTE FUNCTION patients.channel_changes_append_only();
+                CREATE TRIGGER tr_channel_changes_no_truncate BEFORE TRUNCATE ON patients.channel_changes
+                    FOR EACH STATEMENT EXECUTE FUNCTION patients.channel_changes_append_only();
+
                 -- One-way markers. Phone-sharing activation is NOT AVAILABLE in this release: the database accepts it only
                 -- in synthetic test databases. A later, separately approved release must replace this function.
                 CREATE FUNCTION patients.identity_markers_guard() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -492,11 +537,12 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
             migrationBuilder.Sql(
                 """
                 LOCK TABLE patients.patients, patients.channel_grants, patients.contact_points, patients.review_cases,
-                    patients.patient_name_revisions, patients.identity_markers, patients.management_proofs,
+                    patients.patient_name_revisions, patients.channel_changes, patients.identity_markers, patients.management_proofs,
                     patients.verification_proofs IN ACCESS EXCLUSIVE MODE;
                 DO $$
                 BEGIN
                     IF EXISTS (SELECT 1 FROM patients.identity_markers)
+                       OR EXISTS (SELECT 1 FROM patients.channel_changes)
                        OR EXISTS (SELECT 1 FROM patients.patient_name_revisions)
                        OR EXISTS (SELECT 1 FROM patients.review_cases)
                        OR EXISTS (SELECT 1 FROM patients.channel_grants WHERE source <> 'legacy_backfill' OR revoked_at_utc IS NOT NULL)
@@ -522,6 +568,10 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                 name: "fk_patients_patients_canonical_patient_id",
                 schema: "patients",
                 table: "patients");
+
+            migrationBuilder.DropTable(
+                name: "channel_changes",
+                schema: "patients");
 
             migrationBuilder.DropTable(
                 name: "channel_grants",
@@ -591,6 +641,7 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                 DROP FUNCTION patients.channel_grants_immutable();
                 DROP FUNCTION patients.contact_points_guard();
                 DROP FUNCTION patients.patient_name_revisions_append_only();
+                DROP FUNCTION patients.channel_changes_append_only();
                 DROP FUNCTION patients.identity_markers_guard();
                 DROP FUNCTION patients.next_record_number();
                 DROP FUNCTION patients.format_record_number(bigint);

@@ -34,6 +34,8 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
 
     public DbSet<IdentityMarker> IdentityMarkers => Set<IdentityMarker>();
 
+    public DbSet<ChannelChange> ChannelChanges => Set<ChannelChange>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
@@ -225,6 +227,25 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
             revision.Property(r => r.Reason).HasMaxLength(500).IsRequired();
             revision.Property(r => r.CorrectedAtUtc).HasColumnType("timestamp with time zone");
             revision.HasOne<Patient>().WithMany().HasForeignKey(r => r.PatientId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ChannelChange>(change =>
+        {
+            change.ToTable("channel_changes", t =>
+            {
+                t.HasCheckConstraint("ck_channel_changes_action", $"action IN ({InList(ChannelChangeActions.PhoneChange, ChannelChangeActions.Revoke, ChannelChangeActions.PhoneReassigned)})");
+                t.HasCheckConstraint("ck_channel_changes_reason", "char_length(btrim(reason)) >= 1");
+            });
+            change.HasKey(c => c.Id);
+            change.Property(c => c.Id).ValueGeneratedNever();
+            change.Property(c => c.Action).HasMaxLength(24).IsRequired();
+            change.Property(c => c.OldPhoneE164).HasMaxLength(16);
+            change.Property(c => c.NewPhoneE164).HasMaxLength(16);
+            change.Property(c => c.Reason).HasMaxLength(500).IsRequired();
+            change.Property(c => c.KeptOldGrantReason).HasMaxLength(500);
+            change.Property(c => c.ChangedAtUtc).HasColumnType("timestamp with time zone");
+            change.HasIndex(c => c.PatientId).HasDatabaseName("ix_channel_changes_patient_id");
+            change.HasOne<Patient>().WithMany().HasForeignKey(c => c.PatientId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<IdentityMarker>(marker =>
