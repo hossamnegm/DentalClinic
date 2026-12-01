@@ -67,7 +67,9 @@ public interface IPatientContactReader
     const int MaxIdsPerCall = 500;
 }
 
-public sealed record PatientContact(Guid PatientId, string FullName, string PhoneE164)
+/// <param name="PhoneE164">The record's CURRENT primary contact phone, or null (an ended number is never returned).</param>
+/// <param name="RecordNumber">EDHR-002B record number; staff views only.</param>
+public sealed record PatientContact(Guid PatientId, string FullName, string? PhoneE164, string RecordNumber)
 {
     /// <summary>Never print PII (records generate ToString from all members).</summary>
     public override string ToString() => $"PatientContact {{ PatientId = {PatientId} }}";

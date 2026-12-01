@@ -52,10 +52,24 @@ public static class StaffPermissions
 
     public const string AuditRead = "audit.read";
 
+    // EDHR-002B (OD-AUTH-09). Operational and nonclinical: none of these is a clinical permission.
+
+    /// <summary>Limited phone lookup and the minimum nonclinical record fields. Not a patient directory.</summary>
+    public const string PatientsRead = "patients.read";
+
+    /// <summary>Grant, revoke and change the phone that may self-manage a record's bookings.</summary>
+    public const string PatientsChannelManage = "patients.channel.manage";
+
+    /// <summary>In EDHR-002B only: administrative name correction, quarantine and the review queue. No verification.</summary>
+    public const string PatientsIdentityVerify = "patients.identity.verify";
+
+    /// <summary>Record whom a visit is actually for.</summary>
+    public const string AppointmentsSubjectAssign = "appointments.subject.assign";
+
     public static readonly IReadOnlyList<string> All =
     [
         AppointmentsRead, AppointmentsManage, AppointmentsProgress, CalendarBlocksManage, ClinicConfigure, BookingConfigure,
-        ReportsRead, AccountsManage, AuditRead,
+        ReportsRead, AccountsManage, AuditRead, PatientsRead, PatientsChannelManage, PatientsIdentityVerify, AppointmentsSubjectAssign,
     ];
 }
 

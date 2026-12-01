@@ -60,8 +60,9 @@ internal sealed class DevelopmentAppointmentNotificationSink(
     {
         var contact = await contacts.GetContactAsync(notification.PatientId, cancellationToken)
             ?? throw new InvalidOperationException("Patient contact not found.");
+        var phone = contact.PhoneE164 ?? throw new NotificationRecipientUnavailableException();
         inbox.Record(new DeliveredConfirmation(
-            notification.MessageId, notification.Reference, notification.PatientId, Mask(contact.PhoneE164), clock.GetUtcNow().UtcDateTime));
+            notification.MessageId, notification.Reference, notification.PatientId, Mask(phone), clock.GetUtcNow().UtcDateTime));
     }
 
     private static string Mask(string phone) => phone.Length <= 4 ? "****" : new string('*', phone.Length - 4) + phone[^4..];

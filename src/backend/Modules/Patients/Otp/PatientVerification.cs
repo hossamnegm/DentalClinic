@@ -66,27 +66,27 @@ internal sealed class PatientManagementVerification(IServiceProvider services, O
         var hash = OtpService.HashToken(token);
         var proof = await services.GetRequiredService<PatientsDbContext>().ManagementProofs.AsNoTracking()
             .Where(p => p.TokenHash == hash)
-            .Select(p => new { p.Id, p.PatientId, p.ExpiresAtUtc, p.ReferenceHash })
+            .Select(p => new { p.Id, p.ExpiresAtUtc, p.ReferenceHash })
             .SingleOrDefaultAsync(cancellationToken);
         if (proof is null || !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(proof.ReferenceHash, OtpService.HashReference(bookingReference)))
         {
             return null;
         }
 
-        var result = new Contracts.ManagementProof(proof.Id, proof.PatientId, proof.ExpiresAtUtc);
+        var result = new Contracts.ManagementProof(proof.Id, proof.ExpiresAtUtc);
         return includeExpired || !result.IsExpired(clock.GetUtcNow().UtcDateTime) ? result : null;
     }
 }
 
-/// <summary>Patients' implementation of <see cref="IPatientContactReader"/>; used only by Notifications at dispatch time.</summary>
+/// <summary>
+/// Patients' implementation of <see cref="IPatientContactReader"/>: Notifications at dispatch time and authorized staff
+/// views. The phone is the record's CURRENT active primary contact (never the legacy anchor, never an ended number).
+/// </summary>
 /// <remarks>DbContext resolved lazily (see <see cref="PatientVerification"/>).</remarks>
 internal sealed class PatientContactReader(IServiceProvider services) : IPatientContactReader
 {
-    public Task<PatientContact?> GetContactAsync(Guid patientId, CancellationToken cancellationToken) =>
-        services.GetRequiredService<PatientsDbContext>().Patients.AsNoTracking()
-            .Where(p => p.Id == patientId)
-            .Select(p => new PatientContact(p.Id, p.FullName, p.PhoneE164))
-            .SingleOrDefaultAsync(cancellationToken);
+    public async Task<PatientContact?> GetContactAsync(Guid patientId, CancellationToken cancellationToken) =>
+        (await GetContactsAsync([patientId], cancellationToken)).GetValueOrDefault(patientId);
 
     public async Task<IReadOnlyDictionary<Guid, PatientContact>> GetContactsAsync(IReadOnlyCollection<Guid> patientIds, CancellationToken cancellationToken)
     {
@@ -97,9 +97,14 @@ internal sealed class PatientContactReader(IServiceProvider services) : IPatient
         }
 
         var ids = patientIds.Distinct().ToArray();
-        return await services.GetRequiredService<PatientsDbContext>().Patients.AsNoTracking()
+        var db = services.GetRequiredService<PatientsDbContext>();
+        return await db.Patients.AsNoTracking()
             .Where(p => ids.Contains(p.Id))
-            .Select(p => new PatientContact(p.Id, p.FullName, p.PhoneE164))
+            .Select(p => new PatientContact(
+                p.Id,
+                p.FullName,
+                db.ContactPoints.Where(c => c.PatientId == p.Id && c.IsPrimary && c.EndedAtUtc == null).Select(c => c.Value).FirstOrDefault(),
+                p.RecordNumber))
             .ToDictionaryAsync(c => c.PatientId, cancellationToken);
     }
 }

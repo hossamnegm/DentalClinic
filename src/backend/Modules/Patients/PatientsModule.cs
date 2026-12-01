@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using DentalClinic.BuildingBlocks.Persistence;
 using DentalClinic.Modules.Patients.Contracts;
+using DentalClinic.Modules.Patients.Identity;
 using DentalClinic.Modules.Patients.Otp;
 using DentalClinic.Modules.Patients.Persistence;
 using Microsoft.AspNetCore.Builder;
@@ -37,6 +38,15 @@ public static class PatientsModule
         services.AddScoped<IPatientManagementVerification, PatientManagementVerification>(); // MVP-009 (DEC-022)
         services.AddScoped<IStaffPatientRegistry, StaffPatientRegistry>(); // MVP-010 (DEC-023)
         services.AddScoped<IPatientContactReader, PatientContactReader>();
+
+        // EDHR-002B: identity resolution, grant authority and record checks.
+        services.AddOptions<IdentityOptions>()
+            .Bind(configuration.GetSection(IdentityOptions.SectionName))
+            .Validate(o => o.ProvisionalAlertThreshold is >= 1 and <= 100, "Patients:Identity:ProvisionalAlertThreshold must be 1-100.")
+            .ValidateOnStart();
+        services.AddScoped<PublicIdentityResolver>();
+        services.AddScoped<IPatientChannelAuthority, PatientChannelAuthority>();
+        services.AddScoped<IPatientRecordGuard, PatientRecordGuard>();
 
         // Per-client fixed window (all OTP endpoints together). Unconfigured policy = endpoints answer 503 anyway.
         services.AddRateLimiter(limiter => limiter.AddPolicy(OtpRateLimitPolicy, http =>

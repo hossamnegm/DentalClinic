@@ -28,7 +28,11 @@ public interface IAppointmentNotificationSender
 {
     bool IsConfigured { get; }
 
-    /// <summary>Throws on failure (the dispatcher retries with backoff). Throws <see cref="NotificationUnavailableException"/> when not configured.</summary>
+    /// <summary>
+    /// Throws on failure (the dispatcher retries with backoff). Throws <see cref="NotificationUnavailableException"/> when
+    /// not configured. Implementations resolve the recipient NOW (payloads hold no phone) and throw
+    /// <see cref="NotificationRecipientUnavailableException"/> when there is none; they never cache or reuse a number.
+    /// </summary>
     Task SendConfirmationAsync(AppointmentConfirmedNotification notification, CancellationToken cancellationToken);
 }
 
@@ -42,6 +46,12 @@ public sealed record AppointmentConfirmedNotification(
     Guid ServiceId,
     DateTime StartAtUtc,
     string TimeZoneId);
+
+/// <summary>
+/// EDHR-002B: the record has no current eligible contact when the message is dispatched. Not a delivery failure: the
+/// dispatcher defers the message without consuming an attempt.
+/// </summary>
+public sealed class NotificationRecipientUnavailableException() : Exception("The record has no current contact for this notification.");
 
 /// <summary>No approved provider is configured for this kind of message.</summary>
 public sealed class NotificationUnavailableException(string message) : Exception(message);

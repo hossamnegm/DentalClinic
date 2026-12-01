@@ -16,8 +16,11 @@ namespace DentalClinic.Modules.Booking.Features.AdminAppointments;
 
 public sealed record AdminNamedRef(Guid Id, string? Name);
 
-/// <summary>Patient contact for authorized staff only. Phone is E.164 (display LTR).</summary>
-public sealed record AdminPatientRef(Guid Id, string? FullName, string? PhoneE164);
+/// <summary>
+/// Patient contact for authorized staff only. Phone is E.164 (display LTR) and is the record's CURRENT contact: null
+/// when it has none (EDHR-002B).
+/// </summary>
+public sealed record AdminPatientRef(Guid Id, string? FullName, string? PhoneE164, string? RecordNumber = null);
 
 /// <param name="StartLocal">Clinic-local start with its UTC offset.</param>
 /// <param name="AppointmentEndLocal">Start + service duration: the patient-facing end (buffer excluded).</param>
@@ -361,7 +364,7 @@ internal static class AdminAppointmentsEndpoint
                 a.EndAtUtc,
                 new AdminNamedRef(a.DoctorId, labels.DoctorNames.GetValueOrDefault(a.DoctorId)),
                 new AdminNamedRef(a.ServiceId, labels.ServiceNames.GetValueOrDefault(a.ServiceId)),
-                new AdminPatientRef(a.PatientId, contact?.FullName, contact?.PhoneE164),
+                new AdminPatientRef(a.PatientId, contact?.FullName, contact?.PhoneE164, contact?.RecordNumber),
                 a.CreatedAtUtc,
                 a.Version,
                 zone.Id,

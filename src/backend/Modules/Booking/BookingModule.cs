@@ -90,7 +90,8 @@ public static class BookingModule
             .Bind(configuration.GetSection(OutboxOptions.SectionName))
             .Validate(o => o.PollIntervalSeconds is >= 1 and <= 300 && o.BatchSize is >= 1 and <= 500
                            && o.MaxAttempts is >= 1 and <= 50 && o.BaseBackoffSeconds is >= 1 && o.MaxBackoffSeconds >= o.BaseBackoffSeconds
-                           && o.LeaseSeconds is >= 10 and <= 3600, "Booking:Outbox settings are out of bounds.")
+                           && o.LeaseSeconds is >= 10 and <= 3600 && o.NoRecipientDeferSeconds is >= 60 and <= 86400,
+                "Booking:Outbox settings are out of bounds.")
             .ValidateOnStart();
         services.AddScoped<OutboxDispatcher>();
         services.AddHostedService<OutboxWorker>();

@@ -8,6 +8,7 @@ using DentalClinic.Modules.Booking.Persistence;
 using DentalClinic.Modules.Clinic.Contracts;
 using DentalClinic.Modules.Patients.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -104,10 +105,10 @@ internal sealed class NoOpPatientCancellationObserver : IPatientCancellationObse
 
 /// <summary>
 /// Patient self-service (MVP-009, DEC-022): lookup of ONE booking and its cancellation, authorized only by a Patients
-/// management proof bound to the same booking reference and to the patient who owns the booking. Unknown reference,
-/// another patient's booking and a phone without patient all answer the same 404.
+/// management proof bound to the same booking reference, whose phone holds a grant (EDHR-002B) for the booking's
+/// immutable record. Unknown reference, another record's booking and a phone without a grant all answer the same 404.
 /// <para>Cancellation is ONE transaction per attempt, in the staff commands' lock order: advisory lock on
-/// (patient, Idempotency-Key) → replay check → appointment row <c>FOR UPDATE</c> → its calendar entry <c>FOR UPDATE</c>;
+/// (record, Idempotency-Key) → replay check → grant row <c>FOR SHARE</c> → appointment row <c>FOR UPDATE</c> → its calendar entry <c>FOR UPDATE</c>;
 /// then, with a FRESH clock, the version, status and six-hour rule; then appointment + calendar entry + history (actor
 /// patient) + outbox event + idempotency record are written and committed together, or nothing is. 40P01 retries the
 /// whole attempt (bounded).</para>
@@ -140,10 +141,11 @@ internal sealed partial class PatientBookingHandler(
 
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
-        var appointment = proof.PatientId is { } patientId
-            ? await db.Appointments.AsNoTracking().SingleOrDefaultAsync(a => a.Reference == reference && a.PatientId == patientId, cancellationToken)
-            : null;
-        if (appointment is null)
+        var appointment = await db.Appointments.AsNoTracking().SingleOrDefaultAsync(a => a.Reference == reference, cancellationToken);
+        // EDHR-002B: the grant for the IMMUTABLE booking record decides. Unknown reference and "not yours" answer alike.
+        if (appointment is null
+            || !await scope.ServiceProvider.GetRequiredService<IPatientChannelAuthority>()
+                .MayManageAsync(proof.ProofId, appointment.PatientId, transaction: null, cancellationToken))
         {
             return new PatientOutcome<ManagedBookingDto>.Failed(PatientFailure.NotFound);
         }
@@ -183,7 +185,18 @@ internal sealed partial class PatientBookingHandler(
             return Fail(PatientFailure.VerificationRequired);
         }
 
-        if (proof.PatientId is not { } patientId)
+        // The booking record comes from the appointment of the proof-bound reference (patient_id is immutable). Receipts
+        // stay keyed by (record, key), so receipts written before EDHR-002B remain reachable.
+        Guid? bookingPatient;
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            bookingPatient = await scope.ServiceProvider.GetRequiredService<BookingDbContext>().Appointments.AsNoTracking()
+                .Where(a => a.Reference == command.Reference)
+                .Select(a => (Guid?)a.PatientId)
+                .SingleOrDefaultAsync(cancellationToken);
+        }
+
+        if (bookingPatient is not { } patientId)
         {
             return Fail(proof.IsExpired(clock.GetUtcNow().UtcDateTime) ? PatientFailure.VerificationRequired : PatientFailure.NotFound);
         }
@@ -222,7 +235,13 @@ internal sealed partial class PatientBookingHandler(
         var replayNow = clock.GetUtcNow().UtcDateTime;
         var existing = await db.PatientOperations.AsNoTracking()
             .SingleOrDefaultAsync(o => o.PatientId == patientId && o.Key == command.IdempotencyKey, cancellationToken);
-        if (existing is not null)
+        var authority = scope.ServiceProvider.GetRequiredService<IPatientChannelAuthority>();
+        // A receipt is considered ONLY for the proof that committed it (even expired or since revoked), or for a proof
+        // that may act on this record now (grant dated before the proof and still active; share-locked). Otherwise it is
+        // ignored entirely, so neither the key nor a changed fingerprint reveals that it exists.
+        if (existing is not null
+            && (existing.ManagementProofId == proof.ProofId
+                || await authority.MayManageAsync(proof.ProofId, patientId, transaction.GetDbTransaction(), cancellationToken)))
         {
             return existing.ExpiresAtUtc > replayNow && CryptographicOperations.FixedTimeEquals(existing.RequestFingerprint, fingerprint)
                 ? new PatientOutcome<PatientCancellationResult>.Succeeded(
@@ -235,7 +254,14 @@ internal sealed partial class PatientBookingHandler(
             return Fail(PatientFailure.VerificationRequired); // nothing new is authorized by an expired proof
         }
 
-        // 2. Row locks: the patient's own appointment, then its calendar entry (same order as staff commands).
+        // 2. Locks: the grant (shared; a revocation waits for this commit), then the appointment, then its calendar
+        //    entry (same order as staff commands).
+        if (!await authority.MayManageAsync(proof.ProofId, patientId, transaction.GetDbTransaction(), cancellationToken))
+        {
+            return Fail(PatientFailure.NotFound);
+        }
+
+
         var appointment = await db.Appointments
             .FromSql($"SELECT * FROM booking.appointments WHERE reference = {command.Reference} AND patient_id = {patientId} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);

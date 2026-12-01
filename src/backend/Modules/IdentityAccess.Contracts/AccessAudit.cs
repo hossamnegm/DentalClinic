@@ -96,6 +96,11 @@ public static class AccessAuditResources
     public const string CalendarBlock = "calendar_block";
     public const string StaffAccount = "staff_account";
     public const string AccessAudit = "access_audit";
+
+    // EDHR-002B. Resource ids of every type starting with "patient" are shown only to viewers holding patients.read.
+    public const string Patient = "patient";
+    public const string PatientChannel = "patient_channel";
+    public const string PatientReview = "patient_review";
 }
 
 /// <summary>Formats the audit <c>route</c> value: HTTP method + route TEMPLATE, never a concrete path or query.</summary>
