@@ -86,6 +86,10 @@ public static class BookingModule
         services.AddScoped<StaffBookingHandler>();
         services.TryAddSingleton<IStaffBookingObserver, NoOpStaffBookingObserver>();
 
+        // EDHR-002B: appointment subjects, and booking-derived review signals for the owner's identity commands.
+        services.TryAddSingleton<ISubjectAssignmentObserver, NoOpSubjectAssignmentObserver>();
+        services.AddScoped<DentalClinic.Modules.Booking.Contracts.IBookingIdentitySignalReader, Features.BookingIdentitySignalReader>();
+
         services.AddOptions<OutboxOptions>()
             .Bind(configuration.GetSection(OutboxOptions.SectionName))
             .Validate(o => o.PollIntervalSeconds is >= 1 and <= 300 && o.BatchSize is >= 1 and <= 500
