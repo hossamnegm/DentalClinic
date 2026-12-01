@@ -645,3 +645,14 @@ DEC-031 — Stable patient identity and booking compatibility (EDHR-002B, Issue 
   without consuming attempts; schema `Down` refuses once anything beyond the backfill exists.
 - **Rollback:** application rollback only under every check of [edhr/ROLLBACK_RUNBOOK.md](edhr/ROLLBACK_RUNBOOK.md);
   permanently closed by the first name correction (or a future verification) and by activation.
+
+DEC-032 — EDHR-002B review remediation before the EDHR-002C directory (Issue #44, Phase A).
+- **Owner technical approval (2026-12-01, synthetic data only):** review the merged EDHR-002B (PR #43) first and fix
+  confirmed blockers in a separate Draft PR, independently reviewed and merged by a human before directory work starts.
+  The approved EDHR-002C scope is recorded in Issue #44 and is **not** implemented by this change.
+- **Technical choices (proposed, awaiting review):** "holds a phone" means active grant or contact for the
+  one-record-before-activation rule; the contact-only first online booking is flagged, not refused or linked; a phone
+  change needs an explicit keep decision before another number's grant survives it without a named granted old number;
+  after activation new bookings refuse a quarantined record under a row lock. No schema change.
+- **Not approved:** dentist, legal or production approval, phone-sharing activation, formal verification, legal
+  guardian authority.

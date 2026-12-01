@@ -1,4 +1,4 @@
-# Implementation roadmap (backlog; 002A merged, 002B approved for implementation, everything else is proposed)
+# Implementation roadmap (backlog; 002A and 002B merged, 002B review remediation pending, later items not started)
 
 Each item needs its own approved GitHub Issue, branch and Draft PR. Test ids refer to
 [ACCEPTANCE_CRITERIA](ACCEPTANCE_CRITERIA.md); decisions to [OPEN_DECISIONS](OPEN_DECISIONS.md).
@@ -48,8 +48,10 @@ the timeline in 006B.
 - **Acceptance/tests:** AC-AUTH-01…04; route enumeration; role × route matrix; session invalidation; migration up/down.
 
 ### EDHR-002B — Stable identity, channel grants, booking compatibility
-- **Status:** owner-approved for implementation (Issue #41, DEC-031), under review; not merged, not deployed;
-  production migration and phone-sharing activation are not approved.
+- **Status:** implemented under Issue #41 (DEC-031), merged in PR #43 (`56ddd9a`); not deployed; production migration
+  and phone-sharing activation are not approved. A later source review (Issue #44 Phase A, DEC-032) confirmed four open
+  review notes; their remediation is under review. **Not independently approved** until the architect reviews it; EDHR-002C
+  directory work waits for that review and a human merge.
 - **FR:** PAT-01, IDN-01…IDN-08, **except** formal identity verification in IDN-05 (moved to 002C).
 - **Backend:** Patients identity model, resolution, grants, contracts (contact reader, proof authorization in the
   caller's transaction, staff registry, record guard); Booking subject, cancellation and commit checks; dry-run report,

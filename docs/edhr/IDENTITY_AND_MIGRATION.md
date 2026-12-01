@@ -32,6 +32,26 @@ unless §0 says otherwise.
   → appointment → patient row. Public verification: challenge → phone → review-case key. Opening a review case is
   serialized per case key, because one record can be reached through two phones.
 
+### Review remediation (Issue #44 Phase A, under review)
+
+Found by a source review of the merged EDHR-002B (PR #43, `56ddd9a`). That review is not an independent one; these
+changes need the architect's independent review before merge.
+
+- **Who holds a phone:** a record holds a phone through an active grant **or** an active contact. A contact never gives
+  any access. Before activation no staff path (create, explicit grant on selection, phone change) adds a phone to a
+  record while **another** record holds it in either way (`409 patients.phone_sharing_not_enabled`). Staff free the
+  number by revoking it from the other record. The database trigger still enforces only the grant part.
+- **The one exception:** a first online booking of a phone that only contact records hold must not fail or answer
+  differently, so it creates its own record and grant as before. It also opens a review case
+  (`legacy_ambiguous` / `contact_only_record`). The contact records get no grant and nothing is merged.
+- **Phone change:** other active grants never survive silently. When `oldPhone` is omitted, or names a number without a
+  grant, and the record has a grant on another number: `409 patients.grant_decision_required` unless
+  `keepOldGrant: true` with `keepOldGrantReason` (now accepted without `oldPhone`). To revoke, name the granted number
+  (the default). A change that names a granted number still leaves the record's other, separately granted numbers.
+- **Quarantine after activation:** a new booking share-locks the record row (before the grant row) and refuses a
+  quarantined record (`401 booking.verification_required`), including with a proof issued before the quarantine.
+  Committed replays are unchanged. Before activation public booking still uses a quarantined sole record (§3).
+
 ## 1. Current behaviour (verified in source, base `4bed608`)
 
 | Behaviour | Source |
