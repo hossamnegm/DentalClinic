@@ -55,6 +55,9 @@ internal static class ReviewSignals
     public const string ProvisionalThreshold = "provisional_threshold";
     public const string BookingSignals = "booking_signals";
     public const string StaffQuarantine = "staff_quarantine";
+
+    /// <summary>A first online booking of a phone that other records hold as a contact only.</summary>
+    public const string ContactOnlyRecord = "contact_only_record";
 }
 
 internal static class ReviewStatuses

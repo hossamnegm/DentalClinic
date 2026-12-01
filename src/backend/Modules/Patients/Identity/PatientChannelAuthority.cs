@@ -29,8 +29,34 @@ internal sealed class PatientChannelAuthority(IServiceProvider services) : IPati
         "WHERE p.id = @proof AND g.granted_at_utc <= p.created_at_utc AND g.revoked_at_utc IS NULL " +
         "AND (p.authority = 'grants' OR p.patient_id = @patient)";
 
-    public Task<bool> MayBookAsync(Guid verificationProofId, Guid patientId, DbTransaction transaction, CancellationToken cancellationToken) =>
-        CheckAsync(BookingSql, verificationProofId, patientId, transaction ?? throw new ArgumentNullException(nameof(transaction)), cancellationToken);
+    /// <summary>
+    /// After phone-sharing activation no new booking attaches to a quarantined record (before it, the sole record still
+    /// books, as approved). The row lock re-reads a concurrent quarantine and makes a later one wait for this commit.
+    /// </summary>
+    private const string BookableRecordSql =
+        "SELECT p.id FROM patients.patients p WHERE p.id = @patient AND (p.identity_status <> 'quarantined' " +
+        "OR NOT EXISTS (SELECT 1 FROM patients.identity_markers WHERE marker = 'phone_sharing_activation')) FOR SHARE OF p";
+
+    public async Task<bool> MayBookAsync(Guid verificationProofId, Guid patientId, DbTransaction transaction, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        if (transaction is not NpgsqlTransaction { Connection: { } connection } npgsql)
+        {
+            throw new ArgumentException("An open PostgreSQL transaction of the same database is required.", nameof(transaction));
+        }
+
+        // Lock order: record row, then grant row (as the staff commands take them).
+        await using (var record = new NpgsqlCommand(BookableRecordSql, connection, npgsql))
+        {
+            record.Parameters.AddWithValue("patient", patientId);
+            if (await record.ExecuteScalarAsync(cancellationToken) is null)
+            {
+                return false;
+            }
+        }
+
+        return await CheckAsync(BookingSql, verificationProofId, patientId, npgsql, cancellationToken);
+    }
 
     public Task<bool> MayManageAsync(Guid managementProofId, Guid bookingPatientId, DbTransaction? transaction, CancellationToken cancellationToken) =>
         CheckAsync(ManagementSql, managementProofId, bookingPatientId, transaction, cancellationToken);

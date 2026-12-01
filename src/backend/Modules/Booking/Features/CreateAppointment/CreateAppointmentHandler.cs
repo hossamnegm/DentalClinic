@@ -252,6 +252,7 @@ internal sealed partial class CreateAppointmentHandler(
 
         // EDHR-002B: a NEW booking also needs a channel grant (verified phone → the proof's record) that existed when
         // the proof was issued and is still active; it stays share-locked until commit, so a revocation cannot slip in.
+        // After phone-sharing activation the record must also not be quarantined (same lock protection).
         if (!await services.GetRequiredService<IPatientChannelAuthority>()
                 .MayBookAsync(proof.ProofId, proof.PatientId, transaction.GetDbTransaction(), cancellationToken))
         {

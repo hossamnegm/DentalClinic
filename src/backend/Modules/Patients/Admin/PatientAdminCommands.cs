@@ -19,6 +19,7 @@ internal enum PatientCommandFailure
     AlreadyQuarantined,
     RecordQuarantined,
     PhoneSharingNotEnabled,
+    GrantDecisionRequired,
     ChannelNotFound,
     CaseNotFound,
     CaseAlreadyResolved,
@@ -152,9 +153,23 @@ internal sealed partial class PatientAdminCommands(
                 return PatientCommandFailure.ChannelNotFound;
             }
 
-            var activated = await IsActivatedAsync(db, cancellationToken);
-            if (!activated && await db.ChannelGrants.AnyAsync(
-                    g => g.PhoneE164 == command.NewPhone && g.RevokedAtUtc == null && g.PatientId != patient.Id, cancellationToken))
+            // No silent authority retention: a change that names no granted old number would leave every other grant in
+            // place, so staff must say so explicitly (with a reason), or name the number to revoke.
+            if (command.KeepOldGrantReason is null
+                && grants.Any(g => g.PhoneE164 != command.NewPhone)
+                && !grants.Any(g => g.PhoneE164 == old))
+            {
+                return PatientCommandFailure.GrantDecisionRequired;
+            }
+
+            // Before activation a phone belongs to one record: a new grant is refused while another record holds the
+            // number by grant or contact. A record that already has the grant gains nothing here.
+            if (!grants.Any(g => g.PhoneE164 == command.NewPhone)
+                && !await IsActivatedAsync(db, cancellationToken)
+                && (await db.ChannelGrants.AnyAsync(
+                        g => g.PhoneE164 == command.NewPhone && g.RevokedAtUtc == null && g.PatientId != patient.Id, cancellationToken)
+                    || await db.ContactPoints.AnyAsync(
+                        c => c.Value == command.NewPhone && c.EndedAtUtc == null && c.PatientId != patient.Id, cancellationToken)))
             {
                 return PatientCommandFailure.PhoneSharingNotEnabled;
             }
