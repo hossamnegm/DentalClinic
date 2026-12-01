@@ -82,7 +82,7 @@ public sealed class IdentityMigrationTests(PostgresDatabaseFixture database) : D
         "INSERT INTO patients.identity_markers VALUES ('first_formal_verification', now(), gen_random_uuid())")]
     [InlineData("every_record_anchored", "UPDATE patients.patients SET phone_e164 = NULL")]
     [InlineData("one_grant_matching_anchor",
-        "UPDATE patients.channel_grants SET revoked_at_utc = now(), revoked_by_staff_id = gen_random_uuid(), revoke_reason = 'x'")]
+        "UPDATE patients.channel_grants SET revoked_at_utc = granted_at_utc, revoked_by_staff_id = gen_random_uuid(), revoke_reason = 'x'")]
     [InlineData("one_grant_matching_anchor",
         "INSERT INTO patients.channel_grants (id, patient_id, phone_e164, source, granted_at_utc) SELECT gen_random_uuid(), id, '+15550100999', 'otp', now() FROM patients.patients")]
     [InlineData("contact_matches_anchor",

@@ -269,9 +269,16 @@ public sealed class StaffBookingTests(PostgresDatabaseFixture database) : AdminT
             HttpStatusCode.BadRequest, "booking.idempotency_key_required");
         await AssertNothingWrittenAsync();
 
-        // Client-supplied staff id, status, source or patient id are ignored: the server derives them.
+        // EDHR-002B: patientId is a real selection field. An id no record has is refused and nothing is written.
+        var unknownRecord = await s.Admin.SendAsync(HttpMethod.Post, Url,
+            new { patientName = "Valid Name", phone = Phone(706), doctorId = s.Doctor, serviceId = s.Service, startAtUtc = Ten, patientId = Guid.NewGuid() },
+            customize: r => r.Headers.Add("Idempotency-Key", NewKey()));
+        AssertProblem(unknownRecord, HttpStatusCode.NotFound, "patients.not_found");
+        await AssertNothingWrittenAsync();
+
+        // Client-supplied staff id, status or source are ignored: the server derives them.
         var forged = await s.Admin.SendAsync(HttpMethod.Post, Url,
-            new { patientName = "Valid Name", phone = Phone(706), doctorId = s.Doctor, serviceId = s.Service, startAtUtc = Ten, createdByStaffId = Guid.NewGuid(), staffAccountId = Guid.NewGuid(), status = "cancelled", source = "patient", patientId = Guid.NewGuid() },
+            new { patientName = "Valid Name", phone = Phone(706), doctorId = s.Doctor, serviceId = s.Service, startAtUtc = Ten, createdByStaffId = Guid.NewGuid(), staffAccountId = Guid.NewGuid(), status = "cancelled", source = "patient" },
             customize: r => r.Headers.Add("Idempotency-Key", NewKey()));
         AssertCreated(forged);
         Assert.Equal(1, await RowsAsync($"booking.appointments WHERE status = 'confirmed' AND source = 'staff' AND created_by_staff_id = '{s.StaffId}'"));
