@@ -160,7 +160,7 @@ internal static partial class CalendarBlockEndpoints
             return Unauthenticated();
         }
 
-        var key= http.Request.Headers["Idempotency-Key"].ToString();
+        var key = http.Request.Headers["Idempotency-Key"].ToString();
         if (key.Length == 0)
         {
             return BookingProblems.IdempotencyKeyRequired();

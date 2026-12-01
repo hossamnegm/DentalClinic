@@ -83,6 +83,25 @@ schedule advisory lock in shared mode; deactivation takes it exclusively.
 Clinic configuration and booking settings writes (`clinic.configure`, `booking.configure`) are authorized at the start
 of the request, not revalidated inside their transaction: a revocation takes effect from the next request.
 
+### Access audit scope (`identity_access.access_audit`)
+
+| Audited | When the row commits |
+|---|---|
+| Appointment list, detail and reschedule options; calendar block list; audit viewer | before any data is returned |
+| Staff booking, status change, cancel, reschedule, block create and release, including idempotent replays | in the mutation's transaction |
+| `403 auth.forbidden` and out-of-scope block targets | before the refusal is returned |
+| Owner CLI account, role, link and session changes (actor `host_operator`) | in the command's transaction |
+
+If a required row cannot be written, the request answers `503 audit.unavailable` and returns or changes nothing.
+
+Not written to `access_audit`:
+
+- Sign-in, failed sign-in and logout: recorded in `security_audit_events`.
+- `401`, antiforgery, origin and rate-limit refusals, and requests that fail validation or business rules.
+- Reports (aggregate counts), immediate slots (free times) and clinic or booking settings reads: no patient data.
+- Clinic configuration and booking settings writes: recorded in `clinic.configuration_audit` and
+  `booking.booking_policy_history`. Their refusals are still audited as `403` above.
+
 ## 6. Provisioning, migration and revocation
 
 Owner-run offline CLI only (OD-AUTH-04): see the

@@ -157,7 +157,7 @@ internal static class AdminAppointmentsEndpoint
             return TimeZoneNotConfigured();
         }
 
-        var today =DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), timeZone).DateTime);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), timeZone).DateTime);
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
         // Validate first, compute second: no DateOnly/DateTime arithmetic happens on an unchecked date.
         var fromDate = ParseDate(from, "from", errors) ?? today;

@@ -189,6 +189,60 @@ public sealed class DoctorCalendarScopeTests(PostgresDatabaseFixture database) :
         AssertCode(await doctor.GetAsync("/api/admin/auth/me"), HttpStatusCode.Unauthorized);
     }
 
+    /// <summary>The real Clinic endpoint takes the doctor's schedule lock exclusively, so it cannot slip between the check and the commit.</summary>
+    [Fact]
+    public async Task Doctor_deactivation_waits_for_an_authorized_doctor_scoped_commit_and_then_ends_the_scope()
+    {
+        var (a, _) = await TwoDoctorsAsync();
+        var observer = new PausingObserver();
+        await using var factory = DevFactory(configure: s => s.Replace(ServiceDescriptor.Singleton<ICalendarBlockObserver>(observer)));
+        using var admin = await StaffAsync(factory, "admin.only", ["clinic_admin"]);
+        using var doctor = await StaffAsync(factory, "doctor.a", ["doctor"], a);
+
+        var request = CreateBlockAsync(doctor, a);
+        await observer.Reached.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        var deactivate = Task.Run(() => admin.SendAsync(HttpMethod.Post, $"/api/admin/doctors/{a}/deactivate", new { expectedVersion = 1 }), Ct);
+        await WaitForLockWaitAsync();
+        Assert.False(deactivate.IsCompleted);
+        observer.Continue.SetResult();
+
+        AssertCode(await request, HttpStatusCode.Created);
+        AssertCode(await deactivate, HttpStatusCode.OK);
+        AssertCode(await CreateBlockAsync(doctor, a, "2030-01-06T11:00", "2030-01-06T11:30"), HttpStatusCode.NotFound);
+        Assert.Equal(1, await ActiveBlocksAsync());
+    }
+
+    /// <summary>Same in-flight revocation, for the two appointment write transactions.</summary>
+    [Theory]
+    [InlineData("staff-booking")]
+    [InlineData("admin-op")]
+    public async Task A_role_revoked_while_an_appointment_write_is_in_flight_stops_the_commit(string operation)
+    {
+        await ArrangeEmptyDatabaseAsync();
+        var (doctor, service) = await SeedBookableAsync();
+        await using var factory = DevFactory();
+        var reference = await PublicBookingAsync(factory, doctor, service);
+        using var reception = await StaffAsync(factory, "reception.only", ["receptionist"]);
+        var staffId = (await RowsAsync("SELECT id::text FROM identity_access.staff_accounts")).Single();
+        var key = NewKey();
+
+        await using var blocker = await OpenConnectionAsync();
+        await using var held = await blocker.BeginTransactionAsync(Ct);
+        await ExecuteAsync(blocker, "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", ("key", $"{operation}:{Guid.Parse(staffId):N}:{key}"));
+        var request = operation == "admin-op"
+            ? StatusAsync(reception, reference, "checked_in", 1, key)
+            : WriteAsync(reception, "/api/admin/appointments",
+                new { doctorId = doctor, serviceId = service, startAtUtc = "2030-01-06T08:00:00Z", phone = Phone(702), patientName = "Synthetic Walk In" }, key);
+        await WaitForLockWaitAsync();
+        await ApplyAsync(factory, "reception.only", "revoke-role", "--role", "receptionist");
+        await held.CommitAsync(Ct);
+
+        AssertCode(await request, HttpStatusCode.Forbidden, "auth.forbidden");
+        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM booking.appointments"));
+        Assert.Equal(1, await ScalarAsync("SELECT version FROM booking.appointments"));
+        Assert.Equal(0, await ScalarAsync("SELECT count(*) FROM identity_access.access_audit WHERE outcome = 'allowed' AND actor_kind = 'staff'"));
+    }
+
     private async Task WaitForLockWaitAsync()
     {
         var deadline = DateTime.UtcNow.AddSeconds(30);
