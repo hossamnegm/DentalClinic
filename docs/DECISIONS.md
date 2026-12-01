@@ -622,7 +622,7 @@ access audit (EDHR-002A, Issue #39).
   transaction under a share lock on the account row (clinic configuration and booking settings included); each request
   reads session and roles from one snapshot; logout and access changes lock the row exclusively; the latter rotate the security stamp and,
   for owner changes, take one advisory lock so the last active owner cannot be removed; append-only
-  `identity_access.access_audit`, fail closed (`503 audit.unavailable`).
+  `identity_access.access_audit`, fail closed (`503 audit.unavailable`); `security_audit_events` becomes append-only too.
 - **Rollback:** the migration's Down refuses once any non-backfill role, revocation, link or audit evidence exists.
   After activation, deploying older application code is **unsafe**: it authorizes by the legacy column, which would give
   every account (including doctor, receptionist and owner accounts) full `clinic_admin` access.

@@ -35,7 +35,7 @@ public sealed class AccessAuditTests(PostgresDatabaseFixture database) : StaffTe
     private const string Audit = "/api/admin/audit/access";
 
     [Fact]
-    public async Task Reads_changes_and_denials_are_audited_without_personal_data_and_the_rows_are_append_only()
+    public async Task Reads_changes_and_denials_are_audited_without_personal_data_and_both_audit_tables_are_append_only()
     {
         await ArrangeEmptyDatabaseAsync();
         var (doctor, service) = await SeedBookableAsync();
@@ -71,11 +71,26 @@ public sealed class AccessAuditTests(PostgresDatabaseFixture database) : StaffTe
         }
 
         Assert.Contains(appointment, everything, StringComparison.Ordinal);
-        foreach (var sql in new[] { "UPDATE identity_access.access_audit SET outcome = 'allowed'", "DELETE FROM identity_access.access_audit" })
+        // Sign-in, logout and owner-CLI events are still recorded, and neither table can be changed or emptied row by row.
+        AssertCode(await admin.LogoutAsync(), HttpStatusCode.NoContent);
+        Assert.Equal(0, (await CliAsync(factory, "disable", "--username", "admin.only")).ExitCode);
+        const string Events = "SELECT event_type FROM identity_access.security_audit_events " +
+                              "WHERE event_type IN ('account_provisioned', 'login_succeeded', 'logout', 'account_disabled') ORDER BY 1";
+        Assert.Equal(["account_disabled", "account_provisioned", "login_succeeded", "logout"], await RowsAsync(Events));
+        var history = await RowsAsync("SELECT row_to_json(e)::text FROM identity_access.security_audit_events e ORDER BY 1");
+        foreach (var sql in new[]
+                 {
+                     "UPDATE identity_access.access_audit SET outcome = 'allowed'",
+                     "DELETE FROM identity_access.access_audit",
+                     "UPDATE identity_access.security_audit_events SET event_type = 'logout'",
+                     "DELETE FROM identity_access.security_audit_events",
+                 })
         {
             var refused = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(sql));
             Assert.Equal(PostgresErrorCodes.RestrictViolation, refused.SqlState);
         }
+
+        Assert.Equal(history, await RowsAsync("SELECT row_to_json(e)::text FROM identity_access.security_audit_events e ORDER BY 1"));
 
         var freeText = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(
             "INSERT INTO identity_access.access_audit VALUES (gen_random_uuid(), now(), 'host_operator', NULL, NULL, NULL, 'read', NULL, NULL, 'allowed', NULL, 'Patient Name')"));

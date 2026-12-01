@@ -32,7 +32,7 @@ enforcement, the security audit trail and the access audit (see
 | `staff_sessions` | SHA-256 of the session token, security stamp at sign-in, idle and absolute expiry, revocation |
 | `staff_role_assignments` | role history; at most one active row per (account, role) |
 | `staff_doctor_links` | link history; at most one active link per account and per doctor |
-| `security_audit_events` | sign-in and account events (CHECK-listed) |
+| `security_audit_events` | sign-in and account events (CHECK-listed); append-only (trigger refuses UPDATE/DELETE) |
 | `access_audit` | append-only (trigger refuses UPDATE/DELETE): actor, session, permission, action, resource id, outcome, route template, short code |
 
 ## HTTP API (`/api/admin`)
@@ -98,7 +98,8 @@ The account keeps `clinic_admin` (and so manages all blocks and books appointmen
 ## Rollout runbook (`StaffPermissions`)
 1. Back up the database and verify the backup restores.
 2. Stop the application. Migrations never run at startup. The runtime database role must not own
-   `identity_access.access_audit` or hold `TRUNCATE`/DDL on it (the append-only trigger covers `UPDATE` and `DELETE`).
+   `identity_access.access_audit` or `security_audit_events`, or hold `TRUNCATE`/DDL on them (the append-only triggers
+   cover `UPDATE` and `DELETE`).
 3. `dotnet ef database update --project src/backend/Modules/IdentityAccess --startup-project src/backend/DentalClinic.Api --context IdentityAccessDbContext`
 4. Deploy the new application. Existing accounts and live sessions behave as before (`clinic_admin`).
 5. Check `admin show-access` for each account. Only then bootstrap an owner and grant other roles.

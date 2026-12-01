@@ -177,6 +177,19 @@ namespace DentalClinic.Modules.IdentityAccess.Persistence.Migrations
                     BEFORE UPDATE OR DELETE ON identity_access.access_audit
                     FOR EACH ROW EXECUTE FUNCTION identity_access.access_audit_append_only();
                 """);
+
+            // The sign-in and account event history becomes append-only too. Existing rows stay; INSERT is unaffected.
+            migrationBuilder.Sql(
+                """
+                CREATE FUNCTION identity_access.security_audit_events_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    RAISE EXCEPTION 'identity_access.security_audit_events is append-only' USING ERRCODE = 'restrict_violation';
+                END;
+                $$;
+                CREATE TRIGGER tr_security_audit_events_append_only
+                    BEFORE UPDATE OR DELETE ON identity_access.security_audit_events
+                    FOR EACH ROW EXECUTE FUNCTION identity_access.security_audit_events_append_only();
+                """);
         }
 
         /// <inheritdoc />
@@ -232,6 +245,13 @@ namespace DentalClinic.Modules.IdentityAccess.Persistence.Migrations
                 sql: "event_type IN ('account_provisioned', 'password_reset', 'account_disabled', 'account_enabled', 'sessions_revoked', 'login_succeeded', 'login_failed_unknown_user', 'login_failed_bad_password', 'login_locked_out', 'login_rejected_locked', 'login_rejected_disabled', 'logout', 'session_rejected')");
 
             migrationBuilder.Sql("DROP FUNCTION identity_access.access_audit_append_only();");
+
+            // security_audit_events stays (it predates this migration); only its new trigger goes.
+            migrationBuilder.Sql(
+                """
+                DROP TRIGGER tr_security_audit_events_append_only ON identity_access.security_audit_events;
+                DROP FUNCTION identity_access.security_audit_events_append_only();
+                """);
         }
     }
 }

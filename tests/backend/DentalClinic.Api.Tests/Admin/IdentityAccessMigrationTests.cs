@@ -41,6 +41,9 @@ public sealed partial class IdentityAccessMigrationTests(PostgresDatabaseFixture
             "SELECT row_to_json(a)::text FROM identity_access.staff_accounts a UNION ALL SELECT row_to_json(s)::text FROM identity_access.staff_sessions s " +
             "UNION ALL SELECT row_to_json(e)::text FROM identity_access.security_audit_events e ORDER BY 1";
         var before = await QueryStringsAsync(connection, Snapshot);
+        const string SecurityGuard =
+            "SELECT tgname::text FROM pg_trigger WHERE tgname = 'tr_security_audit_events_append_only' " +
+            "UNION ALL SELECT proname::text FROM pg_proc WHERE proname = 'security_audit_events_append_only' ORDER BY 1";
 
         for (var round = 0; round < 2; round++) // apply, roll back (allowed), re-apply
         {
@@ -55,10 +58,25 @@ public sealed partial class IdentityAccessMigrationTests(PostgresDatabaseFixture
             Assert.Equal(0, await CountRowsAsync(connection, "identity_access.staff_doctor_links"));
             Assert.Equal(0, await CountRowsAsync(connection, "identity_access.access_audit"));
 
+            // The event recorded BEFORE the upgrade can no longer be changed or removed.
+            Assert.Equal(["security_audit_events_append_only", "tr_security_audit_events_append_only"], await QueryStringsAsync(connection, SecurityGuard));
+            foreach (var change in new[]
+                     {
+                         "UPDATE identity_access.security_audit_events SET event_type = 'logout'",
+                         "DELETE FROM identity_access.security_audit_events",
+                     })
+            {
+                var refused = await Assert.ThrowsAsync<PostgresException>(() => RunAsync(connection, change));
+                Assert.Contains("security_audit_events is append-only", refused.MessageText, StringComparison.Ordinal);
+            }
+
+            Assert.Equal(before, await QueryStringsAsync(connection, Snapshot));
+
             if (round == 0)
             {
                 await migrator.MigrateAsync(Migration, cancellationToken: Ct);
                 Assert.Equal(before, await QueryStringsAsync(connection, Snapshot));
+                Assert.Empty(await QueryStringsAsync(connection, SecurityGuard));
                 Assert.Equal(["__ef_migrations_history", "security_audit_events", "staff_accounts", "staff_sessions"],
                     await QueryStringsAsync(connection, "SELECT tablename FROM pg_tables WHERE schemaname = 'identity_access' ORDER BY tablename"));
             }

@@ -102,8 +102,11 @@ If a required row cannot be written, the request answers `503 audit.unavailable`
 
 The owner reads the audit at `/admin/audit` (or `GET /api/admin/audit/access`).
 
-**Production readiness control.** The trigger refuses `UPDATE` and `DELETE` only. The database role the application runs
-as must not own the table or hold `TRUNCATE` or any DDL privilege; privileged maintenance uses a separate role.
+Both `access_audit` and `security_audit_events` (sign-in and account events) are append-only: a database trigger
+refuses `UPDATE` and `DELETE`.
+
+**Production readiness control.** The triggers do not cover `TRUNCATE`. The database role the application runs as must
+not own either table or hold `TRUNCATE` or any DDL privilege; privileged maintenance uses a separate role.
 
 Not written to `access_audit`:
 
