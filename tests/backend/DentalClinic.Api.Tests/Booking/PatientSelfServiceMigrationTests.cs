@@ -77,7 +77,7 @@ public sealed class PatientSelfServiceMigrationTests(PostgresDatabaseFixture dat
             ("a", appointment));
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => booking.GetService<IMigrator>().MigrateAsync(BookingBefore, cancellationToken: Ct));
         Assert.Contains("Cannot roll back PatientSelfService", FindPostgresException(refused)?.MessageText ?? refused.Message, StringComparison.Ordinal);
-        Assert.Equal(["20261125142452_StaffBooking", "20261126095722_BookingSettings", "20261126154444_AppointmentOperations"], await booking.Database.GetPendingMigrationsAsync(Ct)); // only the empty later migrations rolled back
+        Assert.Equal(["20261125142452_StaffBooking", "20261126095722_BookingSettings", "20261126154444_AppointmentOperations", "20261201092926_AppointmentSubjects"], await booking.Database.GetPendingMigrationsAsync(Ct)); // only the empty later migrations rolled back
         Assert.Equal(["2"], await QueryStringsAsync(connection, "SELECT count(*)::text FROM booking.appointment_history"));
     }
 
