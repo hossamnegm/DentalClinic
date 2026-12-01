@@ -1,3 +1,4 @@
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using DentalClinic.Modules.IdentityAccess.Domain;
 using DentalClinic.Modules.IdentityAccess.Persistence;
 using Microsoft.AspNetCore.Antiforgery;
@@ -10,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using System.Data;
 
 namespace DentalClinic.Modules.IdentityAccess.Auth;
 
@@ -18,8 +20,12 @@ public static class AdminAuthentication
 {
     public const string Scheme = "DentalClinicAdmin";
 
-    /// <summary>Authorization policy required by every private <c>/api/admin</c> endpoint (host applies it to the group).</summary>
-    public const string PolicyName = "clinic_admin";
+    /// <summary>
+    /// Authorization policy the host applies to the whole <c>/api/admin</c> group (EDHR-002A): an authenticated staff
+    /// session AND the endpoint's own declared <see cref="Contracts.StaffEndpointAccess"/> (one permission, or a session
+    /// exception). Replaces the former single <c>clinic_admin</c> role policy.
+    /// </summary>
+    public const string PolicyName = "staff_endpoint_access";
 
     /// <summary>
     /// <c>__Host-</c> prefix: the browser accepts it only with <c>Secure</c>, <c>Path=/</c> and no <c>Domain</c>, so it is
@@ -57,8 +63,8 @@ public static class AdminAuthentication
             OnValidatePrincipal = context => context.HttpContext.RequestServices.GetRequiredService<AdminSessionValidator>().ValidateAsync(context),
             OnRedirectToLogin = context => WriteProblemAsync(context.HttpContext, StatusCodes.Status401Unauthorized,
                 "auth.unauthenticated", "Sign-in required.", "Sign in to the admin portal to continue."),
-            OnRedirectToAccessDenied = context => WriteProblemAsync(context.HttpContext, StatusCodes.Status403Forbidden,
-                "auth.forbidden", "Access denied.", "Your account does not have access to this resource."),
+            // Audited denial (EDHR-002A): 403 auth.forbidden, or 503 audit.unavailable when the audit cannot be written.
+            OnRedirectToAccessDenied = context => Access.StaffAccessDenial.WriteForbiddenAsync(context.HttpContext),
             OnRedirectToLogout = _ => Task.CompletedTask,
             OnRedirectToReturnUrl = _ => Task.CompletedTask,
         };
@@ -156,13 +162,28 @@ public static class AdminAuthentication
     }
 }
 
+/// <summary>Test seam: runs between the session/account read and the role/link read of one request.</summary>
+internal interface ISessionReadObserver
+{
+    Task AfterSessionReadAsync(CancellationToken cancellationToken);
+}
+
+internal sealed class NoOpSessionReadObserver : ISessionReadObserver
+{
+    public Task AfterSessionReadAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
 /// <summary>
 /// Runs on every authenticated admin request (cookie <c>OnValidatePrincipal</c>). The session must exist, not be
-/// revoked or expired (idle and absolute), its account must be active with the same security stamp and role.
-/// Otherwise the principal is rejected and the cookie removed. Idle expiry slides, throttled to one write per minute.
+/// revoked or expired (idle and absolute), its account must be active with the same security stamp, and (EDHR-002A) the
+/// account must hold at least one active known role. Otherwise the principal is rejected and the cookie removed. Idle
+/// expiry slides, throttled to one write per minute. On success the CURRENT roles, permissions and doctor link are
+/// loaded from the database into <see cref="StaffAccessSnapshot"/> (<c>HttpContext.Items</c>): the only authority for
+/// authorization decisions in this request; the legacy <c>role</c> column and any cookie claim are ignored.
 /// </summary>
 internal sealed partial class AdminSessionValidator(
-    IdentityAccessDbContext db, IOptions<AdminAuthOptions> options, TimeProvider clock, ILogger<AdminSessionValidator> logger)
+    IdentityAccessDbContext db, IOptions<AdminAuthOptions> options, TimeProvider clock, ISessionReadObserver observer,
+    ILogger<AdminSessionValidator> logger)
 {
     private static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
 
@@ -171,6 +192,9 @@ internal sealed partial class AdminSessionValidator(
         var principal = context.Principal;
         var hash = principal is null ? null : AdminSignInService.TokenHash(principal);
         var now = clock.GetUtcNow().UtcDateTime;
+        // Session, account, stamp, roles and doctor link are read from ONE snapshot (REPEATABLE READ, nothing written in
+        // it): a role change committing in between cannot hand its new permissions to the old cookie it invalidates.
+        await using var read = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, context.HttpContext.RequestAborted);
         var found = hash is null
             ? null
             : await db.StaffSessions
@@ -182,9 +206,18 @@ internal sealed partial class AdminSessionValidator(
         var valid = found is not null
                     && found.Session.IsUsable(now)
                     && found.Account.IsActive
-                    && found.Account.Role == StaffRoles.ClinicAdmin
                     && string.Equals(found.Account.SecurityStamp, found.Session.SecurityStamp, StringComparison.Ordinal)
                     && string.Equals(stamp, found.Account.SecurityStamp, StringComparison.Ordinal);
+        StaffAccessSnapshot? snapshot = null;
+        if (valid)
+        {
+            await observer.AfterSessionReadAsync(context.HttpContext.RequestAborted);
+            var (roles, doctorId) = await Access.StaffAccessLoader.LoadAsync(db, found!.Account.Id, context.HttpContext.RequestAborted);
+            snapshot = Access.StaffAccessLoader.Snapshot(found.Account.Id, found.Session.Id, roles, doctorId);
+            valid = snapshot is not null; // zero roles: authenticates to nothing (default-deny)
+        }
+
+        await read.CommitAsync(context.HttpContext.RequestAborted); // the writes below are outside the snapshot
 
         if (!valid)
         {
@@ -207,6 +240,7 @@ internal sealed partial class AdminSessionValidator(
         }
 
         context.HttpContext.Items[typeof(StaffSession)] = found.Session;
+        context.HttpContext.Items[StaffAccessSnapshot.ItemsKey] = snapshot;
     }
 
     /// <summary>

@@ -28,6 +28,7 @@ public static class ClinicModule
         // Clinic-owned read contract for other modules (DentalClinic.Modules.Clinic.Contracts).
         services.AddScoped<IClinicScheduleReader, ClinicScheduleReader>();
         services.AddScoped<IClinicDirectory, ClinicDirectory>();
+        services.AddScoped<IClinicDoctorStatusReader, ClinicDirectory>(); // EDHR-002A: doctor links and doctor-scoped blocks
 
         // MVP-007 staff configuration (DEC-020).
         services.AddOptions<ClinicAdminOptions>()

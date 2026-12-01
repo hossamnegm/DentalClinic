@@ -9,6 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using DentalClinic.Modules.IdentityAccess.Contracts;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace DentalClinic.Modules.Clinic.Features.Admin;
 
@@ -31,6 +33,9 @@ internal abstract record ClinicOutcome
     public sealed record Ok(int Status, object? Body, bool Replayed = false) : ClinicOutcome;
 
     public sealed record Failed(ClinicFailure Failure, IReadOnlyList<BookedInterval>? Affected = null) : ClinicOutcome;
+
+    /// <summary>EDHR-002A: the session/account no longer grants clinic.configure (revalidated in the transaction).</summary>
+    public sealed record Forbidden : ClinicOutcome;
 }
 
 /// <summary>Test seam: runs inside each attempt after the changes are staged, just before they are saved and committed.</summary>
@@ -109,7 +114,8 @@ internal sealed class ClinicCommandContext(ClinicDbContext db, IFutureAppointmen
 }
 
 /// <summary>
-/// Runs one staff configuration command (MVP-007, DEC-020): optional idempotency, the command body (which takes its
+/// Runs one staff configuration command (MVP-007, DEC-020): current access revalidated first (EDHR-002A: account row
+/// share-locked until commit, before any business lock; replays too), optional idempotency, the command body (which takes its
 /// locks through <see cref="ClinicCommandContext"/>), the audit rows and the change in ONE transaction. 23P01 on the
 /// working-hours exclusion constraint → overlap; 40P01 → the whole transaction is retried (bounded); anything else
 /// rolls back and propagates (500 without details).
@@ -125,11 +131,11 @@ internal sealed partial class ClinicAdminRunner(
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public async Task<ClinicOutcome> RunAsync(
-        string operation, Guid staffAccountId, string? idempotencyKey, byte[]? fingerprint,
+        string operation, Guid staffAccountId, Guid sessionId, string? idempotencyKey, byte[]? fingerprint,
         Func<ClinicCommandContext, CancellationToken, Task<ClinicOutcome>> body, CancellationToken cancellationToken)
     {
         return await RetryAsync(
-            attempt => AttemptAsync(operation, staffAccountId, idempotencyKey, fingerprint, body, cancellationToken),
+            attempt => AttemptAsync(operation, staffAccountId, sessionId, idempotencyKey, fingerprint, body, cancellationToken),
             delay => Task.Delay(delay, cancellationToken),
             number => LogDeadlock(logger, operation, number));
     }
@@ -161,13 +167,20 @@ internal sealed partial class ClinicAdminRunner(
     }
 
     private async Task<ClinicOutcome> AttemptAsync(
-        string operation, Guid staffAccountId, string? idempotencyKey, byte[]? fingerprint,
+        string operation, Guid staffAccountId, Guid sessionId, string? idempotencyKey, byte[]? fingerprint,
         Func<ClinicCommandContext, CancellationToken, Task<ClinicOutcome>> body, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ClinicDbContext>();
         var appointments = scope.ServiceProvider.GetRequiredService<IFutureAppointmentReader>();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var access = await scope.ServiceProvider.GetRequiredService<IStaffAccessGuard>()
+            .RevalidateAsync(staffAccountId, sessionId, transaction.GetDbTransaction(), cancellationToken);
+        if (access?.Has(StaffPermissions.ClinicConfigure) != true)
+        {
+            return new ClinicOutcome.Forbidden();
+        }
+
         var now = clock.GetUtcNow().UtcDateTime;
 
         if (idempotencyKey is not null)

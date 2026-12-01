@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpEvent, HttpInterceptorFn } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { CanActivateFn, Router, UrlTree } from '@angular/router';
+import { ActivatedRouteSnapshot, CanActivateFn, Router, UrlTree } from '@angular/router';
 import { Observable, catchError, firstValueFrom, from, switchMap, throwError } from 'rxjs';
 
 /** GET /api/admin/auth/me and POST /api/admin/auth/login (200). */
@@ -9,7 +9,25 @@ export interface AdminSession {
   readonly displayName: string;
   readonly roles: readonly string[];
   readonly sessionExpiresAtUtc: string;
+  /** Effective permissions from the server (EDHR-002A). The UI uses them only to hide what the server would refuse. */
+  readonly permissions: readonly AdminPermission[];
+  readonly linkedDoctorId: string | null;
+  /** Whose manual calendar blocks the account may create or release. */
+  readonly calendarBlockScope: 'all' | 'own' | 'none';
 }
+
+export type AdminPermission =
+  | 'appointments.read'
+  | 'appointments.manage'
+  | 'appointments.progress'
+  | 'calendar.blocks.manage'
+  | 'clinic.configure'
+  | 'booking.configure'
+  | 'reports.read'
+  | 'accounts.manage'
+  | 'audit.read';
+
+export const FORBIDDEN_URL = '/admin/forbidden';
 
 export type LoginOutcome = 'ok' | 'invalid' | 'rate_limited' | 'rejected' | 'unavailable';
 
@@ -42,6 +60,7 @@ export class AdminAuth {
   private csrfToken: string | null = null;
   private pendingCsrf: Promise<string> | null = null;
   private pendingCheck: Promise<boolean> | null = null;
+  private pendingRefresh: Promise<void> | null = null;
 
   readonly session = this.sessionState.asReadonly();
   readonly signedIn = computed(() => this.sessionState() !== null);
@@ -111,6 +130,31 @@ export class AdminAuth {
     void this.router.navigate(['/admin/login'], { queryParams: { returnUrl }, replaceUrl: true });
   }
 
+  /** True only when the server said the signed-in account holds this permission (default deny). */
+  can(permission: AdminPermission): boolean {
+    return this.sessionState()?.permissions?.includes(permission) ?? false;
+  }
+
+  /**
+   * After a `403 auth.forbidden`: asks the server what this account may do NOW. When the current page needs a permission
+   * that is gone (or access cannot be confirmed), it is left, which drops the data it holds.
+   */
+  refreshPermissions(): Promise<void> {
+    this.pendingRefresh ??= firstValueFrom(this.http.get<AdminSession>(ME_URL))
+      .then(async (session) => {
+        if (!this.signedIn()) return;
+        this.sessionState.set(session);
+        const needed = requiredPermission(this.router.routerState.snapshot.root);
+        if (needed && !this.can(needed)) await this.router.navigateByUrl(FORBIDDEN_URL, { replaceUrl: true });
+      })
+      .catch(async (error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.status === 401) this.handleSessionEnded();
+        else if (this.signedIn()) await this.router.navigateByUrl(FORBIDDEN_URL, { replaceUrl: true });
+      })
+      .finally(() => (this.pendingRefresh = null));
+    return this.pendingRefresh;
+  }
+
   /** The in-memory anti-forgery request token for state-changing admin requests. */
   currentCsrfToken(): string | null {
     return this.csrfToken;
@@ -160,7 +204,11 @@ export const adminHttpInterceptor: HttpInterceptorFn = (request, next) => {
         : from(auth.ensureCsrfToken()).pipe(switchMap((fresh) => next(request.clone({ setHeaders: { [CSRF_HEADER]: fresh } }))));
   return outgoing.pipe(
     catchError((error: unknown) => {
-      if (!passive && error instanceof HttpErrorResponse && error.status === 401) auth.handleSessionEnded();
+      if (!passive && error instanceof HttpErrorResponse) {
+        if (error.status === 401) auth.handleSessionEnded();
+        // Only an access refusal: antiforgery/origin rejections are also 403 but say nothing about permissions.
+        else if (error.status === 403 && error.error?.code === 'auth.forbidden') void auth.refreshPermissions();
+      }
       return throwError(() => error);
     }),
   );
@@ -172,6 +220,27 @@ export const adminAuthGuard: CanActivateFn = async (_route, state): Promise<bool
   const router = inject(Router);
   if (await auth.ensureSession()) return true;
   return router.createUrlTree(['/admin/login'], { queryParams: { returnUrl: safeAdminReturnUrl(state.url) } });
+};
+
+/** The permission the active route (deepest `data.permission`) needs, if any. */
+function requiredPermission(route: ActivatedRouteSnapshot): AdminPermission | null {
+  let needed: AdminPermission | null = null;
+  for (let current: ActivatedRouteSnapshot | null = route; current; current = current.firstChild) {
+    needed = (current.data['permission'] as AdminPermission | undefined) ?? needed;
+  }
+  return needed;
+}
+
+/**
+ * UX guard for a route with `data.permission`: without it the "no permission" page opens and the target component is
+ * never created, so no protected data is requested. The server refuses those requests regardless.
+ */
+export const adminPermissionGuard: CanActivateFn = async (route): Promise<boolean | UrlTree> => {
+  const auth = inject(AdminAuth);
+  const router = inject(Router);
+  if (!(await auth.ensureSession())) return true; // adminAuthGuard sends signed-out users to the login page
+  const needed = route.data['permission'] as AdminPermission | undefined;
+  return !needed || auth.can(needed) ? true : router.createUrlTree([FORBIDDEN_URL]);
 };
 
 /** The login page is pointless when already signed in. */

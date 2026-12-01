@@ -86,7 +86,12 @@ export function clinicError(error: unknown): { message: string; stale: boolean; 
       return { message: 'غيّر شخص آخر هذا العنصر بعد تحميله. أعد التحميل ثم حاول مجددًا.', stale: true, references };
     case 'clinic.change_affects_bookings':
       return {
-        message: `هذا التغيير يُبطل ${typeof count === 'number' ? count : ''} موعدًا قادمًا. ألغِ هذه المواعيد أو انقلها أولًا من صفحة المواعيد ثم أعد المحاولة.`,
+        // The server lists references only for accounts that may read appointments (EDHR-002A).
+        message: `هذا التغيير يُبطل ${typeof count === 'number' ? count : ''} موعدًا قادمًا. ${
+          references.length
+            ? 'ألغِ هذه المواعيد أو انقلها أولًا من صفحة المواعيد ثم أعد المحاولة.'
+            : 'اطلب ممن لديه صلاحية المواعيد إلغاءها أو نقلها أولًا ثم أعد المحاولة.'
+        }`,
         stale: false,
         references,
       };

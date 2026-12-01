@@ -4,7 +4,7 @@
 - Runs Claude Code GitHub Action when a trusted owner or ChatGPT connector raises an explicitly approved issue containing both **@claude** and **[dentalclinic:approved-task]**.
 - Responds to a trusted @claude mention in issue comments, PR inline comments, or PR review bodies.
 - Does not merge, deploy, or invoke an independent AI reviewer. See CLAUDE.md for development rules.
-- A separate ChatGPT automation checks non-draft PRs once an hour, reviews code against the documentation, and can leave GitHub review feedback. It is not an instant event hook.
+- A separate ChatGPT automation checks PRs, including drafts, once an hour, reviews code against the documentation, and can leave GitHub review feedback. It is not an instant event hook.
 
 ## Required one-time owner setup
 1. Install/authorize the official Claude GitHub App for hossamnegm/DentalClinic.

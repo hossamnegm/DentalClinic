@@ -36,6 +36,7 @@ public sealed class ApiSurfaceTests
                 "GET /api/admin/appointments/immediate-slots",
                 "GET /api/admin/appointments/{reference}",
                 "GET /api/admin/appointments/{reference}/reschedule-options",
+                "GET /api/admin/audit/access",
                 "GET /api/admin/auth/csrf",
                 "GET /api/admin/auth/me",
                 "GET /api/admin/booking-settings",

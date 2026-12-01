@@ -4,12 +4,23 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { AdminAppointment, AdminAppointmentPage } from '../features/admin/appointments/admin-appointments-api';
 import { AdminSession } from '../features/admin/auth/admin-auth';
 
-/** Fictional test data only. */
+/** Fictional test data only: a clinic_admin account (the compatibility role). */
 export const TEST_SESSION: AdminSession = {
   username: 'owner.test',
   displayName: 'Test Owner',
   roles: ['clinic_admin'],
   sessionExpiresAtUtc: '2030-01-05T18:00:00Z',
+  permissions: [
+    'appointments.read',
+    'appointments.manage',
+    'appointments.progress',
+    'calendar.blocks.manage',
+    'clinic.configure',
+    'booking.configure',
+    'reports.read',
+  ],
+  linkedDoctorId: null,
+  calendarBlockScope: 'all',
 };
 
 export async function settle(): Promise<void> {

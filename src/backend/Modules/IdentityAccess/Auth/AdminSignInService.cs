@@ -11,7 +11,7 @@ namespace DentalClinic.Modules.IdentityAccess.Auth;
 
 internal abstract record SignInResult
 {
-    public sealed record Succeeded(ClaimsPrincipal Principal, StaffAccount Account, DateTime SessionExpiresAtUtc) : SignInResult;
+    public sealed record Succeeded(ClaimsPrincipal Principal, StaffAccount Account, DateTime SessionExpiresAtUtc, Contracts.StaffAccessSnapshot Access) : SignInResult;
 
     /// <summary>Wrong username, wrong password, locked or disabled: deliberately indistinguishable to the caller.</summary>
     public sealed record Failed : SignInResult;
@@ -81,6 +81,16 @@ internal sealed partial class AdminSignInService(
             return new SignInResult.Failed();
         }
 
+        // EDHR-002A default-deny: an account without an active known role can sign in to nothing. Same answer and
+        // similar timing as every other failure (no enumeration); the failed-attempt counter is not touched.
+        var (roles, linkedDoctorId) = await Access.StaffAccessLoader.LoadAsync(db, account.Id, cancellationToken);
+        if (Access.StaffAccessLoader.Snapshot(account.Id, Guid.Empty, roles, linkedDoctorId) is null)
+        {
+            hasher.VerifyHashedPassword(account, DummyHash.Value, password);
+            await AuditAsync(AuditEvents.LoginRejectedNoRole, account.Id, null, now, transaction, cancellationToken);
+            return new SignInResult.Failed();
+        }
+
         var verification = account.PasswordHash.Length == 0
             ? PasswordVerificationResult.Failed
             : hasher.VerifyHashedPassword(account, account.PasswordHash, password);
@@ -105,19 +115,25 @@ internal sealed partial class AdminSignInService(
         await AuditAsync(AuditEvents.LoginSucceeded, account.Id, session.Id, now, transaction, cancellationToken);
 
         LogSignedIn(logger, account.Id, session.Id);
+        // No role or permission claim (EDHR-002A): authorization reads the CURRENT database roles on every request.
         var identity = new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.NameIdentifier, account.Id.ToString()),
                 new Claim(ClaimTypes.Name, account.Username),
-                new Claim(ClaimTypes.Role, account.Role),
                 new Claim(AdminClaims.SessionToken, Convert.ToBase64String(token)),
                 new Claim(AdminClaims.SecurityStamp, account.SecurityStamp),
             ],
             AdminAuthentication.Scheme);
-        return new SignInResult.Succeeded(new ClaimsPrincipal(identity), account, absolute);
+        return new SignInResult.Succeeded(
+            new ClaimsPrincipal(identity), account, absolute, Access.StaffAccessLoader.Snapshot(account.Id, session.Id, roles, linkedDoctorId)!);
     }
 
-    /// <summary>Revokes the session behind <paramref name="principal"/> (logout).</summary>
+    /// <summary>
+    /// Revokes the session behind <paramref name="principal"/> (logout), with its audit row, in ONE transaction that first
+    /// locks the account row <c>FOR UPDATE</c> — the account-first protocol of every other access change. A staff write
+    /// already holding that row (<c>IStaffAccessGuard</c>) commits before logout returns; one that asks later is refused.
+    /// A repeated or concurrent logout changes and audits nothing.
+    /// </summary>
     public async Task RevokeAsync(ClaimsPrincipal principal, string reason, CancellationToken cancellationToken)
     {
         if (TokenHash(principal) is not { } hash)
@@ -126,15 +142,27 @@ internal sealed partial class AdminSignInService(
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
-        var session = await db.StaffSessions.SingleOrDefaultAsync(s => s.TokenHash == hash, cancellationToken);
+        var session = await db.StaffSessions.AsNoTracking().Where(s => s.TokenHash == hash)
+            .Select(s => new { s.Id, s.StaffAccountId })
+            .SingleOrDefaultAsync(cancellationToken);
         if (session is null)
         {
             return;
         }
 
-        session.Revoke(reason, now);
-        db.SecurityAuditEvents.Add(new SecurityAuditEvent(AuditEvents.Logout, session.StaffAccountId, session.Id, now));
-        await db.SaveChangesAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"SELECT id FROM identity_access.staff_accounts WHERE id = {session.StaffAccountId} FOR UPDATE", cancellationToken);
+        var revoked = await db.StaffSessions
+            .Where(s => s.Id == session.Id && s.RevokedAtUtc == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.RevokedAtUtc, now).SetProperty(s => s.RevokedReason, reason), cancellationToken);
+        if (revoked == 1)
+        {
+            db.SecurityAuditEvents.Add(new SecurityAuditEvent(AuditEvents.Logout, session.StaffAccountId, session.Id, now));
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
     }
 
     internal static byte[]? TokenHash(ClaimsPrincipal principal)

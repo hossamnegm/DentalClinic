@@ -4,8 +4,10 @@ using DentalClinic.Modules.Booking;
 using DentalClinic.Modules.Clinic;
 using DentalClinic.Modules.Clinic.Features.Provisioning;
 using DentalClinic.Modules.IdentityAccess;
+using DentalClinic.Modules.IdentityAccess.Access;
 using DentalClinic.Modules.IdentityAccess.Auth;
 using DentalClinic.Modules.IdentityAccess.Cli;
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using DentalClinic.Modules.Notifications;
 using DentalClinic.Modules.Patients;
 using System.Threading.RateLimiting;
@@ -66,8 +68,11 @@ if (AdminCli.IsAdminCommand(args))
 if (ClinicCli.IsClinicCommand(args))
 {
     Console.OutputEncoding = System.Text.Encoding.UTF8; // Arabic names in the plan
+    // EDHR-002A: the actor must be an ACTIVE account whose current roles grant clinic.configure (not a legacy role check).
     return await ClinicCli.RunAsync(
-        args, app.Services, (username, ct) => AdminCli.FindActiveAdminIdAsync(app.Services, username, ct), Console.Out, CancellationToken.None);
+        args, app.Services,
+        (username, ct) => AdminCli.FindActiveStaffWithPermissionAsync(app.Services, username, StaffPermissions.ClinicConfigure, ct),
+        Console.Out, CancellationToken.None);
 }
 
 // Unhandled exceptions and bare error status codes (404, 405, ...) become RFC 9457 problem+json
@@ -104,12 +109,15 @@ api.MapClinicEndpoints()
    .MapNotificationsEndpoints()
    .MapIdentityAccessEndpoints();
 
-// Private staff API: DEFAULT-DENY. Every endpoint mapped here requires the clinic_admin policy unless it explicitly
-// opts out (only /api/admin/auth/csrf and /api/admin/auth/login do). Tests enumerate this group to enforce it.
-var admin = api.MapGroup("/admin").RequireAuthorization(AdminAuthentication.PolicyName);
+// Private staff API: DEFAULT-DENY (EDHR-002A). Every endpoint mapped here must declare exactly one StaffEndpointAccess:
+// one permission, an authenticated-session exception (me, logout) or an anonymous exception (csrf, login only). The
+// group policy evaluates it against the CURRENT database roles; an undeclared endpoint is denied, and the host refuses
+// to start while one exists. Tests enumerate this group to enforce it.
+var admin = api.MapGroup("/admin").RequireStaffEndpointAccess();
 admin.MapIdentityAccessAdminEndpoints()
      .MapBookingAdminEndpoints()
      .MapClinicAdminEndpoints();
+StaffEndpointAccessValidation.EnsureValid(app);
 
 await app.RunAsync();
 return 0;

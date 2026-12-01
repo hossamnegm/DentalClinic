@@ -23,6 +23,96 @@ namespace DentalClinic.Modules.IdentityAccess.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("DentalClinic.Modules.IdentityAccess.Domain.AccessAuditRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("actor_kind");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("detail");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at_utc");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("outcome");
+
+                    b.Property<string>("Permission")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("permission");
+
+                    b.Property<Guid?>("ResourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resource_id");
+
+                    b.Property<string>("ResourceType")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("resource_type");
+
+                    b.Property<string>("Route")
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("route");
+
+                    b.Property<Guid?>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<Guid?>("StaffAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_account_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_access_audit");
+
+                    b.HasIndex("OccurredAtUtc")
+                        .HasDatabaseName("ix_access_audit_occurred_at_utc");
+
+                    b.HasIndex("ResourceType", "ResourceId")
+                        .HasDatabaseName("ix_access_audit_resource_type_resource_id");
+
+                    b.HasIndex("StaffAccountId", "OccurredAtUtc")
+                        .HasDatabaseName("ix_access_audit_staff_account_id_occurred_at_utc");
+
+                    b.ToTable("access_audit", "identity_access", t =>
+                        {
+                            t.HasCheckConstraint("ck_access_audit_action", "action IN ('request', 'list', 'read', 'create', 'release', 'status_change', 'cancel', 'reschedule', 'grant_role', 'revoke_role', 'link_doctor', 'unlink_doctor', 'bootstrap_owner', 'provision_account', 'disable_account', 'enable_account', 'reset_password', 'revoke_sessions')");
+
+                            t.HasCheckConstraint("ck_access_audit_actor", "(actor_kind = 'staff' AND staff_account_id IS NOT NULL) OR actor_kind = 'host_operator'");
+
+                            t.HasCheckConstraint("ck_access_audit_detail", "detail IS NULL OR detail ~ '^[a-z0-9_.:-]{1,64}$'");
+
+                            t.HasCheckConstraint("ck_access_audit_outcome", "outcome IN ('allowed', 'denied')");
+
+                            t.HasCheckConstraint("ck_access_audit_permission", "permission IS NULL OR permission ~ '^[a-z][a-z.]{2,63}$'");
+
+                            t.HasCheckConstraint("ck_access_audit_resource_type", "resource_type IS NULL OR resource_type ~ '^[a-z_]{2,32}$'");
+
+                            t.HasCheckConstraint("ck_access_audit_route", "route IS NULL OR route ~ '^(GET|POST|PUT|DELETE|PATCH|CLI) [A-Za-z0-9/{}_.:-]{1,150}$'");
+                        });
+                });
+
             modelBuilder.Entity("DentalClinic.Modules.IdentityAccess.Domain.SecurityAuditEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -58,7 +148,7 @@ namespace DentalClinic.Modules.IdentityAccess.Persistence.Migrations
 
                     b.ToTable("security_audit_events", "identity_access", t =>
                         {
-                            t.HasCheckConstraint("ck_security_audit_events_type", "event_type IN ('account_provisioned', 'password_reset', 'account_disabled', 'account_enabled', 'sessions_revoked', 'login_succeeded', 'login_failed_unknown_user', 'login_failed_bad_password', 'login_locked_out', 'login_rejected_locked', 'login_rejected_disabled', 'logout', 'session_rejected')");
+                            t.HasCheckConstraint("ck_security_audit_events_type", "event_type IN ('account_provisioned', 'password_reset', 'account_disabled', 'account_enabled', 'sessions_revoked', 'login_succeeded', 'login_failed_unknown_user', 'login_failed_bad_password', 'login_locked_out', 'login_rejected_locked', 'login_rejected_disabled', 'logout', 'session_rejected', 'role_granted', 'role_revoked', 'doctor_linked', 'doctor_unlinked', 'owner_bootstrapped', 'login_rejected_no_role')");
                         });
                 });
 
@@ -143,6 +233,106 @@ namespace DentalClinic.Modules.IdentityAccess.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DentalClinic.Modules.IdentityAccess.Domain.StaffDoctorLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("DoctorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("doctor_id");
+
+                    b.Property<DateTime>("LinkedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("linked_at_utc");
+
+                    b.Property<Guid>("StaffAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_account_id");
+
+                    b.Property<DateTime?>("UnlinkedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unlinked_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_staff_doctor_links");
+
+                    b.HasIndex("DoctorId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_staff_doctor_links_active_doctor")
+                        .HasFilter("unlinked_at_utc IS NULL");
+
+                    b.HasIndex("StaffAccountId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_staff_doctor_links_active_account")
+                        .HasFilter("unlinked_at_utc IS NULL");
+
+                    b.ToTable("staff_doctor_links", "identity_access", t =>
+                        {
+                            t.HasCheckConstraint("ck_staff_doctor_links_doctor", "doctor_id <> '00000000-0000-0000-0000-000000000000'");
+
+                            t.HasCheckConstraint("ck_staff_doctor_links_unlinked", "unlinked_at_utc IS NULL OR unlinked_at_utc >= linked_at_utc");
+                        });
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.IdentityAccess.Domain.StaffRoleAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("GrantedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("granted_at_utc");
+
+                    b.Property<string>("GrantedBy")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("granted_by");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at_utc");
+
+                    b.Property<string>("RevokedBy")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("revoked_by");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("role");
+
+                    b.Property<Guid>("StaffAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_account_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_staff_role_assignments");
+
+                    b.HasIndex("Role")
+                        .HasDatabaseName("ix_staff_role_assignments_active_role")
+                        .HasFilter("revoked_at_utc IS NULL");
+
+                    b.HasIndex("StaffAccountId", "Role")
+                        .IsUnique()
+                        .HasDatabaseName("ux_staff_role_assignments_active")
+                        .HasFilter("revoked_at_utc IS NULL");
+
+                    b.ToTable("staff_role_assignments", "identity_access", t =>
+                        {
+                            t.HasCheckConstraint("ck_staff_role_assignments_granted_by", "granted_by IN ('migration', 'host_operator')");
+
+                            t.HasCheckConstraint("ck_staff_role_assignments_revocation", "(revoked_at_utc IS NULL AND revoked_by IS NULL) OR (revoked_at_utc >= granted_at_utc AND revoked_by = 'host_operator')");
+
+                            t.HasCheckConstraint("ck_staff_role_assignments_role", "role IN ('clinic_admin', 'owner', 'receptionist', 'doctor')");
+                        });
+                });
+
             modelBuilder.Entity("DentalClinic.Modules.IdentityAccess.Domain.StaffSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -205,6 +395,26 @@ namespace DentalClinic.Modules.IdentityAccess.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_staff_sessions_token_hash_length", "octet_length(token_hash) = 32");
                         });
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.IdentityAccess.Domain.StaffDoctorLink", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.IdentityAccess.Domain.StaffAccount", null)
+                        .WithMany()
+                        .HasForeignKey("StaffAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_doctor_links_staff_accounts_staff_account_id");
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.IdentityAccess.Domain.StaffRoleAssignment", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.IdentityAccess.Domain.StaffAccount", null)
+                        .WithMany()
+                        .HasForeignKey("StaffAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_role_assignments_staff_accounts_staff_account_id");
                 });
 
             modelBuilder.Entity("DentalClinic.Modules.IdentityAccess.Domain.StaffSession", b =>

@@ -1,10 +1,14 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using DentalClinic.Modules.Booking.Domain;
 using DentalClinic.Modules.Booking.Features.CreateAppointment;
 using DentalClinic.Modules.Booking.Persistence;
+using DentalClinic.Modules.Clinic.Contracts;
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -12,9 +16,21 @@ using Npgsql;
 namespace DentalClinic.Modules.Booking.Features.AdminCalendarBlocks;
 
 internal sealed record CreateBlockCommand(
-    Guid StaffAccountId, string IdempotencyKey, Guid DoctorId, DateTime StartAtUtc, DateTime EndAtUtc, string Reason, string TimeZoneId);
+    Guid StaffAccountId, string IdempotencyKey, Guid DoctorId, DateTime StartAtUtc, DateTime EndAtUtc, string Reason, string TimeZoneId)
+{
+    /// <summary>EDHR-002A: the staff session, revalidated (with the account) inside the transaction.</summary>
+    public Guid SessionId { get; init; }
 
-internal sealed record ReleaseBlockCommand(Guid StaffAccountId, Guid BlockId, int ExpectedVersion);
+    public string? Route { get; init; }
+}
+
+internal sealed record ReleaseBlockCommand(Guid StaffAccountId, Guid BlockId, int ExpectedVersion)
+{
+    /// <summary>EDHR-002A: the staff session, revalidated (with the account) inside the transaction.</summary>
+    public Guid SessionId { get; init; }
+
+    public string? Route { get; init; }
+}
 
 internal enum BlockFailure
 {
@@ -32,6 +48,12 @@ internal abstract record BlockOutcome
     public sealed record Succeeded(Guid BlockId, bool Replayed) : BlockOutcome;
 
     public sealed record Failed(BlockFailure Failure) : BlockOutcome;
+
+    /// <summary>EDHR-002A: the session/account no longer grants calendar.blocks.manage.</summary>
+    public sealed record Forbidden : BlockOutcome;
+
+    /// <summary>EDHR-002A: the target doctor is outside the caller's block scope; answered as not found.</summary>
+    public sealed record OutOfScope(Guid? BlockId) : BlockOutcome;
 }
 
 /// <summary>Test seam: runs inside the transaction after all writes were flushed, immediately before COMMIT.</summary>
@@ -57,6 +79,11 @@ internal sealed class NoOpCalendarBlockObserver : ICalendarBlockObserver
 ///   the committed release and is answered without a second history row (unique (block, action)).</item>
 /// </list>
 /// Deadlocks (40P01) retry the whole transaction, bounded; every other error propagates (nothing partial is committed).
+/// <para>EDHR-002A authorization, inside the same transaction and before any replay answer, in this lock order:
+/// (create only) the idempotency key lock → the staff account row in SHARE mode (<see cref="IStaffAccessGuard"/>: role,
+/// link, disable and revocation changes wait for this commit) → for an own-doctor scope, that doctor's
+/// <see cref="ClinicScheduleLock"/> in SHARED mode (deactivation takes it exclusively) → the block rows. The access audit
+/// row is written in this transaction too.</para>
 /// </summary>
 internal sealed partial class CalendarBlockHandler(
     IServiceScopeFactory scopes, ICalendarBlockObserver observer, TimeProvider clock, ILogger<CalendarBlockHandler> logger)
@@ -103,15 +130,33 @@ internal sealed partial class CalendarBlockHandler(
         await db.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({"block-op:" + command.StaffAccountId.ToString("N") + ":" + command.IdempotencyKey}, 0))",
             cancellationToken);
+
+        var access = await RevalidateAsync(scope.ServiceProvider, command.StaffAccountId, command.SessionId, transaction.GetDbTransaction(), cancellationToken);
+        if (access is null)
+        {
+            return new BlockOutcome.Forbidden();
+        }
+
+        if (!await InScopeAsync(scope.ServiceProvider, db, access, command.DoctorId, cancellationToken))
+        {
+            return new BlockOutcome.OutOfScope(null);
+        }
+
         var existing = await db.CalendarBlocks.AsNoTracking()
             .Where(b => b.CreatedByStaffId == command.StaffAccountId && b.IdempotencyKey == command.IdempotencyKey)
             .Select(b => new { b.Id, b.RequestFingerprint })
             .SingleOrDefaultAsync(cancellationToken);
         if (existing is not null)
         {
-            return CryptographicOperations.FixedTimeEquals(existing.RequestFingerprint, fingerprint)
-                ? new BlockOutcome.Succeeded(existing.Id, Replayed: true)
-                : new BlockOutcome.Failed(BlockFailure.IdempotencyKeyConflict);
+            if (!CryptographicOperations.FixedTimeEquals(existing.RequestFingerprint, fingerprint))
+            {
+                return new BlockOutcome.Failed(BlockFailure.IdempotencyKeyConflict);
+            }
+
+            await AuditAsync(scope.ServiceProvider, command.StaffAccountId, command.SessionId, command.Route, AccessAuditActions.Create,
+                existing.Id, "replay", transaction.GetDbTransaction(), cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new BlockOutcome.Succeeded(existing.Id, Replayed: true);
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
@@ -128,6 +173,8 @@ internal sealed partial class CalendarBlockHandler(
         db.CalendarBlockHistory.Add(new CalendarBlockHistoryEntry(Guid.CreateVersion7(), block.Id, CalendarBlockHistoryEntry.Created, command.StaffAccountId, 1, now));
 
         await db.SaveChangesAsync(cancellationToken); // 23P01 here (or while waiting on a concurrent overlapping insert)
+        await AuditAsync(scope.ServiceProvider, command.StaffAccountId, command.SessionId, command.Route, AccessAuditActions.Create,
+            block.Id, null, transaction.GetDbTransaction(), cancellationToken);
         await observer.BeforeCommitAsync("create", attempt, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         LogChanged(logger, block.Id, CalendarBlockHistoryEntry.Created);
@@ -140,21 +187,44 @@ internal sealed partial class CalendarBlockHandler(
         var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
-        var block = await db.CalendarBlocks
-            .FromSql($"SELECT * FROM booking.calendar_blocks WHERE id = {command.BlockId} FOR UPDATE")
+        var access = await RevalidateAsync(scope.ServiceProvider, command.StaffAccountId, command.SessionId, transaction.GetDbTransaction(), cancellationToken);
+        if (access is null)
+        {
+            return new BlockOutcome.Forbidden();
+        }
+
+        // The STORED doctor decides (never request data); it never changes for a block, so it is read before the locks.
+        var doctorId = await db.CalendarBlocks.AsNoTracking()
+            .Where(b => b.Id == command.BlockId)
+            .Select(b => (Guid?)b.DoctorId)
             .SingleOrDefaultAsync(cancellationToken);
-        if (block is null)
+        if (doctorId is null)
         {
             return new BlockOutcome.Failed(BlockFailure.BlockNotFound);
         }
 
+        if (!await InScopeAsync(scope.ServiceProvider, db, access, doctorId.Value, cancellationToken))
+        {
+            return new BlockOutcome.OutOfScope(command.BlockId);
+        }
+
+        var block = await db.CalendarBlocks
+            .FromSql($"SELECT * FROM booking.calendar_blocks WHERE id = {command.BlockId} FOR UPDATE")
+            .SingleAsync(cancellationToken);
+
         if (block.IsReleased)
         {
             // Retry of this release, or a concurrent twin that lost the row lock: the committed state is already the
-            // requested one. Answer it without writing (no second history row). Any other version is stale.
-            return command.ExpectedVersion is 1 or 2
-                ? new BlockOutcome.Succeeded(block.Id, Replayed: true)
-                : new BlockOutcome.Failed(BlockFailure.VersionMismatch);
+            // requested one. Answer it without a second change or history row. Any other version is stale.
+            if (command.ExpectedVersion is not (1 or 2))
+            {
+                return new BlockOutcome.Failed(BlockFailure.VersionMismatch);
+            }
+
+            await AuditAsync(scope.ServiceProvider, command.StaffAccountId, command.SessionId, command.Route, AccessAuditActions.Release,
+                block.Id, "replay", transaction.GetDbTransaction(), cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new BlockOutcome.Succeeded(block.Id, Replayed: true);
         }
 
         if (block.Version != command.ExpectedVersion)
@@ -176,11 +246,48 @@ internal sealed partial class CalendarBlockHandler(
         db.CalendarBlockHistory.Add(new CalendarBlockHistoryEntry(Guid.CreateVersion7(), block.Id, CalendarBlockHistoryEntry.Released, command.StaffAccountId, block.Version, now));
 
         await db.SaveChangesAsync(cancellationToken);
+        await AuditAsync(scope.ServiceProvider, command.StaffAccountId, command.SessionId, command.Route, AccessAuditActions.Release,
+            block.Id, null, transaction.GetDbTransaction(), cancellationToken);
         await observer.BeforeCommitAsync("release", attempt, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         LogChanged(logger, block.Id, CalendarBlockHistoryEntry.Released);
         return new BlockOutcome.Succeeded(block.Id, Replayed: false);
     }
+
+    /// <summary>Current access, only when it still grants calendar.blocks.manage.</summary>
+    private static async Task<StaffAccessSnapshot?> RevalidateAsync(
+        IServiceProvider services, Guid staffAccountId, Guid sessionId, DbTransaction transaction, CancellationToken cancellationToken)
+    {
+        var access = await services.GetRequiredService<IStaffAccessGuard>().RevalidateAsync(staffAccountId, sessionId, transaction, cancellationToken);
+        return access?.Has(StaffPermissions.CalendarBlocksManage) == true ? access : null;
+    }
+
+    private static async Task<bool> InScopeAsync(
+        IServiceProvider services, BookingDbContext db, StaffAccessSnapshot access, Guid doctorId, CancellationToken cancellationToken)
+    {
+        if (!access.HasGlobalCalendarBlockScope)
+        {
+            if (access.OwnCalendarBlockDoctorId != doctorId)
+            {
+                return false;
+            }
+
+            // The doctor must stay active until this commit.
+            await db.Database.ExecuteSqlAsync(
+                $"SELECT pg_advisory_xact_lock_shared(hashtextextended({ClinicScheduleLock.KeyFor(doctorId)}, 0))", cancellationToken);
+        }
+
+        var scope = await CalendarBlockScope.ResolveAsync(access, services.GetRequiredService<IClinicDoctorStatusReader>(), cancellationToken);
+        return scope.Allows(doctorId);
+    }
+
+    private static Task AuditAsync(
+        IServiceProvider services, Guid staffAccountId, Guid sessionId, string? route, string action, Guid blockId, string? detail,
+        DbTransaction transaction, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IAccessAudit>().RecordAsync(
+            new AccessAuditEntry(staffAccountId, sessionId, StaffPermissions.CalendarBlocksManage, action, AccessAuditResources.CalendarBlock,
+                blockId, AccessAuditOutcomes.Allowed, route, detail),
+            transaction, cancellationToken);
 
     /// <summary>Canonical create request (the staff account is part of the key's scope, not of the fingerprint).</summary>
     internal static byte[] Fingerprint(CreateBlockCommand c) =>

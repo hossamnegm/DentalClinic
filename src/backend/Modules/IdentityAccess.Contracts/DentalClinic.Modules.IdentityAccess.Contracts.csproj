@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    IdentityAccess-owned contracts (EDHR-002A, DEC-030): role and permission names, the per-endpoint access declaration,
+    the current staff access snapshot, in-transaction access revalidation and the access audit.
+    Interfaces, records, enums, exceptions and stateless static classes only: no persistence, no EF Core, no ASP.NET Core.
+    Must not reference any project or package (enforced by ModuleBoundaryTests).
+  -->
+
+</Project>

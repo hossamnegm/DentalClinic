@@ -83,6 +83,13 @@ Arrows mean "references the contracts project of", never an implementation. Toda
 
 ## 4. Contracts (indicative signatures, to be refined in feature PRs)
 
+**Implemented by EDHR-002A (DEC-030), replacing the first two rows' indicative names:** `StaffAccessSnapshot` +
+`StaffRoles`/`StaffPermissions`/`StaffEndpointAccess`, `IStaffAccessGuard.RevalidateAsync(account, session, tx)`,
+`IAccessAudit.RecordAsync(entry, tx)` / `RecordCommittedAsync(entry)` (IdentityAccess.Contracts), and
+`IClinicDoctorStatusReader` (Clinic → IdentityAccess, Booking). Lock order for staff mutations: policy lock (where
+used) → idempotency key → **staff account row `FOR SHARE`** → doctor schedule lock → booking rows. Access changes take
+the owner advisory lock, then the account row `FOR UPDATE`, and never a booking or schedule lock.
+
 | Contract | Owner → consumer | Purpose |
 |---|---|---|
 | `ICurrentStaff`, `Permissions` constants | IdentityAccess → all | Staff id, session id, permissions, linked doctor |

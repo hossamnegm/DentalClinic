@@ -17,6 +17,7 @@ import {
   localDate,
   newOperationKey,
 } from './admin-appointments-api';
+import { AdminAuth } from '../auth/admin-auth';
 
 type Mode = 'view' | 'cancel' | 'reschedule' | 'no_show';
 
@@ -37,6 +38,9 @@ const ACTION_HISTORY_LABEL = { status_changed: 'تغيير الحالة', cancel
 })
 export class AppointmentDetailDialog {
   private readonly http = inject(HttpClient);
+  private readonly auth = inject(AdminAuth);
+  /** Without appointments.manage an empty action list is about the account, not only the appointment's state. */
+  protected readonly canManage = computed(() => this.auth.can('appointments.manage'));
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
 
   /** Emitted after any committed change so the list/dashboard reloads from the server. */

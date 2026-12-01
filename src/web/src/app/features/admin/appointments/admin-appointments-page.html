@@ -64,35 +64,41 @@
         <span class="dc-hint" id="appointments-search-hint">اسم المريض أو رقم الهاتف أو الخدمة، أو رقم الحجز كاملًا (DC-…).</span>
       </div>
     </div>
-    <div class="toolbar__blocks">
-      @if (!showStaffBooking()) {
-        <button type="button" class="dc-btn dc-btn--primary" (click)="openStaffBooking()" [disabled]="!page()">
-          <dc-icon name="calendar" [size]="18" /> حجز موعد
-        </button>
-      } @else {
-        <dc-staff-booking-form
-          [doctors]="doctors()"
-          [initialDate]="anchor() ?? page()?.from ?? null"
-          [initialDoctorId]="doctorId()"
-          (booked)="staffBooked($event)"
-          (closed)="showStaffBooking.set(false)"
-        />
-      }
-      @if (!showBlockForm()) {
-        <button type="button" class="dc-btn dc-btn--secondary" (click)="openBlockForm()" [disabled]="!page()">
-          <dc-icon name="clock" [size]="18" /> حجب وقت
-        </button>
-      } @else {
-        <dc-calendar-block-form
-          [doctors]="doctors()"
-          [timeZone]="page()?.timeZone ?? null"
-          [initialDate]="anchor() ?? page()?.from ?? null"
-          [initialDoctorId]="doctorId()"
-          (created)="blockCreated($event)"
-          (closed)="showBlockForm.set(false)"
-        />
-      }
-    </div>
+    @if (canBook() || canBlock()) {
+      <div class="toolbar__blocks">
+        @if (canBook()) {
+          @if (!showStaffBooking()) {
+            <button type="button" class="dc-btn dc-btn--primary" (click)="openStaffBooking()" [disabled]="!page()">
+              <dc-icon name="calendar" [size]="18" /> حجز موعد
+            </button>
+          } @else {
+            <dc-staff-booking-form
+              [doctors]="doctors()"
+              [initialDate]="anchor() ?? page()?.from ?? null"
+              [initialDoctorId]="doctorId()"
+              (booked)="staffBooked($event)"
+              (closed)="showStaffBooking.set(false)"
+            />
+          }
+        }
+        @if (canBlock()) {
+          @if (!showBlockForm()) {
+            <button type="button" class="dc-btn dc-btn--secondary" (click)="openBlockForm()" [disabled]="!page()">
+              <dc-icon name="clock" [size]="18" /> حجب وقت
+            </button>
+          } @else {
+            <dc-calendar-block-form
+              [doctors]="blockDoctors()"
+              [timeZone]="page()?.timeZone ?? null"
+              [initialDate]="anchor() ?? page()?.from ?? null"
+              [initialDoctorId]="initialBlockDoctorId()"
+              (created)="blockCreated($event)"
+              (closed)="showBlockForm.set(false)"
+            />
+          }
+        }
+      </div>
+    }
   </section>
 
   @if (blockNotice()) {

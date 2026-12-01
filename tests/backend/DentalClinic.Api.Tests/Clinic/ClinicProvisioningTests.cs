@@ -9,6 +9,7 @@ using DentalClinic.Modules.Clinic.Contracts;
 using DentalClinic.Modules.Clinic.Features.Admin;
 using DentalClinic.Modules.Clinic.Features.Provisioning;
 using DentalClinic.Modules.IdentityAccess.Cli;
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -46,7 +47,8 @@ public sealed partial class ClinicProvisioningTests(PostgresDatabaseFixture data
     {
         using var output = new StringWriter();
         var exit = await ClinicCli.RunAsync(
-            ["clinic", "provision", .. args], factory.Services, (username, ct) => AdminCli.FindActiveAdminIdAsync(factory.Services, username, ct), output, Ct);
+            ["clinic", "provision", .. args], factory.Services,
+            (username, ct) => AdminCli.FindActiveStaffWithPermissionAsync(factory.Services, username, StaffPermissions.ClinicConfigure, ct), output, Ct);
         return (exit, output.ToString());
     }
 
@@ -509,10 +511,11 @@ public sealed partial class ClinicProvisioningTests(PostgresDatabaseFixture data
         // 2) A booking for the hours being added waits for the uncommitted apply, then validates against them.
         await ExecuteAsync("DELETE FROM clinic.doctor_working_hours WHERE weekday = 4");
         (_, preview) = await ClinicAsync(factory);
+        // Signed in first: an apply holds its actor's account row until commit (EDHR-002A), so that account's sign-in waits.
+        using var admin = await SignedInAsync(factory);
         observer.Enabled = true;
         var pending = ClinicAsync(factory, "--apply", "--plan", FingerprintOf(preview), "--actor", AdminUser);
         await holding.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
-        using var admin = await SignedInAsync(factory);
         var thursdayFour = ToUtc(Thursday, "16:00");
         var bookingTask = SendRawAsync(factory, admin, "/api/admin/appointments",
             new { patientName = "Test Patient", phone = Phone(1302), doctorId = doctor, serviceId = consultation, startAtUtc = thursdayFour }, NewKey());
@@ -700,7 +703,7 @@ public sealed partial class ClinicProvisioningTests(PostgresDatabaseFixture data
         var disabled = await ClinicAsync(factory, "--apply", "--plan", FingerprintOf(preview), "--actor", AdminUser);
 
         Assert.Equal(2, unknown.Exit);
-        Assert.Contains("No active clinic_admin account named 'nobody.here'. Nothing was changed.", unknown.Output, StringComparison.Ordinal);
+        Assert.Contains("No active account with clinic.configure named 'nobody.here'. Nothing was changed.", unknown.Output, StringComparison.Ordinal);
         Assert.Equal(2, disabled.Exit);
         Assert.Equal(0, await CountAsync("clinic.doctors") + await CountAsync("clinic.configuration_audit"));
         Assert.DoesNotContain("Password", preview, StringComparison.OrdinalIgnoreCase);

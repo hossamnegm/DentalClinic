@@ -85,14 +85,17 @@ Control characters are refused (line breaks allowed in multi-line clinical field
 - **Authorization:** enforced per endpoint on the server; the UI only hides what the server would refuse.
 - **Concurrency:** a role change rotates the account's security stamp in the same transaction, so existing sessions
   end on their next request.
-- **Rule:** existing `clinic_admin` accounts keep exactly their current capabilities plus patient demographics
-  (proposal, OD-AUTH-02) and gain **no** clinical permission.
+- **Rule (approved, OD-AUTH-02, DEC-030):** existing `clinic_admin` accounts keep exactly their current operational
+  capabilities and gain **no** clinical permission. Patient demographic permissions are reserved for later slices.
 - **Acceptance:** AC-AUTH-01.
 
 ### FR-AUTH-02 Doctor–staff association and clinical scope
 - **Fields:** staff account (M), doctor id (M), active from/to (D), actor (D).
 - **Workflow:** a clinical write needs the `doctor` role **and** one active link to an active doctor. The server derives
-  `doctorId` from the link; clients never choose the author.
+  `doctorId` from the link; clients never choose the author. (Clinical writes arrive with later slices.)
+- **Operational scope (approved, OD-AUTH-07, implemented in 002A):** a doctor creates and releases manual calendar
+  blocks only for the own actively linked active doctor; `clinic_admin` for all doctors; `owner` and `receptionist` for
+  none. Out of scope is answered as not found.
 - **Validation:** at most one active link per account and per doctor; the doctor must exist (Clinic contract).
 - **Errors:** `403 clinical.doctor_link_required`, `409 auth.doctor_link_conflict`.
 - **Authorization:** links are managed only through FR-AUTH-03.
@@ -120,6 +123,12 @@ Control characters are refused (line breaks allowed in multi-line clinical field
   and exports commit the audit row **before** data is returned.
 - **Errors:** if the audit cannot be written: `503 audit.unavailable` and no data (fail closed).
 - **Authorization:** only `audit.read` may query; querying is itself audited. Append-only in the database.
+- **002A scope (implemented):** appointment list, detail and reschedule options, calendar block list and the audit
+  query (committed before data is returned); appointment booking, status, cancel, reschedule, block create/release and
+  their replays (same transaction); CLI account and access changes (actor `host_operator`); `403` denials and out-of-scope
+  block attempts. Not in this table: login/logout (security audit), `me`, CSRF, immediate slots, reports (aggregates),
+  and clinic configuration and booking settings (their reads are unaudited; writes keep their own audit tables). No
+  patient id yet.
 - **Acceptance:** AC-AUTH-04.
 
 ---

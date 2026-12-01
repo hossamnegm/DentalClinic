@@ -6,6 +6,7 @@ using DentalClinic.Modules.Booking.Domain;
 using DentalClinic.Modules.Booking.Features.AdminAppointments;
 using DentalClinic.Modules.Booking.Persistence;
 using DentalClinic.Modules.Clinic.Contracts;
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -48,7 +49,7 @@ public sealed record CalendarBlockPage(DateOnly From, DateOnly To, string TimeZo
 
 /// <summary>
 /// Staff manual calendar blocks (MVP-008, proposed DEC-021), mapped on the host's protected <c>/api/admin</c> group
-/// (<c>clinic_admin</c> policy, same-origin + antiforgery on POST, <c>no-store</c>):
+/// (per-endpoint permission and doctor scope, EDHR-002A; same-origin + antiforgery on POST, <c>no-store</c>):
 /// <list type="bullet">
 /// <item><c>GET /calendar/blocks?from=&amp;to=&amp;doctorId=&amp;includeReleased=</c>: blocks overlapping the clinic-local
 ///   inclusive date range (default today … today+6, at most 31 days), at most <see cref="MaxItems"/>.</item>
@@ -70,14 +71,20 @@ internal static partial class CalendarBlockEndpoints
 
     public static void Map(IEndpointRouteBuilder admin)
     {
-        admin.MapGet("/calendar/blocks", ListAsync).WithTags("Admin calendar blocks");
-        admin.MapPost("/calendar/blocks", CreateAsync).WithTags("Admin calendar blocks").WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes));
-        admin.MapPost("/calendar/blocks/{id}/release", ReleaseAsync).WithTags("Admin calendar blocks").WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes));
+        // EDHR-002A: reading needs appointments.read only; writing needs calendar.blocks.manage AND the doctor scope
+        // (CalendarBlockScope), revalidated inside the mutation transaction.
+        admin.MapGet("/calendar/blocks", ListAsync).WithTags("Admin calendar blocks")
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.AppointmentsRead));
+        admin.MapPost("/calendar/blocks", CreateAsync).WithTags("Admin calendar blocks").WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.CalendarBlocksManage));
+        admin.MapPost("/calendar/blocks/{id}/release", ReleaseAsync).WithTags("Admin calendar blocks").WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.CalendarBlocksManage));
     }
 
     internal static async Task<IResult> ListAsync(
         string? from, string? to, string? doctorId, string? includeReleased, BookingDbContext db, BookingPolicyStore timeZones,
-        IClinicDirectory clinic, TimeProvider clock, CancellationToken cancellationToken)
+        IClinicDirectory clinic, TimeProvider clock, HttpContext http, IClinicDoctorStatusReader doctors, IAccessAudit audit,
+        CancellationToken cancellationToken)
     {
         if (await timeZones.GetTimeZoneAsync(cancellationToken) is not { } timeZone)
         {
@@ -135,13 +142,18 @@ internal static partial class CalendarBlockEndpoints
         var rows = await query.OrderBy(x => x.e.StartAtUtc).ThenBy(x => x.b.Id).Take(MaxItems + 1)
             .Select(x => new Row(x.b, x.e.StartAtUtc, x.e.EndAtUtc)).ToListAsync(cancellationToken);
         var page = rows.Take(MaxItems).ToList();
-        var items = await ProjectAsync(page, timeZone, clinic, clock.GetUtcNow().UtcDateTime, cancellationToken);
+        var access = StaffAccessResults.Current(http);
+        var scope = await CalendarBlockScope.ResolveAsync(access, doctors, cancellationToken);
+        var items = await ProjectAsync(page, timeZone, clinic, clock.GetUtcNow().UtcDateTime, scope, cancellationToken);
+        await audit.RecordCommittedAsync(StaffAccessResults.Entry(http, access, StaffPermissions.AppointmentsRead, AccessAuditActions.List,
+            AccessAuditResources.CalendarBlock, null, AccessAuditOutcomes.Allowed), cancellationToken);
         return TypedResults.Ok(new CalendarBlockPage(fromDate, toDate, timeZone.Id, items, rows.Count > MaxItems));
     }
 
     internal static async Task<IResult> CreateAsync(
         CreateCalendarBlockRequest? request, HttpContext http, CalendarBlockHandler handler, BookingDbContext db,
-        BookingPolicyStore timeZones, IClinicDirectory clinic, TimeProvider clock, CancellationToken cancellationToken)
+        BookingPolicyStore timeZones, IClinicDirectory clinic, TimeProvider clock, IClinicDoctorStatusReader doctors, IAccessAudit audit,
+        CancellationToken cancellationToken)
     {
         if (StaffId(http) is not { } staffId)
         {
@@ -200,6 +212,15 @@ internal static partial class CalendarBlockEndpoints
             return Invalid(errors);
         }
 
+        // Scope BEFORE the doctor lookup: out of scope and unknown doctors are answered identically.
+        var access = StaffAccessResults.Current(http);
+        var scope = await CalendarBlockScope.ResolveAsync(access, doctors, cancellationToken);
+        if (!scope.Allows(doctorId))
+        {
+            await DeniedAsync(http, audit, access, AccessAuditActions.Create, null, cancellationToken);
+            return BookingProblems.DoctorNotFound();
+        }
+
         var labels = await clinic.GetLabelsAsync([doctorId], [], cancellationToken);
         if (!labels.DoctorNames.ContainsKey(doctorId))
         {
@@ -207,13 +228,24 @@ internal static partial class CalendarBlockEndpoints
         }
 
         var outcome = await handler.CreateAsync(
-            new CreateBlockCommand(staffId, key, doctorId, start!.Value, end!.Value, reason!, timeZone.Id), cancellationToken);
-        return await RespondAsync(outcome, StatusCodes.Status201Created, http, db, timeZone, clinic, clock, cancellationToken);
+            new CreateBlockCommand(staffId, key, doctorId, start!.Value, end!.Value, reason!, timeZone.Id)
+            {
+                SessionId = access.SessionId,
+                Route = StaffAccessResults.Route(http),
+            },
+            cancellationToken);
+        return await RespondAsync(outcome, AccessAuditActions.Create, http, db, timeZone, clinic, clock, doctors, audit, cancellationToken);
     }
+
+    private static Task DeniedAsync(
+        HttpContext http, IAccessAudit audit, StaffAccessSnapshot access, string action, Guid? blockId, CancellationToken cancellationToken) =>
+        StaffAccessResults.DeniedOutOfScopeAsync(http, audit, access, StaffPermissions.CalendarBlocksManage, action,
+            AccessAuditResources.CalendarBlock, blockId, cancellationToken);
 
     internal static async Task<IResult> ReleaseAsync(
         string id, ReleaseCalendarBlockRequest? request, HttpContext http, CalendarBlockHandler handler, BookingDbContext db,
-        BookingPolicyStore timeZones, IClinicDirectory clinic, TimeProvider clock, CancellationToken cancellationToken)
+        BookingPolicyStore timeZones, IClinicDirectory clinic, TimeProvider clock, IClinicDoctorStatusReader doctors, IAccessAudit audit,
+        CancellationToken cancellationToken)
     {
         if (StaffId(http) is not { } staffId)
         {
@@ -235,17 +267,33 @@ internal static partial class CalendarBlockEndpoints
             return TimeZoneNotConfigured();
         }
 
-        var outcome = await handler.ReleaseAsync(new ReleaseBlockCommand(staffId, blockId, request.ExpectedVersion.Value), cancellationToken);
-        return await RespondAsync(outcome, StatusCodes.Status200OK, http, db, timeZone, clinic, clock, cancellationToken);
+        var access = StaffAccessResults.Current(http);
+        var outcome = await handler.ReleaseAsync(
+            new ReleaseBlockCommand(staffId, blockId, request.ExpectedVersion.Value)
+            {
+                SessionId = access.SessionId,
+                Route = StaffAccessResults.Route(http),
+            },
+            cancellationToken);
+        return await RespondAsync(outcome, AccessAuditActions.Release, http, db, timeZone, clinic, clock, doctors, audit, cancellationToken);
     }
 
     private static async Task<IResult> RespondAsync(
-        BlockOutcome outcome, int successStatus, HttpContext http, BookingDbContext db, TimeZoneInfo timeZone, IClinicDirectory clinic,
-        TimeProvider clock, CancellationToken cancellationToken)
+        BlockOutcome outcome, string action, HttpContext http, BookingDbContext db, TimeZoneInfo timeZone, IClinicDirectory clinic,
+        TimeProvider clock, IClinicDoctorStatusReader doctors, IAccessAudit audit, CancellationToken cancellationToken)
     {
-        if (outcome is BlockOutcome.Failed failed)
+        var access = StaffAccessResults.Current(http);
+        switch (outcome)
         {
-            return For(failed.Failure);
+            case BlockOutcome.Failed failed:
+                return For(failed.Failure);
+            case BlockOutcome.Forbidden:
+                // Access was removed while the request was in flight (revalidated inside the transaction).
+                return await StaffAccessResults.ForbiddenAsync(http, audit, access, StaffPermissions.CalendarBlocksManage, action,
+                    AccessAuditResources.CalendarBlock, null, cancellationToken);
+            case BlockOutcome.OutOfScope outOfScope:
+                await DeniedAsync(http, audit, access, action, outOfScope.BlockId, cancellationToken);
+                return action == AccessAuditActions.Create ? BookingProblems.DoctorNotFound() : For(BlockFailure.BlockNotFound);
         }
 
         var succeeded = (BlockOutcome.Succeeded)outcome;
@@ -254,13 +302,14 @@ internal static partial class CalendarBlockEndpoints
             .Where(x => x.b.Id == succeeded.BlockId)
             .Select(x => new Row(x.b, x.e.StartAtUtc, x.e.EndAtUtc))
             .SingleAsync(cancellationToken);
-        var dto = (await ProjectAsync([row], timeZone, clinic, clock.GetUtcNow().UtcDateTime, cancellationToken))[0];
+        var callerScope = await CalendarBlockScope.ResolveAsync(access, doctors, cancellationToken);
+        var dto = (await ProjectAsync([row], timeZone, clinic, clock.GetUtcNow().UtcDateTime, callerScope, cancellationToken))[0];
         if (succeeded.Replayed)
         {
             http.Response.Headers["Idempotent-Replayed"] = "true";
         }
 
-        return successStatus == StatusCodes.Status201Created
+        return action == AccessAuditActions.Create
             ? TypedResults.Created($"/api/admin/calendar/blocks/{dto.Id}", dto)
             : TypedResults.Ok(dto);
     }
@@ -268,7 +317,8 @@ internal static partial class CalendarBlockEndpoints
     private sealed record Row(CalendarBlock Block, DateTime StartAtUtc, DateTime EndAtUtc);
 
     private static async Task<List<CalendarBlockDto>> ProjectAsync(
-        List<Row> rows, TimeZoneInfo timeZone, IClinicDirectory clinic, DateTime nowUtc, CancellationToken cancellationToken)
+        List<Row> rows, TimeZoneInfo timeZone, IClinicDirectory clinic, DateTime nowUtc, CalendarBlockScope.Scope scope,
+        CancellationToken cancellationToken)
     {
         if (rows.Count == 0)
         {
@@ -297,7 +347,7 @@ internal static partial class CalendarBlockEndpoints
                 b.ReleasedAtUtc,
                 b.ReleasedByStaffId,
                 b.Version,
-                !b.IsReleased && r.EndAtUtc > nowUtc);
+                !b.IsReleased && r.EndAtUtc > nowUtc && scope.Allows(b.DoctorId));
         })];
     }
 

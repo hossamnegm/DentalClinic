@@ -43,9 +43,17 @@ Modules own their schema/data. Cross-module direct table access should be avoide
 - Idempotency key reuse and mismatched request fingerprints
 - Daylight-saving boundaries where applicable
 
+## Staff authorization (implemented, EDHR-002A, DEC-030)
+- Every `/api/admin` endpoint declares exactly one access rule (a permission, a session exception or an anonymous
+  exception); the host refuses to start otherwise. Permissions come from current database roles on every request.
+- Identity & Access publishes `IdentityAccess.Contracts`. Booking and Clinic use only those contracts: staff mutations
+  revalidate access and write the access audit inside their own PostgreSQL transaction.
+- Identity & Access validates doctor links through `Clinic.Contracts`; there is no cross-schema read or foreign key.
+- Matrix and scope rules: [edhr/ROLES_AND_PERMISSIONS.md](edhr/ROLES_AND_PERMISSIONS.md).
+
 ## Proposed extension: Electronic Dental Health Record (Issue #37, DEC-029)
 
-**Status: proposed, not approved, not implemented.** Detail: [edhr/ARCHITECTURE.md](edhr/ARCHITECTURE.md). The rules
+**Status: proposed, not approved, not implemented** (except the authorization foundation above). Detail: [edhr/ARCHITECTURE.md](edhr/ARCHITECTURE.md). The rules
 above stay in force. The proposal:
 - adds one module, **ClinicalRecords** (schema `clinical`), depending only on other modules' contracts; no existing
   module depends on it;

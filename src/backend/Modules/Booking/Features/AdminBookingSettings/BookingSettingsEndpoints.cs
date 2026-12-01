@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using DentalClinic.Modules.Booking.Availability;
 using DentalClinic.Modules.Booking.Domain;
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -60,9 +61,11 @@ internal static partial class BookingSettingsEndpoints
 
     public static void Map(IEndpointRouteBuilder admin)
     {
-        admin.MapGet("/booking-settings", GetAsync).WithTags("Admin booking settings").WithName("GetBookingSettings");
+        admin.MapGet("/booking-settings", GetAsync).WithTags("Admin booking settings").WithName("GetBookingSettings")
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.BookingConfigure));
         admin.MapPut("/booking-settings", PutAsync).WithTags("Admin booking settings").WithName("UpdateBookingSettings")
-            .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes));
+            .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.BookingConfigure));
     }
 
     internal static async Task<IResult> GetAsync(BookingPolicyStore store, ILoggerFactory loggers, CancellationToken cancellationToken)
@@ -79,7 +82,7 @@ internal static partial class BookingSettingsEndpoints
         }
     }
 
-    internal static async Task<IResult> PutAsync(HttpContext http, BookingSettingsHandler handler, CancellationToken cancellationToken)
+    internal static async Task<IResult> PutAsync(HttpContext http, BookingSettingsHandler handler, IAccessAudit audit, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var staffAccountId) || staffAccountId == Guid.Empty)
         {
@@ -118,8 +121,17 @@ internal static partial class BookingSettingsEndpoints
                 return Invalid(errors);
             }
 
+            var access = StaffAccessResults.Current(http);
             var outcome = await handler.SaveAsync(
-                new BookingSettingsCommand(staffAccountId, values.Slot, values.Lead, values.Days, values.ExpectedVersion), cancellationToken);
+                new BookingSettingsCommand(staffAccountId, values.Slot, values.Lead, values.Days, values.ExpectedVersion) { SessionId = access.SessionId },
+                cancellationToken);
+            if (outcome is BookingSettingsOutcome.Forbidden)
+            {
+                // Access was removed while the request was in flight (revalidated inside the transaction).
+                return await StaffAccessResults.ForbiddenAsync(http, audit, access, StaffPermissions.BookingConfigure, AccessAuditActions.Request,
+                    null, null, cancellationToken);
+            }
+
             return outcome switch
             {
                 BookingSettingsOutcome.Saved saved => TypedResults.Ok(new BookingSettingsSaveResponse(saved.Changed, ToResponse(saved.Settings))),

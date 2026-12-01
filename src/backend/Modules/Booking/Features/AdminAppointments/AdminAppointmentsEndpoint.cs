@@ -4,6 +4,7 @@ using DentalClinic.Modules.Booking.Availability;
 using DentalClinic.Modules.Booking.Domain;
 using DentalClinic.Modules.Booking.Persistence;
 using DentalClinic.Modules.Clinic.Contracts;
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using DentalClinic.Modules.Patients.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -111,8 +112,8 @@ public sealed record AdminAppointmentPage(
     string? NextCursor);
 
 /// <summary>
-/// Read-only staff views of appointments (MVP-005). Mapped on the host's <c>/api/admin</c> group, which requires the
-/// <c>clinic_admin</c> policy; responses are <c>no-store</c>. Writes live elsewhere: lifecycle commands
+/// Read-only staff views of appointments (MVP-005). Mapped on the host's <c>/api/admin</c> group;
+/// <c>appointments.read</c> (EDHR-002A, access audited before data is returned); responses are <c>no-store</c>. Writes live elsewhere: lifecycle commands
 /// (<see cref="AppointmentCommandEndpoints"/>) and staff booking (<c>StaffBookingEndpoint</c>, MVP-010).
 /// <list type="bullet">
 /// <item><c>GET /api/admin/appointments?from=&amp;to=&amp;doctorId=&amp;status=&amp;reference=&amp;limit=&amp;cursor=</c>:
@@ -139,15 +140,17 @@ internal static class AdminAppointmentsEndpoint
 
     public static void Map(IEndpointRouteBuilder admin)
     {
-        admin.MapGet("/appointments", ListAsync).WithTags("Admin appointments");
-        admin.MapGet("/appointments/{reference}", GetAsync).WithTags("Admin appointments");
+        admin.MapGet("/appointments", ListAsync).WithTags("Admin appointments")
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.AppointmentsRead));
+        admin.MapGet("/appointments/{reference}", GetAsync).WithTags("Admin appointments")
+            .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.AppointmentsRead));
         AppointmentCommandEndpoints.Map(admin); // MVP-006: status / cancel / reschedule (+ reschedule-options)
     }
 
     internal static async Task<Results<Ok<AdminAppointmentPage>, ProblemHttpResult>> ListAsync(
         string? from, string? to, string? doctorId, string? status, string? reference, int? limit, string? cursor,
         BookingDbContext db, BookingPolicyStore timeZones, IClinicDirectory clinic, IPatientContactReader patients,
-        TimeProvider clock, CancellationToken cancellationToken)
+        TimeProvider clock, HttpContext http, IAccessAudit audit, CancellationToken cancellationToken)
     {
         if (await timeZones.GetTimeZoneAsync(cancellationToken) is not { } timeZone)
         {
@@ -256,12 +259,16 @@ internal static class AdminAppointmentsEndpoint
         var next = rows.Count > size ? EncodeCursor(page[^1].StartAtUtc, page[^1].Id) : null;
 
         var items = await ProjectAsync(page, timeZone, clinic, patients, cancellationToken);
+        // EDHR-002A: the audit row is committed BEFORE patient data leaves the server (else 503, no data). No filter values.
+        var access = StaffAccessResults.Current(http);
+        await audit.RecordCommittedAsync(StaffAccessResults.Entry(http, access, StaffPermissions.AppointmentsRead, AccessAuditActions.List,
+            AccessAuditResources.Appointment, null, AccessAuditOutcomes.Allowed), cancellationToken);
         return TypedResults.Ok(new AdminAppointmentPage(fromDate, toDate, timeZone.Id, items, next));
     }
 
     internal static async Task<Results<Ok<AdminAppointmentDetailDto>, ProblemHttpResult>> GetAsync(
         string reference, BookingDbContext db, BookingPolicyStore timeZones, IClinicDirectory clinic, IPatientContactReader patients,
-        TimeProvider clock, CancellationToken cancellationToken)
+        TimeProvider clock, HttpContext http, IAccessAudit audit, CancellationToken cancellationToken)
     {
         if (await timeZones.GetTimeZoneAsync(cancellationToken) is not { } timeZone)
         {
@@ -287,26 +294,34 @@ internal static class AdminAppointmentsEndpoint
             : null;
         static DateTimeOffset Local(DateTime utc, string zone) =>
             TimeZoneInfo.ConvertTime(new DateTimeOffset(utc, TimeSpan.Zero), TimeZoneInfo.FindSystemTimeZoneById(zone));
+        var access = StaffAccessResults.Current(http);
+        await audit.RecordCommittedAsync(StaffAccessResults.Entry(http, access, StaffPermissions.AppointmentsRead, AccessAuditActions.Read,
+            AccessAuditResources.Appointment, appointment.Id, AccessAuditOutcomes.Allowed), cancellationToken);
         return TypedResults.Ok(new AdminAppointmentDetailDto(
             item,
             [.. history.Select(h => new AdminAppointmentHistoryDto(
                 h.Id, BookingDbContext.ActionToDatabase(h.Action), StatusName(h.FromStatus), StatusName(h.ToStatus),
                 Local(h.FromStartAtUtc, h.FromTimeZoneId), Local(h.ToStartAtUtc, h.ToTimeZoneId), h.FromTimeZoneId, h.ToTimeZoneId,
                 h.Reason, h.StaffAccountId, h.VersionAfter, h.OccurredAtUtc, BookingDbContext.ActorToDatabase(h.Actor)))],
-            AllowedActions(appointment, clock.GetUtcNow().UtcDateTime),
+            AllowedActions(appointment, clock.GetUtcNow().UtcDateTime, access),
             appointment.Status == AppointmentStatus.Confirmed ? NoShowPolicy.EligibleFromUtc(appointment.StartAtUtc) : null,
             staffRecord?.BookingMode,
             staffRecord?.ImmediateReason));
     }
 
-    /// <summary>UI hints derived from the transition table (DEC-019); commands re-validate on the server.</summary>
-    internal static IReadOnlyList<string> AllowedActions(Appointment appointment, DateTime nowUtc)
+    /// <summary>
+    /// UI hints derived from the transition table (DEC-019), the time rules and the CALLER's current permissions
+    /// (EDHR-002A, <see cref="AppointmentActionPermissions"/>); commands re-validate everything on the server.
+    /// </summary>
+    internal static IReadOnlyList<string> AllowedActions(Appointment appointment, DateTime nowUtc, StaffAccessSnapshot access)
     {
         var actions = AppointmentTransitions.From(appointment.Status)
             .Where(t => t != AppointmentStatus.NoShow || NoShowPolicy.IsEligible(appointment.StartAtUtc, nowUtc)) // time-aware (DEC-026)
+            .Where(t => access.Has(AppointmentActionPermissions.For(t)))
             .Select(t => t == AppointmentStatus.Cancelled ? "cancel" : StatusName(t))
             .ToList();
-        if (appointment.Status == AppointmentStatus.Confirmed && appointment.StartAtUtc > nowUtc)
+        if (appointment.Status == AppointmentStatus.Confirmed && appointment.StartAtUtc > nowUtc
+            && access.Has(StaffPermissions.AppointmentsManage))
         {
             actions.Add("reschedule");
         }

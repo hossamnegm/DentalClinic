@@ -10,6 +10,7 @@
     <ProjectReference Include="..\..\BuildingBlocks\DentalClinic.BuildingBlocks\DentalClinic.BuildingBlocks.csproj" />
     <ProjectReference Include="..\Clinic.Contracts\DentalClinic.Modules.Clinic.Contracts.csproj" />
     <ProjectReference Include="..\Booking.Contracts\DentalClinic.Modules.Booking.Contracts.csproj" />
+    <ProjectReference Include="..\IdentityAccess.Contracts\DentalClinic.Modules.IdentityAccess.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

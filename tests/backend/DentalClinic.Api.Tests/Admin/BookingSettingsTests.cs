@@ -1,11 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using DentalClinic.Api.Tests.Database;
 using DentalClinic.Modules.Booking.Features.AdminBookingSettings;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -164,13 +162,12 @@ public sealed class BookingSettingsTests(PostgresDatabaseFixture database) : Adm
     // ------------------------------------------------------------------ security
 
     [Fact]
-    public async Task Anonymous_tokenless_cross_site_and_role_less_callers_can_neither_read_nor_change_the_policy()
+    public async Task Anonymous_tokenless_cross_site_and_unpermitted_callers_can_neither_read_nor_change_the_policy()
     {
-        await using var s = await SeedAsync(configure: services =>
-        {
-            services.AddHttpContextAccessor();
-            services.AddSingleton<IClaimsTransformation, DropRoleOnHeader>();
-        });
+        await using var s = await SeedAsync();
+        await RunCliAsync(s.Factory, new QueuedSecrets(AdminPassword, AdminPassword),
+            "provision", "--username", "reception.test", "--display-name", "Reception", "--role", "receptionist");
+        using var receptionist = await SignedInAsync(s.Factory, "reception.test");
         using var anonymous = Browser(s.Factory);
         await anonymous.RefreshCsrfAsync();
         var body = new { slotIncrementMinutes = 20, minimumLeadTimeMinutes = 90, maximumDaysAhead = 45, expectedVersion = 1 };
@@ -180,8 +177,8 @@ public sealed class BookingSettingsTests(PostgresDatabaseFixture database) : Adm
         AssertProblem(await s.Admin.SendAsync(HttpMethod.Put, Url, body, withCsrf: false), HttpStatusCode.Forbidden, "auth.csrf_token_invalid");
         AssertProblem(await s.Admin.SendAsync(HttpMethod.Put, Url, body, origin: "https://evil.example", fetchSite: "cross-site"),
             HttpStatusCode.Forbidden, "auth.csrf_origin_rejected");
-        AssertProblem(await s.Admin.SendAsync(HttpMethod.Get, Url, customize: DropRoleOnHeader.Mark), HttpStatusCode.Forbidden, "auth.forbidden");
-        AssertProblem(await s.Admin.SendAsync(HttpMethod.Put, Url, body, customize: DropRoleOnHeader.Mark), HttpStatusCode.Forbidden, "auth.forbidden");
+        AssertProblem(await receptionist.GetAsync(Url), HttpStatusCode.Forbidden, "auth.forbidden");
+        AssertProblem(await receptionist.SendAsync(HttpMethod.Put, Url, body), HttpStatusCode.Forbidden, "auth.forbidden");
 
         Assert.Equal(["Africa/Cairo|15|60|30|1|-"], await PolicyRowAsync());
         Assert.Equal(0, await CountAsync("booking.booking_policy_history"));
@@ -449,24 +446,5 @@ public sealed class BookingSettingsTests(PostgresDatabaseFixture database) : Adm
             options.Body.RootElement.GetProperty("slots").EnumerateArray().Select(x => x.GetProperty("startAtUtc").GetString()));
         AssertProblem(await RescheduleAsync(s, reference, "2030-01-06T09:15:00Z", 1), HttpStatusCode.UnprocessableEntity, "booking.slot_not_bookable");
         Assert.Equal(HttpStatusCode.OK, (await RescheduleAsync(s, reference, "2030-01-06T09:00:00Z", 1)).Status);
-    }
-
-    /// <summary>Strips the role claim from requests carrying <c>X-Test-Drop-Role</c>: an authenticated caller without clinic_admin.</summary>
-    private sealed class DropRoleOnHeader(Microsoft.AspNetCore.Http.IHttpContextAccessor accessor) : IClaimsTransformation
-    {
-        private const string Header = "X-Test-Drop-Role";
-
-        public static void Mark(HttpRequestMessage request) => request.Headers.Add(Header, "1");
-
-        public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
-        {
-            if (accessor.HttpContext?.Request.Headers.ContainsKey(Header) != true || principal.Identity is not ClaimsIdentity identity)
-            {
-                return Task.FromResult(principal);
-            }
-
-            var stripped = new ClaimsIdentity(identity.Claims.Where(c => c.Type != identity.RoleClaimType), identity.AuthenticationType, identity.NameClaimType, identity.RoleClaimType);
-            return Task.FromResult(new ClaimsPrincipal(stripped));
-        }
     }
 }

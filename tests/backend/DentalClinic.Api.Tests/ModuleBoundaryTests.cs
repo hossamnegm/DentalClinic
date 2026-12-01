@@ -42,6 +42,7 @@ public sealed class ModuleBoundaryTests
         typeof(IPatientVerification).Assembly,
         typeof(IOtpSender).Assembly,
         typeof(DentalClinic.Modules.Booking.Contracts.IFutureAppointmentReader).Assembly,
+        typeof(DentalClinic.Modules.IdentityAccess.Contracts.IStaffAccessGuard).Assembly,
     ];
 
     public static TheoryData<string> ModuleNames() => new(ModuleAssemblies.Select(a => a.GetName().Name!));

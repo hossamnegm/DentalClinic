@@ -48,7 +48,8 @@ internal static class AppointmentReportEndpoint
     public const int MaxRangeDays = 366;
 
     public static void Map(IEndpointRouteBuilder admin) =>
-        admin.MapGet("/reports/appointments", GetAsync).WithTags("Admin reports").WithName("GetAppointmentReport");
+        admin.MapGet("/reports/appointments", GetAsync).WithTags("Admin reports").WithName("GetAppointmentReport")
+            .WithMetadata(DentalClinic.Modules.IdentityAccess.Contracts.StaffEndpointAccess.Require(DentalClinic.Modules.IdentityAccess.Contracts.StaffPermissions.ReportsRead));
 
     internal static async Task<Results<Ok<AppointmentReportResponse>, ProblemHttpResult>> GetAsync(
         string? from, string? to, BookingDbContext db, BookingPolicyStore policies, TimeProvider clock, CancellationToken cancellationToken)

@@ -1,0 +1,92 @@
+.page {
+  display: grid;
+  gap: var(--dc-space-5);
+}
+
+.filter {
+  display: grid;
+  gap: var(--dc-space-3);
+}
+
+.filter__fields {
+  display: grid;
+  gap: var(--dc-space-3);
+
+  @media (min-width: 48rem) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.filter__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-space-2);
+}
+
+.filter__problem {
+  color: var(--dc-color-danger, var(--dc-color-heading));
+  font-size: var(--dc-text-sm);
+}
+
+.entries {
+  display: grid;
+  gap: var(--dc-space-3);
+  list-style: none;
+}
+
+.entry {
+  display: grid;
+  gap: var(--dc-space-2);
+  min-inline-size: 0;
+}
+
+.entry__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-space-2);
+  color: var(--dc-color-heading);
+}
+
+.entry__time {
+  margin-inline-start: auto;
+  color: var(--dc-color-text-muted);
+  font-size: var(--dc-text-sm);
+}
+
+.entry__details {
+  display: grid;
+  gap: var(--dc-space-1);
+  font-size: var(--dc-text-sm);
+
+  div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--dc-space-2);
+  }
+
+  dt {
+    color: var(--dc-color-text-muted);
+  }
+
+  // UUIDs and route templates must wrap on a phone.
+  dd {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.entry-skeleton {
+  display: block;
+  block-size: 6rem;
+}
+
+.error {
+  display: grid;
+  gap: var(--dc-space-2);
+  justify-items: start;
+}
+
+.more {
+  justify-self: center;
+}

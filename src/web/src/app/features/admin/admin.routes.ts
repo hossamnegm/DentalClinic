@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 import { AdminLayout } from '../../layouts/admin-layout/admin-layout';
-import { adminAuthGuard, adminLoginGuard } from './auth/admin-auth';
+import { adminAuthGuard, adminLoginGuard, adminPermissionGuard } from './auth/admin-auth';
 
 /**
  * Clinic administration portal (MVP-005, DEC-018). Everything except /admin/login is behind adminAuthGuard. The guard
@@ -28,32 +28,56 @@ export const ADMIN_ROUTES: Routes = [
       {
         path: 'appointments',
         title: 'المواعيد',
+        canActivate: [adminPermissionGuard],
+        data: { permission: 'appointments.read' },
         loadComponent: () => import('./appointments/admin-appointments-page').then((m) => m.AdminAppointmentsPage),
       },
       {
         path: 'doctors',
         title: 'الأطباء',
+        canActivate: [adminPermissionGuard],
+        data: { permission: 'clinic.configure' },
         loadComponent: () => import('./clinic/admin-doctors-page').then((m) => m.AdminDoctorsPage),
       },
       {
         path: 'doctors/:id/schedule',
         title: 'جدول الطبيب',
+        canActivate: [adminPermissionGuard],
+        data: { permission: 'clinic.configure' },
         loadComponent: () => import('./clinic/admin-doctor-schedule-page').then((m) => m.AdminDoctorSchedulePage),
       },
       {
         path: 'services',
         title: 'الخدمات',
+        canActivate: [adminPermissionGuard],
+        data: { permission: 'clinic.configure' },
         loadComponent: () => import('./clinic/admin-services-page').then((m) => m.AdminServicesPage),
       },
       {
         path: 'reports',
         title: 'التقارير',
+        canActivate: [adminPermissionGuard],
+        data: { permission: 'reports.read' },
         loadComponent: () => import('./reports/admin-reports-page').then((m) => m.AdminReportsPage),
       },
       {
         path: 'booking-settings',
         title: 'إعدادات الحجز',
+        canActivate: [adminPermissionGuard],
+        data: { permission: 'booking.configure' },
         loadComponent: () => import('./settings/admin-booking-settings-page').then((m) => m.AdminBookingSettingsPage),
+      },
+      {
+        path: 'audit',
+        title: 'سجل التدقيق',
+        canActivate: [adminPermissionGuard],
+        data: { permission: 'audit.read' },
+        loadComponent: () => import('./audit/admin-audit-page').then((m) => m.AdminAuditPage),
+      },
+      {
+        path: 'forbidden',
+        title: 'لا تملك صلاحية',
+        loadComponent: () => import('./forbidden/admin-forbidden-page').then((m) => m.AdminForbiddenPage),
       },
       {
         path: '**',

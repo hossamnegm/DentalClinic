@@ -1,9 +1,12 @@
 using System.Threading.RateLimiting;
 using DentalClinic.BuildingBlocks.Persistence;
+using DentalClinic.Modules.IdentityAccess.Access;
 using DentalClinic.Modules.IdentityAccess.Auth;
+using DentalClinic.Modules.IdentityAccess.Contracts;
 using DentalClinic.Modules.IdentityAccess.Domain;
 using DentalClinic.Modules.IdentityAccess.Persistence;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -51,10 +54,15 @@ public static class IdentityAccessModule
         services.AddOptions<CookieAuthenticationOptions>(AdminAuthentication.Scheme)
             .Configure<IOptions<AdminAuthOptions>>((cookie, auth) => AdminAuthentication.ConfigureCookie(cookie, auth.Value));
 
+        // EDHR-002A: one group policy; the endpoint's declared StaffEndpointAccess decides (default-deny, no role claim).
         services.AddAuthorization(authorization => authorization.AddPolicy(AdminAuthentication.PolicyName, policy => policy
             .AddAuthenticationSchemes(AdminAuthentication.Scheme)
             .RequireAuthenticatedUser()
-            .RequireRole(StaffRoles.ClinicAdmin)));
+            .AddRequirements(new StaffEndpointAccessRequirement())));
+        services.AddSingleton<IAuthorizationHandler, StaffEndpointAccessHandler>();
+        services.AddScoped<IStaffAccessGuard, StaffAccessGuard>();
+        services.AddSingleton<ISessionReadObserver, NoOpSessionReadObserver>();
+        services.AddScoped<IAccessAudit, AccessAuditWriter>();
 
         services.AddAntiforgery(AdminAuthentication.ConfigureAntiforgery);
 
@@ -75,10 +83,23 @@ public static class IdentityAccessModule
         return api;
     }
 
-    /// <summary>Maps <c>/auth/*</c> onto the host's protected <c>/api/admin</c> group.</summary>
+    /// <summary>Maps <c>/auth/*</c> and the access audit viewer onto the host's protected <c>/api/admin</c> group.</summary>
     public static IEndpointRouteBuilder MapIdentityAccessAdminEndpoints(this IEndpointRouteBuilder admin)
     {
         AdminAuthEndpoints.Map(admin);
+        AccessAuditEndpoints.Map(admin); // EDHR-002A: GET /api/admin/audit/access (audit.read)
+        return admin;
+    }
+
+    /// <summary>
+    /// Host wiring of the private staff API group (EDHR-002A): the group policy (authenticated staff session + the
+    /// endpoint's declared access) and the fail-closed audit filter. Call once on the <c>/api/admin</c> group.
+    /// </summary>
+    public static RouteGroupBuilder RequireStaffEndpointAccess(this RouteGroupBuilder admin)
+    {
+        ArgumentNullException.ThrowIfNull(admin);
+        admin.RequireAuthorization(AdminAuthentication.PolicyName);
+        admin.AddEndpointFilter<AccessAuditFailureFilter>();
         return admin;
     }
 }

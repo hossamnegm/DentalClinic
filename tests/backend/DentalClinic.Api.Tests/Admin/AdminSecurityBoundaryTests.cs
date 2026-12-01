@@ -25,7 +25,7 @@ public sealed class AdminSecurityBoundaryTests(PostgresDatabaseFixture database)
     }
 
     [Fact]
-    public void Every_admin_endpoint_requires_the_clinic_admin_policy_except_csrf_and_login()
+    public void Every_admin_endpoint_requires_the_staff_access_policy_except_csrf_and_login()
     {
         using var factory = new ApiFactory("Production");
 
@@ -37,7 +37,7 @@ public sealed class AdminSecurityBoundaryTests(PostgresDatabaseFixture database)
             var name = $"{method} {route}";
             var anonymous = endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null;
             Assert.Equal(AnonymousAdminRoutes.Contains(name), anonymous);
-            Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(), a => a.Policy == "clinic_admin");
+            Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(), a => a.Policy == "staff_endpoint_access");
         }
     }
 

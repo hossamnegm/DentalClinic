@@ -1,6 +1,6 @@
 # EDHR open decisions
 
-Nothing here is decided. Each row has a recommendation and the behaviour while undecided. "Blocks" is the first backlog
+Nothing here is decided unless marked as decided (Authorization). Each open row has a recommendation and the behaviour while undecided. "Blocks" is the first backlog
 item that cannot finish without an answer. Deciders: **O** owner, **D** dentist, **L** qualified legal reviewer.
 
 ## Owner-approved already (Issue #37), not reopened
@@ -25,15 +25,22 @@ provider, deployment or auto-merge; synthetic data only.
 
 ## Authorization
 
+Decided by the owner for EDHR-002A (Issue #39, DEC-030):
+
+| Id | Decision |
+|---|---|
+| OD-AUTH-01 | Fixed code-defined roles and permissions per [ROLES_AND_PERMISSIONS](ROLES_AND_PERMISSIONS.md), amended by Issue #39. Union of explicit grants; no wildcard or inheritance; `owner` is not inherently clinical |
+| OD-AUTH-02 | `clinic_admin` stays as the compatibility role; every existing account gets exactly it. Demographic permissions are reserved for later slices |
+| OD-AUTH-04 | Owner-run offline CLI only for V1; no account HTTP API, default password or public registration |
+| OD-AUTH-07 | Receptionist has neither `reports.read` nor `calendar.blocks.manage`. A doctor manages blocks only for the own actively linked active doctor; `clinic_admin` for all doctors; `owner` alone for none |
+
+Still open (gated at the owning slice):
+
 | Id | Question | Recommendation and trade-off | Who | Blocks | Until decided |
 |---|---|---|---|---|---|
-| OD-AUTH-01 | Approve the role matrix | As proposed | O | 002A | Single role |
-| OD-AUTH-02 | `clinic_admin`: compatibility role with demographics, or retire into owner + receptionist? | Keep now, retire later (no disruption) | O | 002A | Keep |
-| OD-AUTH-03 | Doctor read scope with several doctors | Clinic-wide now; decide before a second doctor. Care-relationship scope is safer, slows cover | O, D, L | 003 | One doctor only |
-| OD-AUTH-04 | Account administration: CLI only or in-app | CLI for V1 (smaller attack surface) | O | 002A | CLI |
+| OD-AUTH-03 | Doctor **clinical** read scope with several doctors | Clinic-wide now; decide before a second doctor. Care-relationship scope is safer, slows cover | O, D, L | 003 | One doctor only |
 | OD-AUTH-05 | Who may merge | Doctor only; reception requests. Slower but safer | O | 002C | No merge |
 | OD-AUTH-06 | May another doctor amend a record? | Author only in V1; add attributed addendum later | D, L | 003 | Author only |
-| OD-AUTH-07 | Receptionist: calendar blocks and reports? | Not by default | O | 002A | Denied |
 | OD-AUTH-08 | May reception record signed consents (without clinical content)? | Possibly for photography/guardian forms; start doctor-only | O, L | 005B | Doctor only |
 
 ## Clinical
@@ -79,5 +86,5 @@ provider, deployment or auto-merge; synthetic data only.
 
 ## Recommended first decisions
 
-OD-AUTH-01/02, OD-ID-01/02, OD-PAT-01 (unblock 002A and 002B), then OD-CL-04/05 and OD-AUTH-03/06, and start
+OD-ID-01/02, OD-PAT-01 (unblock 002B), then OD-CL-04/05 and OD-AUTH-03/06, and start
 OD-LEG-01 and OD-ST-01 early because of lead time.
