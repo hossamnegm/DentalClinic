@@ -299,14 +299,16 @@ Full design: [IDENTITY_AND_MIGRATION](IDENTITY_AND_MIGRATION.md).
 ### FR-IDN-06 Self-service ownership for legacy and new bookings
 - **Workflow:** lookup/cancel need reference + fresh proof; the proof's phone must hold an active grant, issued no
   later than the proof, for the appointment's booking record. All DEC-022 rules (6 hours, versions, replay, 404
-  equivalence, no creation or rename) are unchanged.
+  equivalence, no creation or rename) are unchanged, except (proposed, Issue #41) that a cancellation receipt answers a
+  proof other than the one that committed it only while that proof holds such a grant (IDENTITY §5).
 - **Errors:** existing codes; `404 booking.manage_booking_not_found` for every ownership failure.
 - **Concurrency:** grant checked inside the cancellation transaction. **Acceptance:** AC-IDN-06.
 
 ### FR-IDN-07 Phone change, reassignment and revocation
 - **Workflow:** after in-person identity check: add the new contact and grant; end the old contact; revoke the old
   grant (default) or keep it with a reason (still shared). Reassignment to another person revokes it. Effective for
-  outstanding proofs immediately; committed idempotent replays still answer.
+  outstanding proofs immediately; a committed idempotent replay still answers the proof that committed it
+  (IDENTITY §5).
 - **Errors:** `412`, `409 patients.grant_conflict`. **Authorization:** `patients.channel.manage`.
 - **Concurrency:** grant row lock. **Acceptance:** AC-IDN-07.
 

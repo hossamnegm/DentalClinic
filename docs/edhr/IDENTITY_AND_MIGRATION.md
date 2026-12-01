@@ -64,7 +64,8 @@ Details:
 - When several records of one matching cluster hold grants, use the canonical record if it has one, otherwise the most
   recently granted matching record. A grant is created only together with a record created by this same resolution.
 - Repeated verifications with the same new name reuse the same provisional record (it now matches).
-- Rate limits are unchanged. A cap on open provisional records per phone is a configuration decision (OD-ID-04).
+- Rate limits are unchanged. A cap on open provisional records per phone is a configuration decision (OD-ID-04); what
+  happens at the cap is OD-ID-06.
 - The OTP response is identical in every case.
 
 **Compatibility change needing owner approval (OD-ID-01):** public verification stops renaming. The existing test
@@ -105,7 +106,9 @@ A proof (booking or management) with challenge phone `P`, created at `t`, may ac
 | Management proof issued before any record existed | Nothing | Same |
 | Grant added after the proof | That proof gains nothing; verify again | Stricter |
 | Phone revoked | Lookup and new cancellation `404`; outstanding booking proof cannot book (`401 booking.verification_required`) | New |
-| Committed booking or cancellation replay with the same key and proof | Replayed as today (no personal data in it) | Same |
+| Committed booking replay with the same key and proof | Replayed as today (no personal data in it) | Same |
+| Committed cancellation replayed with the proof that committed it | Replayed, even if that proof expired or its grant was revoked | Same |
+| Committed cancellation replayed with another proof | Replayed only if that proof has a grant under rules 2 and 3 (see below) | Stricter |
 | Record merged | Original phone still manages its own bookings only | Same |
 | Subject reassigned to a child | Booking phone still manages it | New concept |
 | Shared phone, family bookings | Holder of the phone manages each booking **by its reference**; there is no list | Same one-booking rule |
@@ -114,6 +117,25 @@ A proof (booking or management) with challenge phone `P`, created at `t`, may ac
 The 6-hour cancellation rule, versions, `404` equivalence, `no-store` and rate limits (DEC-022) are unchanged. A shared
 phone holder who knows a relative's reference can see and cancel that one booking — exactly what the same phone allows
 today; whether adults sharing a phone need separation is OD-ID-03.
+
+### Cancellation replay (proposed, Issue #41)
+
+Today the cancellation receipt is found by the proof's patient id and the idempotency key; the proof id stored on the
+receipt is not compared. With grants a proof no longer stands for one patient id, and a replay must still answer after
+revocation, so the rule has to be explicit:
+
+- The booking record comes from the appointment found by the proof-bound reference (`patient_id` is immutable). The
+  receipt stays keyed by `(patient_id, key)`, so receipts written before the migration remain reachable.
+- A stored receipt is considered only if **either** the presented proof is the one recorded on the receipt, **or** the
+  presented proof passes rules 1–3 for that record now. Expiry is not required for a replay, as today.
+- Otherwise the receipt is ignored and the request is judged as a new cancellation, which that proof cannot pass:
+  `401 booking.manage_verification_required` if it has expired, else `404 booking.manage_booking_not_found`. A changed
+  fingerprint therefore does not reveal that the key exists.
+- For a considered receipt nothing else changes: the same fingerprint within retention is replayed; a different one is
+  `409 booking.idempotency_key_conflict`.
+- A new cancellation always needs an unexpired proof and the share-locked grant check.
+
+Booking creation already requires the same proof for a replay and is unchanged.
 
 ## 6. Contact change, reassignment, guardians and minors
 
@@ -135,12 +157,33 @@ today; whether adults sharing a phone need separation is OD-ID-03.
 | Phase | Action | Rollback |
 |---|---|---|
 | 0 | Dry-run report (counts only, no personal data in output): patients, appointments per patient, patients with more than one open booking, staff bookings with `reused` registration, records created by each source. Signals for review priority, **not** proof of ambiguity | n/a |
-| 1 | Maintenance window; verified backup; rehearse on a restored copy with the regression matrix; apply M1–M3; deploy code that resolves through grants (no `ON CONFLICT` dependency); verify assertions | Redeploy the old build (schema is additive) **while no record has a `NULL` anchor** — checked by a query in the runbook |
-| 2 | Normal operation, legacy-compatible except no rename. Staff verify identities at visits and work review cases | Same condition; the first revocation that leaves a `NULL` anchor ends the application-rollback window |
+| 1 | Maintenance window; verified backup; rehearse on a restored copy with the regression matrix; apply M1–M3; deploy code that resolves through grants (no `ON CONFLICT` dependency); verify assertions | [Application rollback](#application-rollback-proposed-issue-41) (schema is additive), only while all its conditions hold |
+| 2 | Normal operation, legacy-compatible except no rename. Staff verify identities at visits and work review cases | The same conditions, checked at the time of rollback |
 | 3 | Owner-run **phone-sharing activation**: previewed, confirmed, audited, one-way (database trigger) | Forward only |
 | 4 | Contract cleanup in a later release: drop the legacy column and its index | Forward only |
 
-Old and new application versions must never run together once either condition above has ended the rollback window.
+Old and new application versions never run together: the rollback conditions are checked with the application stopped.
+
+### Application rollback (proposed, Issue #41)
+
+A rollback target is a build without EDHR-002B that keeps EDHR-002A role enforcement (base `53465c9` or later). A
+build from before EDHR-002A is **never** a rollback target. With the application stopped, the runbook allows a rollback
+only when all of these hold:
+
+1. Phone-sharing activation has not happened.
+2. Every record has a `phone_e164` anchor, and the record's active grants are exactly one grant, for that same phone.
+3. At least one proof lifetime (`Patients:Otp:ProofLifetimeMinutes`) has passed since the application stopped. The old
+   build checks no grants, so it would honour an unexpired proof whose grant was revoked.
+
+If condition 1 or 2 fails, recovery is roll-forward only.
+
+"No `NULL` anchor" alone is not enough. A record may be granted a second phone (§4), or keep its old grant after the
+anchor moved (§6). The old build finds no anchor for that phone, so its next booking creates another record, which the
+compatibility trigger also grants: two active grants on one phone before activation. The phone also stops managing the
+first record's bookings. Both actions are ordinary staff work, so the window may close early (OD-ID-08).
+
+A rolled-back build also renames records on public verification again, including records staff verified or corrected,
+and ignores identity status. Clinical features must be paused with it. Whether that is acceptable is OD-ID-08.
 
 ### Quarantine and reconciliation
 

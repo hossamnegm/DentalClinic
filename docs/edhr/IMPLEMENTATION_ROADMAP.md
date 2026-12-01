@@ -34,7 +34,7 @@ the timeline in 006B.
 ## 2. Work items
 
 ### EDHR-002A — Authorization foundation
-- **Status:** implemented under Issue #39 (DEC-030), pending review and merge.
+- **Status:** implemented under Issue #39 (DEC-030), merged in PR #40.
 - **FR:** AUTH-01, AUTH-02 (association only), AUTH-03, AUTH-04. **Depends on:** OD-AUTH-01, 02, 04, 07 (decided).
   OD-AUTH-03, 05, 06 and 08 do **not** block it; they gate 003, 002C, 003 and 005B.
 - **Backend:** IdentityAccess.Contracts; role assignments; doctor links; one permission on every existing route; session
@@ -48,8 +48,9 @@ the timeline in 006B.
 - **Acceptance/tests:** AC-AUTH-01…04; route enumeration; role × route matrix; session invalidation; migration up/down.
 
 ### EDHR-002B — Stable identity, channel grants, booking compatibility
+- **Status:** proposed; Issue #41 is on hold.
 - **FR:** PAT-01, IDN-01, IDN-02, IDN-03, IDN-04, IDN-05, IDN-06, IDN-07, IDN-08. **Depends on:** 002A; OD-ID-01…04,
-  OD-PAT-01.
+  OD-ID-06…08, OD-PAT-01, OD-PAT-02 (unless identity verification moves to 002C), OD-AUTH-09.
 - **Backend:** Patients identity model, resolution, grants, contracts (versioned contact reader, proof authorization in
   the caller's transaction, staff registry); Booking subject, cancellation and commit checks; dry-run report and
   activation command.

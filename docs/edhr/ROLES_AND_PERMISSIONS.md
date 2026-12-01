@@ -152,6 +152,8 @@ for commands and the rollout runbook.
 
 Notes for the owning slices:
 
+- Which of these rows EDHR-002B grants, and the permission for its staff-booking record lookup, await approval
+  (OD-AUTH-09).
 - A clinic configuration change refused because of upcoming appointments reports only their number to a caller without
   `appointments.read`; references and start time need that permission.
 - The audit viewer returns ids and codes only. It withholds appointment ids from a viewer without

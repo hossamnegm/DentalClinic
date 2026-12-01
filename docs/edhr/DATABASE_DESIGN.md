@@ -280,7 +280,9 @@ outstanding proofs keep working. Assertions before commit: grants = contacts = p
 appointment, proof and idempotency row counts unchanged. The sequence is then advanced past the highest number.
 
 **Rollback plan:** database backup verified by restore immediately before M2 and before activation. Application
-rollback after M1–M3 is safe only while no `phone_e164` is `NULL` (old code ignores new objects; the trigger keeps
-new rows coherent). After activation, or after a revocation cleared an anchor, recovery is roll-forward only. Once old
-code is rolled back it renames records again, so a rollback must also pause clinical features. `pg_trgm` requires
-`CREATE EXTENSION` rights (as `btree_gist` did).
+rollback after M1–M3 is allowed only under the conditions of
+[IDENTITY §7](IDENTITY_AND_MIGRATION.md#application-rollback-proposed-issue-41) (proposed, Issue #41): a build that
+keeps EDHR-002A role enforcement, no activation, every record holding exactly one active grant for its own anchor, and
+one proof lifetime elapsed (old code ignores the new objects; the trigger keeps the rows it inserts coherent).
+Otherwise recovery is roll-forward only. Rolled-back code renames records again (OD-ID-08), so a rollback must also
+pause clinical features. `pg_trgm` requires `CREATE EXTENSION` rights (as `btree_gist` did).
