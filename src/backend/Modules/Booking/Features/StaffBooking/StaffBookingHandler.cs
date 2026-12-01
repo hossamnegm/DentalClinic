@@ -46,7 +46,8 @@ public sealed record StaffBookingReceipt(
     string Source,
     Guid CreatedByStaffId,
     DateTime CreatedAtUtc,
-    string BookingMode);
+    string BookingMode,
+    bool OnlineSelfService);
 
 /// <summary>
 /// The ONE rule for immediate staff bookings (MVP-014, DEC-026), used by the preview and by the command: the persisted
@@ -76,6 +77,21 @@ internal sealed record StaffBookingCommand(
     /// <summary>EDHR-002A: audit route template of the calling endpoint.</summary>
     public string? Route { get; init; }
 
+    // ---- EDHR-002B patient selection; all default for the pre-EDHR request shape ----
+
+    public Guid? SelectedPatientId { get; init; }
+
+    public bool CreateNewPatient { get; init; }
+
+    public bool AcknowledgeDuplicate { get; init; }
+
+    public bool AllowPhoneSelfService { get; init; }
+
+    /// <summary>Trimmed; non-null exactly when <see cref="AllowPhoneSelfService"/>.</summary>
+    public string? GrantReason { get; init; }
+
+    public bool HasPatientSelection => SelectedPatientId is not null || CreateNewPatient || AcknowledgeDuplicate || AllowPhoneSelfService;
+
     /// <summary>Never print PII or the reason.</summary>
     public override string ToString() => $"StaffBookingCommand {{ StaffAccountId = {StaffAccountId}, DoctorId = {DoctorId}, Immediate = {IsImmediate} }}";
 }
@@ -89,8 +105,11 @@ internal abstract record StaffBookingOutcome
     /// <summary>No availability policy / clinic time zone: fail closed (no speculative slot).</summary>
     public sealed record NotConfigured : StaffBookingOutcome;
 
-    /// <summary>EDHR-002A: the session/account no longer grants appointments.manage (revalidated in the transaction).</summary>
-    public sealed record Forbidden : StaffBookingOutcome;
+    /// <summary>EDHR-002A: the session/account no longer grants the needed permission (revalidated in the transaction).</summary>
+    public sealed record Forbidden(string Permission = StaffPermissions.AppointmentsManage) : StaffBookingOutcome;
+
+    /// <summary>EDHR-002B: Patients refused the record choice; nothing was written.</summary>
+    public sealed record PatientRefused(StaffPatientOutcome Reason) : StaffBookingOutcome;
 }
 
 /// <summary>Test seams inside each commit attempt. Production registers <see cref="NoOpStaffBookingObserver"/>.</summary>
@@ -207,6 +226,17 @@ internal sealed partial class StaffBookingHandler(
             return (new StaffBookingOutcome.Forbidden(), null);
         }
 
+        // EDHR-002B: choosing a record needs patients.read; granting a phone needs patients.channel.manage.
+        if (command.SelectedPatientId is not null && !access.Has(StaffPermissions.PatientsRead))
+        {
+            return (new StaffBookingOutcome.Forbidden(StaffPermissions.PatientsRead), null);
+        }
+
+        if (command.AllowPhoneSelfService && !access.Has(StaffPermissions.PatientsChannelManage))
+        {
+            return (new StaffBookingOutcome.Forbidden(StaffPermissions.PatientsChannelManage), null);
+        }
+
         var existing = await db.StaffBookings.AsNoTracking()
             .SingleOrDefaultAsync(r => r.StaffAccountId == command.StaffAccountId && r.IdempotencyKey == command.IdempotencyKey, cancellationToken);
         if (existing is not null)
@@ -276,8 +306,29 @@ internal sealed partial class StaffBookingHandler(
 
         // 4. Patient: created or reused by Patients, inside THIS transaction (rolled back with any later failure).
         var patient = await services.GetRequiredService<IStaffPatientRegistry>().RegisterAsync(
-            new StaffPatientRegistrationRequest(command.PhoneE164, command.FullName, command.StaffAccountId),
+            new StaffPatientRegistrationRequest(command.PhoneE164, command.FullName, command.StaffAccountId)
+            {
+                SelectedPatientId = command.SelectedPatientId,
+                CreateNewPatient = command.CreateNewPatient,
+                AcknowledgeDuplicate = command.AcknowledgeDuplicate,
+                AllowPhoneSelfService = command.AllowPhoneSelfService,
+                GrantReason = command.GrantReason,
+            },
             transaction.GetDbTransaction(), cancellationToken);
+        if (!patient.Succeeded)
+        {
+            return (new StaffBookingOutcome.PatientRefused(patient.Outcome), null);
+        }
+
+        if (patient.GrantAdded && command.AllowPhoneSelfService)
+        {
+            // The explicit grant is audited atomically with it (ids and codes only).
+            await services.GetRequiredService<IAccessAudit>().RecordAsync(
+                new AccessAuditEntry(command.StaffAccountId, command.SessionId, StaffPermissions.PatientsChannelManage, AccessAuditActions.Create,
+                    AccessAuditResources.PatientChannel, patient.PatientId, AccessAuditOutcomes.Allowed, command.Route, "channel_grant"),
+                transaction.GetDbTransaction(), cancellationToken);
+        }
+
         await observer.BeforeWriteAsync(attempt, cancellationToken);
 
         // 5. Writes. The exclusion constraint decides overlaps with every other active entry (23P01).
@@ -328,7 +379,7 @@ internal sealed partial class StaffBookingHandler(
     /// Receipt from the committed rows: appointment + staff record (Booking), labels (Clinic) and the STORED patient
     /// contact (Patients), read after commit. Used for the first answer and for replays alike.
     /// </summary>
-    public async Task<StaffBookingReceipt> ReceiptAsync(Guid appointmentId, string enteredName, CancellationToken cancellationToken)
+    public async Task<StaffBookingReceipt> ReceiptAsync(Guid appointmentId, string enteredName, string enteredPhone, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -340,13 +391,15 @@ internal sealed partial class StaffBookingHandler(
         var zone = TimeZoneInfo.FindSystemTimeZoneById(appointment.TimeZoneId);
         var calendarZone = await services.GetRequiredService<BookingPolicyStore>().GetTimeZoneAsync(cancellationToken) ?? zone;
         DateTimeOffset Local(DateTime utc, TimeZoneInfo z) => TimeZoneInfo.ConvertTime(new DateTimeOffset(utc, TimeSpan.Zero), z);
+        var selfService = await services.GetRequiredService<IStaffPatientRegistry>()
+            .HasActiveGrantAsync(appointment.PatientId, enteredPhone, cancellationToken);
         return new StaffBookingReceipt(
             appointment.Reference,
             AppointmentTransitions.ToApi(appointment.Status),
             appointment.Version,
             new AdminNamedRef(appointment.DoctorId, labels.DoctorNames.GetValueOrDefault(appointment.DoctorId)),
             new AdminNamedRef(appointment.ServiceId, labels.ServiceNames.GetValueOrDefault(appointment.ServiceId)),
-            new AdminPatientRef(appointment.PatientId, contact?.FullName, contact?.PhoneE164),
+            new AdminPatientRef(appointment.PatientId, contact?.FullName, contact?.PhoneE164, contact?.RecordNumber),
             record.PatientRegistration,
             string.Equals(contact?.FullName, enteredName, StringComparison.Ordinal),
             appointment.StartAtUtc,
@@ -359,7 +412,8 @@ internal sealed partial class StaffBookingHandler(
             BookingDbContext.SourceToDatabase(appointment.Source),
             record.StaffAccountId,
             appointment.CreatedAtUtc,
-            record.BookingMode);
+            record.BookingMode,
+            selfService);
     }
 
     private async Task<bool> IsOccupiedAsync(Guid doctorId, DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken)
@@ -382,19 +436,40 @@ internal sealed partial class StaffBookingHandler(
     ///   reason]: "{UTF-16 length}:{value}" LF))</c>. No v2 input starts with "v1|", so it never equals a v1 input, and the
     ///   length prefixes make names or reasons containing '|', ':' or newlines unambiguous. Another mode, name or reason
     ///   under the same key is always an idempotency conflict, never a replay of a different booking.</item>
+    /// <item><b>With any EDHR-002B patient field, format v3:</b> its own domain prefix, every field length-framed,
+    ///   <c>"v3:staff_booking:selection" LF</c> then [doctor, service, startUtc, phoneE164, fullName, reason or empty,
+    ///   selected id or empty, createNew, acknowledgeDuplicate, allowSelfService, grantReason or empty]. Requests without
+    ///   those fields use v1/v2 byte for byte.</item>
     /// </list>
     /// </summary>
     internal static byte[] Fingerprint(StaffBookingCommand c)
     {
         var start = c.StartAtUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", System.Globalization.CultureInfo.InvariantCulture);
+        if (c.HasPatientSelection)
+        {
+            static string Flag(bool value) => value ? "1" : "0";
+            return Framed("v3:staff_booking:selection",
+            [
+                c.DoctorId.ToString("D"), c.ServiceId.ToString("D"), start, c.PhoneE164, c.FullName, c.ImmediateReason ?? string.Empty,
+                c.SelectedPatientId?.ToString("D") ?? string.Empty, Flag(c.CreateNewPatient), Flag(c.AcknowledgeDuplicate),
+                Flag(c.AllowPhoneSelfService), c.GrantReason ?? string.Empty,
+            ]);
+        }
+
         if (!c.IsImmediate)
         {
             return SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|',
                 "v1", "staff_booking", c.DoctorId.ToString("D"), c.ServiceId.ToString("D"), start, c.PhoneE164, c.FullName)));
         }
 
-        var canonical = new StringBuilder("v2:staff_booking:").Append(StaffBookingRecord.ImmediateMode).Append('\n');
-        foreach (var field in new[] { c.DoctorId.ToString("D"), c.ServiceId.ToString("D"), start, c.PhoneE164, c.FullName, c.ImmediateReason! })
+        return Framed("v2:staff_booking:" + StaffBookingRecord.ImmediateMode,
+            [c.DoctorId.ToString("D"), c.ServiceId.ToString("D"), start, c.PhoneE164, c.FullName, c.ImmediateReason!]);
+    }
+
+    private static byte[] Framed(string domain, IReadOnlyList<string> fields)
+    {
+        var canonical = new StringBuilder(domain).Append('\n');
+        foreach (var field in fields)
         {
             canonical.Append(field.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(':').Append(field).Append('\n');
         }

@@ -8,6 +8,7 @@ using DentalClinic.Modules.Clinic.Contracts;
 using DentalClinic.Modules.Notifications.Contracts;
 using DentalClinic.Modules.Patients.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -245,6 +246,14 @@ internal sealed partial class CreateAppointmentHandler(
         }
 
         if (proof.IsExpired(now))
+        {
+            return (Fail(BookingFailure.VerificationRequired), null);
+        }
+
+        // EDHR-002B: a NEW booking also needs a channel grant (verified phone → the proof's record) that existed when
+        // the proof was issued and is still active; it stays share-locked until commit, so a revocation cannot slip in.
+        if (!await services.GetRequiredService<IPatientChannelAuthority>()
+                .MayBookAsync(proof.ProofId, proof.PatientId, transaction.GetDbTransaction(), cancellationToken))
         {
             return (Fail(BookingFailure.VerificationRequired), null);
         }

@@ -37,6 +37,17 @@ public sealed class StaffAuthorizationTests(PostgresDatabaseFixture database) : 
         ["POST /api/admin/appointments/{reference}/cancel"] = "appointments.manage",
         ["POST /api/admin/appointments/{reference}/reschedule"] = "appointments.manage",
         ["GET /api/admin/appointments/{reference}/reschedule-options"] = "appointments.manage",
+        ["POST /api/admin/appointments/{reference}/subject"] = "appointments.subject.assign",
+        ["POST /api/admin/patients/lookup"] = "patients.read",
+        ["GET /api/admin/patients/{patientId:guid}"] = "patients.read",
+        ["GET /api/admin/patients/{patientId:guid}/name-revisions"] = "patients.identity.verify",
+        ["POST /api/admin/patients/{patientId:guid}/name-correction"] = "patients.identity.verify",
+        ["POST /api/admin/patients/{patientId:guid}/quarantine"] = "patients.identity.verify",
+        ["POST /api/admin/patients/{patientId:guid}/phone-change"] = "patients.channel.manage",
+        ["POST /api/admin/patients/{patientId:guid}/phone-revocation"] = "patients.channel.manage",
+        ["POST /api/admin/patients/phone-reassignment"] = "patients.channel.manage",
+        ["GET /api/admin/patients/review-cases"] = "patients.identity.verify",
+        ["POST /api/admin/patients/review-cases/{caseId:guid}/resolution"] = "patients.identity.verify",
         ["GET /api/admin/calendar/blocks"] = "appointments.read",
         ["POST /api/admin/calendar/blocks"] = "calendar.blocks.manage",
         ["POST /api/admin/calendar/blocks/{id}/release"] = "calendar.blocks.manage",
@@ -70,11 +81,20 @@ public sealed class StaffAuthorizationTests(PostgresDatabaseFixture database) : 
         ["clinic_admin"] =
         [
             "appointments.read", "appointments.manage", "appointments.progress", "calendar.blocks.manage", "clinic.configure",
-            "booking.configure", "reports.read",
+            "booking.configure", "reports.read", "patients.read", "patients.channel.manage", "patients.identity.verify",
+            "appointments.subject.assign",
         ],
         ["owner"] = ["clinic.configure", "booking.configure", "reports.read", "accounts.manage", "audit.read"],
-        ["receptionist"] = ["appointments.read", "appointments.manage", "appointments.progress"],
-        ["doctor"] = ["appointments.read", "appointments.progress", "calendar.blocks.manage"],
+        ["receptionist"] =
+        [
+            "appointments.read", "appointments.manage", "appointments.progress", "patients.read", "patients.channel.manage",
+            "patients.identity.verify", "appointments.subject.assign",
+        ],
+        ["doctor"] =
+        [
+            "appointments.read", "appointments.progress", "calendar.blocks.manage", "patients.read", "patients.channel.manage",
+            "patients.identity.verify", "appointments.subject.assign",
+        ],
     };
 
     private static List<(string Name, Endpoint Endpoint)> Endpoints(ApiFactory factory)
@@ -172,7 +192,7 @@ public sealed class StaffAuthorizationTests(PostgresDatabaseFixture database) : 
         foreach (var (name, access) in Routes.Where(r => r.Value is not (Anonymous or Session)))
         {
             var parts = name.Split(' ');
-            var path = Regex.Replace(parts[1].Replace("{reference}", "DC-AAAAA-BBBBB", StringComparison.Ordinal), @"\{[A-Za-z]+\}", Guid.NewGuid().ToString());
+            var path = Regex.Replace(parts[1].Replace("{reference}", "DC-AAAAA-BBBBB", StringComparison.Ordinal), @"\{[A-Za-z]+(:guid)?\}", Guid.NewGuid().ToString());
             // The status route needs the exact target permission; probe it with a progress target here.
             object? body = parts[0] == "GET" ? null : new { status = "in_progress", expectedVersion = 1 };
 

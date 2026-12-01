@@ -11,7 +11,8 @@ namespace DentalClinic.Modules.IdentityAccess.Access;
 
 /// <summary>
 /// One access audit row as the audit viewer shows it: ids and codes only. <see cref="ResourceId"/> of an
-/// <c>appointment</c> is withheld unless the viewer also holds <c>appointments.read</c>.
+/// <c>appointment</c> is withheld unless the viewer also holds <c>appointments.read</c>, and of any <c>patient…</c>
+/// resource unless the viewer holds <c>patients.read</c>.
 /// </summary>
 public sealed record AccessAuditItem(
     Guid Id,
@@ -122,6 +123,10 @@ internal static class AccessAuditEndpoints
         var page = rows.Take(size).ToList();
         var next = rows.Count > size ? Encode(page[^1].OccurredAtUtc, page[^1].Id) : null;
         var showAppointmentIds = access.Has(StaffPermissions.AppointmentsRead);
+        var showPatientIds = access.Has(StaffPermissions.PatientsRead);
+        bool Withheld(string? resourceType) =>
+            (resourceType == AccessAuditResources.Appointment && !showAppointmentIds)
+            || (resourceType?.StartsWith(AccessAuditResources.Patient, StringComparison.Ordinal) == true && !showPatientIds);
 
         // Querying the audit is itself audited, and committed BEFORE the page leaves the server.
         await audit.RecordCommittedAsync(new AccessAuditEntry(
@@ -131,7 +136,7 @@ internal static class AccessAuditEndpoints
         return TypedResults.Ok(new AccessAuditPage(
             [.. page.Select(e => new AccessAuditItem(
                 e.Id, e.OccurredAtUtc, e.ActorKind, e.StaffAccountId, e.SessionId, e.Permission, e.Action, e.ResourceType,
-                e.ResourceType == AccessAuditResources.Appointment && !showAppointmentIds ? null : e.ResourceId,
+                Withheld(e.ResourceType) ? null : e.ResourceId,
                 e.Outcome, e.Route, e.Detail))],
             next));
     }

@@ -81,7 +81,7 @@ public sealed class AppointmentOperationsMigrationTests(PostgresDatabaseFixture 
         // Rollback is refused while No-show or immediate evidence exists, and drops nothing.
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => migrator.MigrateAsync(Before, cancellationToken: Ct));
         Assert.Contains("Cannot roll back AppointmentOperations", FindPostgresException(refused)?.MessageText ?? refused.Message, StringComparison.Ordinal);
-        Assert.Empty(await booking.Database.GetPendingMigrationsAsync(Ct));
+        Assert.Equal(["20261201092926_AppointmentSubjects"], await booking.Database.GetPendingMigrationsAsync(Ct)); // only the empty later migration rolled back
         Assert.Equal(["immediate|1", "regular|1"], await QueryStringsAsync(connection,
             "SELECT booking_mode || '|' || count(*) FROM booking.staff_bookings GROUP BY booking_mode ORDER BY booking_mode COLLATE \"C\""));
     }

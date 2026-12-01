@@ -58,6 +58,26 @@ internal static class BookingProblems
         Problem(StatusCodes.Status422UnprocessableEntity, ServiceNotOfferedCode, "Service not offered by this doctor.",
             "The selected doctor does not offer the selected service.");
 
+    /// <summary>EDHR-002B staff booking record choice. No names, record numbers or counts.</summary>
+    public static ProblemHttpResult ForPatientRefusal(DentalClinic.Modules.Patients.Contracts.StaffPatientOutcome reason) => reason switch
+    {
+        DentalClinic.Modules.Patients.Contracts.StaffPatientOutcome.SelectionRequired =>
+            Problem(StatusCodes.Status409Conflict, "patients.selection_required", "Choose a patient record.",
+                "More than one record uses this phone number. Look up the phone and choose the record."),
+        DentalClinic.Modules.Patients.Contracts.StaffPatientOutcome.PatientNotFound =>
+            Problem(StatusCodes.Status404NotFound, "patients.not_found", "Patient record not found.", "The selected record does not exist."),
+        DentalClinic.Modules.Patients.Contracts.StaffPatientOutcome.DuplicateAcknowledgementRequired =>
+            Problem(StatusCodes.Status409Conflict, "patients.duplicate_acknowledgement_required", "Confirm the new record.",
+                "Other records use this phone number. Confirm that a separate record is needed."),
+        DentalClinic.Modules.Patients.Contracts.StaffPatientOutcome.PhoneSharingNotEnabled =>
+            Problem(StatusCodes.Status409Conflict, "patients.phone_sharing_not_enabled", "Phone sharing is not enabled.",
+                "This phone number already belongs to another record, and sharing a phone between records is not enabled."),
+        DentalClinic.Modules.Patients.Contracts.StaffPatientOutcome.RecordQuarantined =>
+            Problem(StatusCodes.Status409Conflict, "patients.record_quarantined", "Record is quarantined.",
+                "No new phone access can be granted to a quarantined record."),
+        _ => throw new ArgumentOutOfRangeException(nameof(reason)),
+    };
+
     public static ProblemHttpResult InvalidAppointmentRequest(IDictionary<string, string[]> errors) =>
         Problem(StatusCodes.Status400BadRequest, InvalidAppointmentRequestCode, "Invalid booking request.",
             "One or more fields are missing or malformed.", new() { ["errors"] = errors });

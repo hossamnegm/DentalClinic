@@ -331,6 +331,44 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.AppointmentSubject", b =>
+                {
+                    b.Property<Guid>("AppointmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("appointment_id");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<DateTime>("AssignedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at_utc");
+
+                    b.Property<Guid>("AssignedByStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_by_staff_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("SubjectPatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_patient_id");
+
+                    b.HasKey("AppointmentId", "Sequence")
+                        .HasName("pk_appointment_subjects");
+
+                    b.ToTable("appointment_subjects", "booking", t =>
+                        {
+                            t.HasCheckConstraint("ck_appointment_subjects_reason", "reason IS NULL OR char_length(btrim(reason)) BETWEEN 1 AND 500");
+
+                            t.HasCheckConstraint("ck_appointment_subjects_sequence", "sequence >= 1");
+                        });
+                });
+
             modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.BookingPolicyHistoryEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -956,6 +994,16 @@ namespace DentalClinic.Modules.Booking.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_appointment_history_appointments_appointment_id");
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.AppointmentSubject", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.Booking.Domain.Appointment", null)
+                        .WithMany()
+                        .HasForeignKey("AppointmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_appointment_subjects_appointments_appointment_id");
                 });
 
             modelBuilder.Entity("DentalClinic.Modules.Booking.Domain.CalendarBlock", b =>

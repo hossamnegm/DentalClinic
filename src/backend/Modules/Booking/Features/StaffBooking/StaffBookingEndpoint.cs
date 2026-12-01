@@ -19,8 +19,13 @@ using Microsoft.AspNetCore.Routing;
 namespace DentalClinic.Modules.Booking.Features.StaffBooking;
 
 /// <summary>
-/// Body of <c>POST /api/admin/appointments</c>. There is deliberately no staff id, status, source or patient id field:
-/// those are server-derived (unknown JSON members are ignored).
+/// Body of <c>POST /api/admin/appointments</c>. There is deliberately no staff id, status or source field: those are
+/// server-derived (unknown JSON members are ignored).
+/// <para>EDHR-002B, all optional: <paramref name="PatientId"/> books under an explicitly chosen record
+/// (<c>patients.read</c>); <paramref name="CreateNewPatient"/> creates a new record
+/// (<paramref name="AcknowledgeDuplicate"/> when others hold the phone); <paramref name="AllowPhoneSelfService"/> with
+/// <paramref name="GrantReason"/> lets the entered phone manage that record's bookings online
+/// (<c>patients.channel.manage</c>). Choosing a record never grants anything by itself.</para>
 /// </summary>
 /// <param name="StartAtUtc">A UTC instant exactly as returned by <c>GET /api/availability</c> (or, immediate mode, by
 /// <c>GET /api/admin/appointments/immediate-slots</c>).</param>
@@ -29,7 +34,8 @@ namespace DentalClinic.Modules.Booking.Features.StaffBooking;
 /// staff booking, exactly as before, which accepts no reason.</param>
 /// <param name="Reason">Administrative reason for an immediate booking: 1–500 characters, no medical details.</param>
 public sealed record StaffBookingRequest(
-    string? PatientName, string? Phone, Guid? DoctorId, Guid? ServiceId, DateTimeOffset? StartAtUtc, System.Text.Json.JsonElement? ImmediateBooking = null, string? Reason = null);
+    string? PatientName, string? Phone, Guid? DoctorId, Guid? ServiceId, DateTimeOffset? StartAtUtc, System.Text.Json.JsonElement? ImmediateBooking = null, string? Reason = null,
+    Guid? PatientId = null, bool? CreateNewPatient = null, bool? AcknowledgeDuplicate = null, bool? AllowPhoneSelfService = null, string? GrantReason = null);
 
 /// <summary>
 /// <c>GET /api/admin/appointments/immediate-slots</c> (MVP-014, admin only): today's (clinic-local) starts that satisfy
@@ -127,6 +133,27 @@ internal static partial class StaffBookingEndpoint
             errors["reason"] = ["reason is accepted only together with immediateBooking: true."];
         }
 
+        var createNew = request?.CreateNewPatient == true;
+        var allowSelfService = request?.AllowPhoneSelfService == true;
+        var grantReason = request?.GrantReason?.Trim();
+        if (request?.PatientId == Guid.Empty)
+        {
+            errors["patientId"] = ["patientId must be a non-empty UUID."];
+        }
+        else if (request?.PatientId is not null && createNew)
+        {
+            errors["createNewPatient"] = ["Choose an existing record or create a new one, not both."];
+        }
+
+        if (allowSelfService && !PatientIdentityRules.IsValidReason(grantReason))
+        {
+            errors["grantReason"] = [$"grantReason is required to allow online self-service: 1-{PatientIdentityRules.ReasonMaxLength} characters, administrative only."];
+        }
+        else if (!allowSelfService && request?.GrantReason is not null)
+        {
+            errors["grantReason"] = ["grantReason is accepted only together with allowPhoneSelfService: true."];
+        }
+
         if (errors.Count > 0)
         {
             return TypedResults.Problem(detail: "One or more fields are missing or malformed.", statusCode: StatusCodes.Status400BadRequest,
@@ -137,16 +164,27 @@ internal static partial class StaffBookingEndpoint
         var access = StaffAccessResults.Current(http);
         var outcome = await handler.HandleAsync(
             new StaffBookingCommand(staffAccountId, key, request!.DoctorId!.Value, request.ServiceId!.Value, request.StartAtUtc!.Value.UtcDateTime, phone!, name!,
-                immediate ? reason : null) { SessionId = access.SessionId, Route = StaffAccessResults.Route(http) },
+                immediate ? reason : null)
+            {
+                SessionId = access.SessionId,
+                Route = StaffAccessResults.Route(http),
+                SelectedPatientId = request.PatientId,
+                CreateNewPatient = createNew,
+                AcknowledgeDuplicate = request.AcknowledgeDuplicate == true,
+                AllowPhoneSelfService = allowSelfService,
+                GrantReason = allowSelfService ? grantReason : null,
+            },
             cancellationToken);
         switch (outcome)
         {
-            case StaffBookingOutcome.Forbidden:
-                // Access was removed while the request was in flight (revalidated inside the booking transaction).
-                return await StaffAccessResults.ForbiddenAsync(http, audit, access, StaffPermissions.AppointmentsManage, AccessAuditActions.Create,
+            case StaffBookingOutcome.Forbidden forbidden:
+                // A missing permission, or access removed while the request was in flight (revalidated in the transaction).
+                return await StaffAccessResults.ForbiddenAsync(http, audit, access, forbidden.Permission, AccessAuditActions.Create,
                     AccessAuditResources.Appointment, null, cancellationToken);
+            case StaffBookingOutcome.PatientRefused refused:
+                return BookingProblems.ForPatientRefusal(refused.Reason);
             case StaffBookingOutcome.Booked booked:
-                var receipt = await handler.ReceiptAsync(booked.AppointmentId, name!, cancellationToken);
+                var receipt = await handler.ReceiptAsync(booked.AppointmentId, name!, phone!, cancellationToken);
                 if (booked.Replayed)
                 {
                     http.Response.Headers["Idempotent-Replayed"] = "true";

@@ -64,7 +64,7 @@ public sealed class StaffBookingMigrationTests(PostgresDatabaseFixture database)
 
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => booking.GetService<IMigrator>().MigrateAsync(BookingBefore, cancellationToken: Ct));
         Assert.Contains("Cannot roll back StaffBooking", FindPostgresException(refused)?.MessageText ?? refused.Message, StringComparison.Ordinal);
-        Assert.Equal(["20261126095722_BookingSettings", "20261126154444_AppointmentOperations"], await booking.Database.GetPendingMigrationsAsync(Ct)); // only the empty later migration rolled back
+        Assert.Equal(["20261126095722_BookingSettings", "20261126154444_AppointmentOperations", "20261201092926_AppointmentSubjects"], await booking.Database.GetPendingMigrationsAsync(Ct)); // only the empty later migration rolled back
         Assert.Equal(["patient", "staff"], await QueryStringsAsync(connection, "SELECT source FROM booking.appointments ORDER BY source"));
         Assert.Equal(["1"], await QueryStringsAsync(connection, "SELECT count(*)::text FROM booking.staff_bookings"));
     }
@@ -93,7 +93,8 @@ public sealed class StaffBookingMigrationTests(PostgresDatabaseFixture database)
 
         await patients.GetService<IMigrator>().MigrateAsync(PatientsBefore, cancellationToken: Ct); // OTP-only data: allowed
         Assert.Empty(await QueryStringsAsync(connection, "SELECT column_name FROM information_schema.columns WHERE table_schema = 'patients' AND table_name = 'patients' AND column_name LIKE 'registered_%'"));
-        await patients.Database.MigrateAsync(Ct);
+        // Only up to this migration, so that its own rollback guard is the one exercised.
+        await patients.GetService<IMigrator>().MigrateAsync("20261125142135_StaffPatientRegistration", cancellationToken: Ct);
 
         await ExecuteAsync(connection, "INSERT INTO patients.patients VALUES (gen_random_uuid(), 'Staff Patient', '+15550100803', now(), now(), gen_random_uuid(), 'staff')");
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => patients.GetService<IMigrator>().MigrateAsync(PatientsBefore, cancellationToken: Ct));

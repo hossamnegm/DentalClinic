@@ -12,6 +12,9 @@
     <dl class="staff-booking__details">
       <div><dt>رقم الحجز</dt><dd><bdi class="dc-ltr" dir="ltr">{{ r.reference }}</bdi></dd></div>
       <div><dt>المريض</dt><dd>{{ r.patient.fullName ?? '—' }}</dd></div>
+      @if (r.patient.recordNumber) {
+        <div><dt>رقم السجل</dt><dd><bdi class="dc-ltr" dir="ltr">{{ r.patient.recordNumber }}</bdi></dd></div>
+      }
       <div><dt>الجوال</dt><dd><bdi class="dc-ltr" dir="ltr">{{ r.patient.phoneE164 ?? '—' }}</bdi></dd></div>
       <div><dt>الطبيب</dt><dd>{{ r.doctor.name ?? '—' }}</dd></div>
       <div><dt>الخدمة</dt><dd>{{ r.service.name ?? '—' }}</dd></div>
@@ -40,6 +43,12 @@
       </p>
     } @else {
       <p class="dc-hint">أُضيف مريض جديد بالاسم والرقم المدخلين (إدخال الموظف؛ لم يُتحقّق من الرقم برمز).</p>
+    }
+    @if (r.onlineSelfService === false) {
+      <p class="dc-notice" role="note">
+        <dc-icon name="info" [size]="20" />
+        <span>لا يمكن للرقم المدخل إدارة هذا الحجز عبر الإنترنت؛ يتواصل المريض مع العيادة للتعديل أو الإلغاء.</span>
+      </p>
     }
     <p class="dc-hint">رسالة التأكيد للمريض مسجّلة للإرسال، ولا تُرسل إلا عند تفعيل مزوّد رسائل معتمد.</p>
     <div class="staff-booking__actions">
@@ -167,6 +176,55 @@
         }
       </div>
     </fieldset>
+
+    @if (auth.can('patients.read')) {
+      <fieldset class="staff-booking__mode" [disabled]="busy()">
+        <legend class="dc-label">سجل المريض</legend>
+        <label class="dc-choice dc-choice--compact">
+          <input type="radio" name="staff-record" value="auto" [checked]="patientChoice() === 'auto'" (change)="setChoice('auto')" />
+          <span class="dc-choice__body">حسب الرقم</span>
+        </label>
+        <label class="dc-choice dc-choice--compact">
+          <input type="radio" name="staff-record" value="selected" [checked]="patientChoice() === 'selected'" (change)="setChoice('selected')" />
+          <span class="dc-choice__body">اختيار سجل</span>
+        </label>
+        <label class="dc-choice dc-choice--compact">
+          <input type="radio" name="staff-record" value="new" [checked]="patientChoice() === 'new'" (change)="setChoice('new')" />
+          <span class="dc-choice__body">سجل جديد</span>
+        </label>
+        @if (patientChoice() === 'selected') {
+          <dc-patient-picker name="staff-patient-record" [phone]="phone()" [selectedId]="selectedPatient()?.id ?? null" [disabled]="busy()"
+            (picked)="pickPatient($event)" />
+          @if (fieldErrors()['patientId']; as e) {
+            <span class="staff-booking__error" role="alert">{{ e }}</span>
+          }
+        }
+        @if (patientChoice() === 'new') {
+          <label>
+            <input type="checkbox" [checked]="acknowledgeDuplicate()" (change)="setOption(acknowledgeDuplicate, $any($event.target).checked)" />
+            أعلم أن سجلات أخرى قد تستخدم هذا الرقم وأحتاج سجلًا منفصلًا
+          </label>
+        }
+        @if (patientChoice() !== 'auto') {
+          @if (auth.can('patients.channel.manage')) {
+            <label>
+              <input type="checkbox" [checked]="allowSelfService()" (change)="setOption(allowSelfService, $any($event.target).checked)" />
+              السماح لهذا الرقم بإدارة حجوزات السجل عبر الإنترنت
+            </label>
+          }
+          @if (allowSelfService()) {
+            <label class="dc-label" for="staff-grant-reason">سبب السماح</label>
+            <input id="staff-grant-reason" class="dc-input" maxlength="500" [value]="grantReason()"
+              (input)="setOption(grantReason, $any($event.target).value)" />
+            @if (fieldErrors()['grantReason']; as e) {
+              <span class="staff-booking__error" role="alert">{{ e }}</span>
+            }
+          } @else {
+            <p class="dc-hint">اختيار السجل لا يمنح الرقم أي صلاحية: بدون هذا الخيار لا يمكن إدارة الحجز عبر الإنترنت من رقم لا يملك صلاحية سابقة.</p>
+          }
+        }
+      </fieldset>
+    }
 
     @if (mode() === 'immediate') {
       <div class="dc-field">

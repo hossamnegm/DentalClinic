@@ -16,8 +16,11 @@ namespace DentalClinic.Modules.Booking.Features.AdminAppointments;
 
 public sealed record AdminNamedRef(Guid Id, string? Name);
 
-/// <summary>Patient contact for authorized staff only. Phone is E.164 (display LTR).</summary>
-public sealed record AdminPatientRef(Guid Id, string? FullName, string? PhoneE164);
+/// <summary>
+/// Patient contact for authorized staff only. Phone is E.164 (display LTR) and is the record's CURRENT contact: null
+/// when it has none (EDHR-002B).
+/// </summary>
+public sealed record AdminPatientRef(Guid Id, string? FullName, string? PhoneE164, string? RecordNumber = null);
 
 /// <param name="StartLocal">Clinic-local start with its UTC offset.</param>
 /// <param name="AppointmentEndLocal">Start + service duration: the patient-facing end (buffer excluded).</param>
@@ -80,9 +83,10 @@ public sealed record AdminAppointmentDetailDto : AdminAppointmentDto
 {
     public AdminAppointmentDetailDto(
         AdminAppointmentDto source, IReadOnlyList<AdminAppointmentHistoryDto> history, IReadOnlyList<string> allowedActions,
-        DateTime? noShowAllowedFromUtc, string? staffBookingMode, string? immediateBookingReason)
+        DateTime? noShowAllowedFromUtc, string? staffBookingMode, string? immediateBookingReason, AdminAppointmentSubjectDto subject)
         : base(source)
     {
+        Subject = subject;
         History = history;
         AllowedActions = allowedActions;
         NoShowAllowedFromUtc = noShowAllowedFromUtc;
@@ -93,6 +97,9 @@ public sealed record AdminAppointmentDetailDto : AdminAppointmentDto
     public IReadOnlyList<AdminAppointmentHistoryDto> History { get; }
 
     public IReadOnlyList<string> AllowedActions { get; }
+
+    /// <summary>EDHR-002B: whom the visit is for, or unconfirmed. Separate from the booking record in <c>Patient</c>.</summary>
+    public AdminAppointmentSubjectDto Subject { get; }
 
     /// <summary>For a confirmed appointment: start + 15 min (DEC-026), when <c>no_show</c> becomes allowed; otherwise null.</summary>
     public DateTime? NoShowAllowedFromUtc { get; }
@@ -145,6 +152,7 @@ internal static class AdminAppointmentsEndpoint
         admin.MapGet("/appointments/{reference}", GetAsync).WithTags("Admin appointments")
             .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.AppointmentsRead));
         AppointmentCommandEndpoints.Map(admin); // MVP-006: status / cancel / reschedule (+ reschedule-options)
+        AppointmentSubjectEndpoint.Map(admin);  // EDHR-002B: POST /appointments/{reference}/subject
     }
 
     internal static async Task<Results<Ok<AdminAppointmentPage>, ProblemHttpResult>> ListAsync(
@@ -295,6 +303,21 @@ internal static class AdminAppointmentsEndpoint
         static DateTimeOffset Local(DateTime utc, string zone) =>
             TimeZoneInfo.ConvertTime(new DateTimeOffset(utc, TimeSpan.Zero), TimeZoneInfo.FindSystemTimeZoneById(zone));
         var access = StaffAccessResults.Current(http);
+        var subjects = await db.AppointmentSubjects.AsNoTracking().Where(s => s.AppointmentId == appointment.Id)
+            .OrderBy(s => s.Sequence).ToListAsync(cancellationToken);
+        AdminPatientRef? subjectRef = null;
+        if (subjects.Count > 0)
+        {
+            var contact = await patients.GetContactAsync(subjects[^1].SubjectPatientId, cancellationToken);
+            subjectRef = new AdminPatientRef(subjects[^1].SubjectPatientId, contact?.FullName, contact?.PhoneE164, contact?.RecordNumber);
+        }
+
+        var subject = new AdminAppointmentSubjectDto(
+            subjects.Count == 0 ? "unconfirmed" : "assigned",
+            subjects.Count == 0 ? 0 : subjects[^1].Sequence,
+            subjectRef,
+            AppointmentSubjectEndpoint.IsAssignable(appointment.Status) && access.Has(StaffPermissions.AppointmentsSubjectAssign),
+            [.. subjects.Select(s => new AdminSubjectEntryDto(s.Sequence, s.SubjectPatientId, s.Reason, s.AssignedByStaffId, s.AssignedAtUtc))]);
         await audit.RecordCommittedAsync(StaffAccessResults.Entry(http, access, StaffPermissions.AppointmentsRead, AccessAuditActions.Read,
             AccessAuditResources.Appointment, appointment.Id, AccessAuditOutcomes.Allowed), cancellationToken);
         return TypedResults.Ok(new AdminAppointmentDetailDto(
@@ -306,7 +329,8 @@ internal static class AdminAppointmentsEndpoint
             AllowedActions(appointment, clock.GetUtcNow().UtcDateTime, access),
             appointment.Status == AppointmentStatus.Confirmed ? NoShowPolicy.EligibleFromUtc(appointment.StartAtUtc) : null,
             staffRecord?.BookingMode,
-            staffRecord?.ImmediateReason));
+            staffRecord?.ImmediateReason,
+            subject));
     }
 
     /// <summary>
@@ -361,7 +385,7 @@ internal static class AdminAppointmentsEndpoint
                 a.EndAtUtc,
                 new AdminNamedRef(a.DoctorId, labels.DoctorNames.GetValueOrDefault(a.DoctorId)),
                 new AdminNamedRef(a.ServiceId, labels.ServiceNames.GetValueOrDefault(a.ServiceId)),
-                new AdminPatientRef(a.PatientId, contact?.FullName, contact?.PhoneE164),
+                new AdminPatientRef(a.PatientId, contact?.FullName, contact?.PhoneE164, contact?.RecordNumber),
                 a.CreatedAtUtc,
                 a.Version,
                 zone.Id,

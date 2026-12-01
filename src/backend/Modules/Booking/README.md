@@ -338,13 +338,25 @@ configured clinic zone; DST gaps and repeats are refused. The reason and staff i
 
 ## Patient self-service (MVP-009, DEC-022)
 `POST /api/manage-booking/lookup` and `POST /api/manage-booking/cancel` (`Features/PatientSelfService`). Authorized
-only by a Patients management proof for the same reference whose patient owns the appointment; all mismatches answer
-`404 booking.manage_booking_not_found`. Cancellation: one transaction per attempt (advisory lock on patient + key →
+only by a Patients management proof for the same reference whose phone holds a time-valid, active channel grant for the
+appointment's booking record (EDHR-002B, `IPatientChannelAuthority`); all mismatches answer
+`404 booking.manage_booking_not_found`. Cancellation: one transaction per attempt (advisory lock on record + key →
+receipt (considered only for the committing proof or an authorized one) → grant `FOR SHARE` →
 appointment `FOR UPDATE` → entry `FOR UPDATE` → fresh-clock version/status/6-hour checks → appointment, entry, history
 with actor `patient`, pending outbox event, `patient_operations` record). The 6-hour rule is the owner-approved constant
 `PatientCancellationPolicy.MinimumNotice`. Test seam: `IPatientCancellationObserver.BeforeCommitAsync`.
 
+## Visit subject (EDHR-002B)
+`POST /api/admin/appointments/{reference}/subject` (`appointments.subject.assign`): access revalidation → appointment
+`FOR UPDATE` → record share-locked (`IPatientRecordGuard`) → append to `appointment_subjects` → audit. The booking
+record, proof, reference and status history never change. Migration `AppointmentSubjects` (Down refused once a row
+exists). Confirmation dispatch defers (no attempt consumed) when the record has no current contact
+(`Booking:Outbox:NoRecipientDeferSeconds`, default 900).
+
 ## Staff booking (MVP-010, DEC-023)
+EDHR-002B record fields use a third, length-framed fingerprint domain (`v3:staff_booking:selection`); requests without
+them keep v1/v2 byte for byte.
+
 `POST /api/admin/appointments` (`Features/StaffBooking`), on the protected admin group. One transaction per attempt:
 (staff, key) advisory lock → replay/conflict → doctor schedule lock (shared) → fresh-clock validation with the same
 `AvailabilityCalculator` as public booking → patient registration through `IStaffPatientRegistry` in the same transaction

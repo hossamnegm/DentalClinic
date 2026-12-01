@@ -51,6 +51,22 @@
           </a>
         </li>
       }
+      @if (auth.can('patients.read')) {
+        <li>
+          <a class="sidebar__item" routerLink="/admin/patients" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+            <dc-icon name="info" [size]="20" />
+            سجلات المرضى
+          </a>
+        </li>
+      }
+      @if (auth.can('patients.identity.verify')) {
+        <li>
+          <a class="sidebar__item" routerLink="/admin/patient-reviews" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+            <dc-icon name="check" [size]="20" />
+            مراجعة السجلات
+          </a>
+        </li>
+      }
       @if (auth.can('reports.read')) {
         <li>
           <a class="sidebar__item" routerLink="/admin/reports" routerLinkActive="is-active" ariaCurrentWhenActive="page">

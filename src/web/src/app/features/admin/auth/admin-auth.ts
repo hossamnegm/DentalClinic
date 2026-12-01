@@ -25,7 +25,11 @@ export type AdminPermission =
   | 'booking.configure'
   | 'reports.read'
   | 'accounts.manage'
-  | 'audit.read';
+  | 'audit.read'
+  | 'patients.read'
+  | 'patients.channel.manage'
+  | 'patients.identity.verify'
+  | 'appointments.subject.assign';
 
 export const FORBIDDEN_URL = '/admin/forbidden';
 

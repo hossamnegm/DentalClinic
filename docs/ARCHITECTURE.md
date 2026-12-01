@@ -51,6 +51,12 @@ Modules own their schema/data. Cross-module direct table access should be avoide
 - Identity & Access validates doctor links through `Clinic.Contracts`; there is no cross-schema read or foreign key.
 - Matrix and scope rules: [edhr/ROLES_AND_PERMISSIONS.md](edhr/ROLES_AND_PERMISSIONS.md).
 
+## Patient identity (implemented, EDHR-002B, DEC-031)
+- Patients owns record identity, contacts, channel grants and review cases; Booking owns the visit subject. They meet
+  only through contracts that run in the caller's transaction (grant check, record guard, staff registry).
+- Patients depends on `IdentityAccess.Contracts` (staff endpoints) and `Booking.Contracts` (review signals).
+- Details and lock order: [edhr/IDENTITY_AND_MIGRATION.md](edhr/IDENTITY_AND_MIGRATION.md#0-implemented-in-edhr-002b).
+
 ## Proposed extension: Electronic Dental Health Record (Issue #37, DEC-029)
 
 **Status: proposed, not approved, not implemented** (except the authorization foundation above). Detail: [edhr/ARCHITECTURE.md](edhr/ARCHITECTURE.md). The rules

@@ -35,6 +35,8 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
 
     public DbSet<StaffBookingRecord> StaffBookings => Set<StaffBookingRecord>();
 
+    public DbSet<AppointmentSubject> AppointmentSubjects => Set<AppointmentSubject>();
+
     public DbSet<CalendarBlock> CalendarBlocks => Set<CalendarBlock>();
 
     public DbSet<CalendarBlockHistoryEntry> CalendarBlockHistory => Set<CalendarBlockHistoryEntry>();
@@ -337,6 +339,21 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
             h.Property(x => x.TimeZoneId).HasMaxLength(64).IsRequired();
             h.Property(x => x.ChangedAtUtc).HasColumnType("timestamp with time zone");
             h.HasIndex(x => x.ToVersion).IsUnique(); // exactly one audit entry per committed version
+        });
+
+        // EDHR-002B (M3 AppointmentSubjects). Append-only and status/reason rules are database triggers.
+        modelBuilder.Entity<AppointmentSubject>(subject =>
+        {
+            subject.ToTable("appointment_subjects", t =>
+            {
+                t.HasCheckConstraint("ck_appointment_subjects_sequence", "sequence >= 1");
+                t.HasCheckConstraint("ck_appointment_subjects_reason",
+                    $"reason IS NULL OR char_length(btrim(reason)) BETWEEN 1 AND {AppointmentSubject.ReasonMaxLength}");
+            });
+            subject.HasKey(s => new { s.AppointmentId, s.Sequence });
+            subject.Property(s => s.Reason).HasMaxLength(AppointmentSubject.ReasonMaxLength);
+            subject.Property(s => s.AssignedAtUtc).HasColumnType("timestamp with time zone");
+            subject.HasOne<Appointment>().WithMany().HasForeignKey(s => s.AppointmentId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.UseSnakeCaseNames();

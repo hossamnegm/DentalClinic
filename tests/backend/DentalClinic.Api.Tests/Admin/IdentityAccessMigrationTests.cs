@@ -214,7 +214,7 @@ public sealed partial class IdentityAccessMigrationTests(PostgresDatabaseFixture
         {
             await connection.OpenAsync(Ct);
             Assert.Equal(["__ef_migrations_history"], await QueryStringsAsync(connection, "SELECT tablename FROM pg_tables WHERE schemaname = 'identity_access'"));
-            Assert.Equal(["__ef_migrations_history", "admin_operations", "appointment_history", "appointments", "booking_policy", "booking_policy_history", "calendar_block_history", "calendar_blocks", "calendar_entries", "idempotency_records", "outbox_messages", "patient_operations", "staff_bookings"],
+            Assert.Equal(["__ef_migrations_history", "admin_operations", "appointment_history", "appointment_subjects", "appointments","booking_policy", "booking_policy_history", "calendar_block_history", "calendar_blocks", "calendar_entries", "idempotency_records", "outbox_messages", "patient_operations", "staff_bookings"],
                 await QueryStringsAsync(connection, "SELECT tablename FROM pg_tables WHERE schemaname = 'booking' ORDER BY tablename"));
         }
 

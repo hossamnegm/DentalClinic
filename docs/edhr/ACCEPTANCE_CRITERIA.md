@@ -50,13 +50,17 @@ matches `FR-<area>-<n>`. Every API criterion also asserts the stable status + `c
 
 ## 4. Identity (EDHR-002B)
 
+Merge-dependent parts (AC-IDN-06 "merge widens nothing") are **deferred to 002C** with merging.
+
 | Id | Criteria | Level |
 |---|---|---|
 | AC-IDN-01 | After activation two records share a phone with independent ids and histories; changing a phone changes no id or appointment | I |
 | AC-IDN-02 | Verified OTP without grant reveals and permits nothing; duplicate active grant impossible; grant columns immutable except revocation | I, A |
 | AC-IDN-03 | Matrix of IDENTITY §3 before and after activation; no rename in any case; responses identical (shape, status) across cases; 20 concurrent verifications of one phone+name create one record; quarantined case behaves as specified | A, I, C |
 | AC-IDN-04 | ≤ 1 holder without `patientId` behaves as today; ≥ 2 → `409 patients.selection_required` without names; historic fingerprint vectors unchanged; selected record gets no grant unless requested with permission | A, I |
-| AC-IDN-05 | Clinical write on unverified record → 409; verification records method and actor; subject change refused from `in_progress` on; booking `patient_id` never changes; concurrent status change vs subject change serializes | A, I, C |
+| AC-IDN-05 (002B) | Subject assignment only while `confirmed`/`checked_in`, reason when it differs, append-only, record not quarantined; booking `patient_id`, reference, proof and status history never change; concurrent status change vs subject change serializes; legacy bookings show "subject unconfirmed"; administrative name correction (versioned, in-person confirmation, protected evidence), quarantine and review queue; **no** `verified` status can be set | A, I, C |
+| AC-IDN-05 (**deferred to 002C**, not passed) | Verification records method, DOB, sex and actor | A, I |
+| AC-IDN-05 (**deferred to 003**, not passed) | Clinical write on an unverified record → 409 | A, I |
 | AC-IDN-06 | R5–R9, R18, R19: legacy booking and pre-migration proof work; proof older than a grant gains nothing; revoked grant → 404 / cannot book; committed replays still answer the committing proof, even expired or revoked; another proof gets a cancellation receipt only with a current grant (proposed, Issue #41); A cannot see B's booking with shared phone but wrong reference; merge widens nothing | A, I, C |
 | AC-IDN-07 | Phone change is atomic; old phone loses access immediately; new phone manages old bookings; recycled-number holder gets a new record and sees nothing; revoke vs cancel race is deterministic | I, A, C |
 | AC-IDN-08 | Populated synthetic migration: counts, ids, references identical; assertions enforced; down allowed/refused as specified; old-code insert gets number/contact/grant; activation one-way; quarantine blocks as specified; the application-rollback check refuses activation, a `NULL` anchor, a second-phone or kept old grant and an anchor without a grant (IDENTITY §7, proposed, Issue #41) | I |

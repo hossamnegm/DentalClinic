@@ -2,9 +2,9 @@
 
 Requirements: [FR-AUTH-01…04](REQUIREMENTS.md#2-authorization-and-audit).
 
-**Status:** the operational part (§2–§6) is **approved and implemented** by EDHR-002A (Issue #39, DEC-030). The
-clinical and patient permissions in §7 remain **reserved proposals**: they are not granted to any role and no endpoint
-exists for them.
+**Status:** the operational part (§2–§6) is **approved and implemented** by EDHR-002A (Issue #39, DEC-030), extended
+by the four nonclinical patient permissions of EDHR-002B (Issue #41, DEC-031). Every other permission in §7 remains a
+**reserved proposal**: not granted to any role and without any endpoint.
 
 ## 1. Before EDHR-002A
 
@@ -37,6 +37,14 @@ grants. No inheritance, no wildcard. An account with no active role cannot sign 
 | `reports.read` | ✔ | ✔ | — | — |
 | `accounts.manage` (CLI only; no HTTP endpoint) | — | ✔ | — | — |
 | `audit.read` | — | ✔ | — | — |
+| `patients.read` (phone lookup and minimum nonclinical record fields) | ✔ | — | ✔ | ✔ |
+| `patients.channel.manage` (grant, revoke, phone change) | ✔ | — | ✔ | ✔ |
+| `patients.identity.verify` (002B: name correction, quarantine, review queue only; **no** verification) | ✔ | — | ✔ | ✔ |
+| `appointments.subject.assign` | ✔ | — | ✔ | ✔ |
+
+`patients.read` is not a directory and grants no booking. Staff booking still needs `appointments.manage`; choosing a
+record also needs `patients.read`, and allowing a phone also needs `patients.channel.manage`. No role changes
+automatically.
 
 Appointment progress is operational. It is **not** clinical encounter finalization. A pure doctor account cannot book,
 check in, mark no-show, cancel or reschedule; `doctor` + `receptionist` gains both roles' grants. Authorized staff keep
@@ -56,6 +64,10 @@ the existing clinic-wide appointment read; this is not a future multi-doctor cli
 | `booking.configure` | `GET`/`PUT booking-settings` |
 | `reports.read` | `GET reports/appointments` |
 | `audit.read` | `GET audit/access` |
+| `patients.read` | `POST patients/lookup` (phone in the body), `GET patients/{id}` |
+| `patients.channel.manage` | `POST patients/{id}/phone-change`, `…/phone-revocation`, `POST patients/phone-reassignment` |
+| `patients.identity.verify` | `GET patients/{id}/name-revisions`, `POST patients/{id}/name-correction`, `…/quarantine`, `GET patients/review-cases`, `POST patients/review-cases/{id}/resolution` |
+| `appointments.subject.assign` | `POST appointments/{reference}/subject` |
 
 Each endpoint carries exactly one declaration (`StaffEndpointAccess`). An endpoint without exactly one stops host
 startup, is denied by the authorization handler and fails the route test.
@@ -134,11 +146,8 @@ for commands and the rollout runbook.
 
 | Permission | clinic_admin | owner | receptionist | doctor |
 |---|:-:|:-:|:-:|:-:|
-| `appointments.subject.assign` | ✔ | — | ✔ | ✔ |
-| `patients.read` / `patients.write` | ✔ | — | ✔ | ✔ |
+| `patients.write` | ✔ | — | ✔ | ✔ |
 | `patients.archive` | ✔ | — | — | ✔ |
-| `patients.identity.verify` (includes quarantine and reconciliation) | ✔ | — | ✔ | ✔ |
-| `patients.channel.manage` (grant, revoke, phone change) | ✔ | — | ✔ | ✔ |
 | `patients.merge` | — | — | — | ✔ |
 | `followups.manage` (due date and label only) | ✔ | — | ✔ | ✔ |
 | `clinical.read` / `clinical.write` | — | — | — | ✔ |
@@ -152,12 +161,11 @@ for commands and the rollout runbook.
 
 Notes for the owning slices:
 
-- Which of these rows EDHR-002B grants, and the permission for its staff-booking record lookup, await approval
-  (OD-AUTH-09).
 - A clinic configuration change refused because of upcoming appointments reports only their number to a caller without
   `appointments.read`; references and start time need that permission.
 - The audit viewer returns ids and codes only. It withholds appointment ids from a viewer without
-  `appointments.read`; record numbers (when they exist) will require `patients.read`.
+  `appointments.read`, and ids of patient resources from a viewer without `patients.read` (an owner-only viewer sees
+  neither). It never holds a record number, name, phone or reason.
 - Receptionists never receive diagnoses, images, medical history, alerts, prescriptions, consents' content, plan items
   or follow-up clinical reasons — not as data, counts, badges or error details. Free-text appointment reasons they can
   see must not be used for clinical content.

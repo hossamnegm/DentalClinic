@@ -1,0 +1,108 @@
+import { HttpErrorResponse } from '@angular/common/http';
+
+export const PATIENTS_URL = '/api/admin/patients';
+export const PATIENT_LOOKUP_URL = '/api/admin/patients/lookup';
+export const REVIEW_CASES_URL = '/api/admin/patients/review-cases';
+
+export type IdentityStatus = 'unverified' | 'provisional' | 'quarantined';
+
+/** Minimum nonclinical record fields. `ageYears` is null until a date of birth can be recorded: never guessed. */
+export interface PatientRecord {
+  readonly id: string;
+  readonly recordNumber: string;
+  readonly fullName: string;
+  readonly identityStatus: IdentityStatus;
+  readonly ageYears: number | null;
+  readonly version: number;
+}
+
+export interface PatientLookupResponse {
+  readonly items: readonly { readonly patient: PatientRecord; readonly onlineSelfService: boolean }[];
+  readonly truncated: boolean;
+  readonly phoneSharingEnabled: boolean;
+}
+
+export interface PatientDetail {
+  readonly patient: PatientRecord;
+  readonly phones: readonly {
+    readonly phone: string;
+    readonly isContact: boolean;
+    readonly isPrimaryContact: boolean;
+    readonly onlineSelfService: boolean;
+  }[];
+}
+
+export interface ReviewCase {
+  readonly id: string;
+  readonly kind: 'provisional_booking' | 'name_mismatch' | 'legacy_ambiguous' | 'phone_threshold' | 'quarantine';
+  readonly signal: string;
+  readonly status: 'open' | 'resolved';
+  readonly patient: PatientRecord;
+  readonly phone: string | null;
+  readonly declaredName: string | null;
+  readonly note: string | null;
+  readonly occurrences: number;
+  readonly openedAtUtc: string;
+  readonly version: number;
+}
+
+export interface ReviewCasePage {
+  readonly items: readonly ReviewCase[];
+  readonly nextCursor: string | null;
+}
+
+export const IDENTITY_STATUS_LABEL: Record<IdentityStatus, string> = {
+  unverified: 'غير موثّق',
+  provisional: 'مؤقت (من حجز عبر الإنترنت)',
+  quarantined: 'معزول للمراجعة',
+};
+
+export const REVIEW_KIND_LABEL: Record<ReviewCase['kind'], string> = {
+  provisional_booking: 'سجل مؤقت جديد',
+  name_mismatch: 'اسم مختلف على نفس الرقم',
+  legacy_ambiguous: 'سجل قديم قد يخلط أشخاصًا',
+  phone_threshold: 'تنبيه: سجلات مؤقتة كثيرة على رقم واحد',
+  quarantine: 'سجل معزول',
+};
+
+export function ageText(record: PatientRecord): string {
+  return record.ageYears === null ? 'العمر غير معروف' : `العمر ${record.ageYears}`;
+}
+
+const PROBLEM_TEXT: Record<string, string> = {
+  'patients.version_mismatch': 'تغيّر السجل منذ تحميله. حُمّلت أحدث البيانات؛ راجعها ثم أعد المحاولة.',
+  'patients.name_unchanged': 'الاسم المُدخل هو الاسم الحالي.',
+  'patients.already_quarantined': 'السجل معزول بالفعل.',
+  'patients.record_quarantined': 'لا يمكن منح رقم جديد لسجل معزول.',
+  'patients.phone_sharing_not_enabled': 'الرقم مرتبط بسجل آخر، ومشاركة رقم بين سجلين غير مفعّلة.',
+  'patients.channel_not_found': 'هذا الرقم غير مرتبط بالسجل.',
+  'patients.not_found': 'السجل غير موجود.',
+  'patients.review_case_resolved': 'أُغلقت هذه الحالة من قبل.',
+  'patients.invalid_request': 'راجع الحقول المطلوبة.',
+  'booking.subject_changed': 'تغيّر المريض الفعلي للزيارة. حدّث الموعد ثم أعد المحاولة.',
+  'booking.subject_unchanged': 'هذا السجل هو المسجّل بالفعل.',
+  'booking.subject_reason_required': 'اكتب سببًا إداريًا لأن الزيارة لسجل غير سجل الحجز.',
+  'booking.subject_not_assignable': 'لا يمكن تسجيل المريض الفعلي إلا والموعد مؤكّد أو بعد تسجيل الحضور.',
+  'booking.subject_record_unavailable': 'لا يمكن استخدام هذا السجل (غير موجود أو معزول).',
+  'auth.forbidden': 'لا تملك صلاحية هذا الإجراء.',
+  'audit.unavailable': 'تعذّر تسجيل العملية في سجل التدقيق، فلم تُنفّذ.',
+};
+
+/** The server's stable problem code of a failed call, if it sent one. */
+function problemCode(error: unknown): string | null {
+  const body = error instanceof HttpErrorResponse && typeof error.error === 'object' && error.error ? error.error : null;
+  const code = body ? (body as Record<string, unknown>)['code'] : null;
+  return typeof code === 'string' ? code : null;
+}
+
+/** The record or case moved on since it was loaded: what is on screen must be read again. */
+export function isVersionConflict(error: unknown): boolean {
+  const code = problemCode(error);
+  return code === 'patients.version_mismatch' || code === 'patients.review_case_resolved';
+}
+
+/** Arabic text for a failed patient call. Never echoes names, phones or reasons. */
+export function patientProblemText(error: unknown): string {
+  const code = problemCode(error);
+  return (code && PROBLEM_TEXT[code]) || 'تعذّر إتمام الطلب. حدّث البيانات وتحقّق قبل إعادة المحاولة.';
+}

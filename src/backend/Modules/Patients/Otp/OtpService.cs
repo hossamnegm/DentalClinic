@@ -4,11 +4,10 @@ using System.Text;
 using System.Text.RegularExpressions;
 using DentalClinic.Modules.Notifications.Contracts;
 using DentalClinic.Modules.Patients.Domain;
+using DentalClinic.Modules.Patients.Identity;
 using DentalClinic.Modules.Patients.Persistence;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
-using Npgsql;
 
 namespace DentalClinic.Modules.Patients.Otp;
 
@@ -46,8 +45,8 @@ internal abstract record OtpVerifyResult
 ///   for one phone cannot both pass;</item>
 /// <item>verification locks the challenge row (<c>FOR UPDATE</c>), so attempts are counted exactly and a challenge
 ///   yields at most one proof (also a unique index);</item>
-/// <item>the patient is created or updated by <c>INSERT … ON CONFLICT (phone_e164)</c>: concurrent verifications of
-///   one phone produce one patient row;</item>
+/// <item>the record is chosen by <see cref="PublicIdentityResolver"/> under the per-phone lock (never renamed):
+///   concurrent verifications of one phone and name produce at most one record;</item>
 /// <item>proof tokens are 256 random bits, returned once, stored as SHA-256 only;</item>
 /// <item>no code, token or phone number is ever logged (challenge ids only).</item>
 /// </list>
@@ -56,6 +55,7 @@ internal sealed partial class OtpService(
     PatientsDbContext db,
     OtpPolicyProvider policies,
     IOtpSender sender,
+    PublicIdentityResolver resolver,
     TimeProvider clock,
     ILogger<OtpService> logger)
 {
@@ -121,7 +121,7 @@ internal sealed partial class OtpService(
     public Task<OtpVerifyResult> VerifyAsync(Guid challengeId, string code, string fullName, CancellationToken cancellationToken) =>
         VerifyAsync(challengeId, code, async (challenge, policy, now) =>
         {
-            var patientId = await UpsertPatientAsync(challenge.PhoneE164, fullName.Trim(), now, cancellationToken);
+            var patientId = await resolver.ResolveAsync(challenge.PhoneE164, fullName.Trim(), now, cancellationToken);
             var token = Base64Url(RandomNumberGenerator.GetBytes(32));
             var proof = new VerificationProof(Guid.CreateVersion7(), HashToken(token), patientId, challenge.Id, now, now + policy.ProofLifetime);
             db.VerificationProofs.Add(proof);
@@ -131,21 +131,18 @@ internal sealed partial class OtpService(
     /// <summary>
     /// MVP-009 (DEC-022) booking-management verification: the same challenge checks (row lock, expiry, attempts,
     /// keyed MAC, single consumption), but READ-ONLY towards patients: it never creates a patient and never changes a
-    /// name. The issued <see cref="ManagementProof"/> is bound to the patient that already owns the verified phone (or
-    /// to none) and to the booking reference; the response is the same either way, so it reveals nothing.
+    /// name. The issued <see cref="ManagementProof"/> is bound to the verified phone (through its challenge) and to the
+    /// booking reference; which booking it may act on is decided later by channel grants. The response never depends on
+    /// whether any record exists.
     /// </summary>
     public Task<OtpVerifyResult> VerifyForManagementAsync(Guid challengeId, string code, string bookingReference, CancellationToken cancellationToken) =>
-        VerifyAsync(challengeId, code, async (challenge, policy, now) =>
+        VerifyAsync(challengeId, code, (challenge, policy, now) =>
         {
-            var patientId = await db.Patients.AsNoTracking()
-                .Where(p => p.PhoneE164 == challenge.PhoneE164)
-                .Select(p => (Guid?)p.Id)
-                .SingleOrDefaultAsync(cancellationToken);
             var token = Base64Url(RandomNumberGenerator.GetBytes(32));
             var proof = new ManagementProof(
-                Guid.CreateVersion7(), HashToken(token), patientId, challenge.Id, HashReference(bookingReference), now, now + policy.ProofLifetime);
+                Guid.CreateVersion7(), HashToken(token), challenge.Id, HashReference(bookingReference), now, now + policy.ProofLifetime);
             db.ManagementProofs.Add(proof);
-            return (token, proof.Id, proof.ExpiresAtUtc);
+            return Task.FromResult((token, proof.Id, proof.ExpiresAtUtc));
         }, cancellationToken);
 
     private async Task<OtpVerifyResult> VerifyAsync(
@@ -190,30 +187,15 @@ internal sealed partial class OtpService(
         challenge.Consume(now);
         await db.SaveChangesAsync(cancellationToken);
 
-        var (token, proofId, expiresAtUtc) = await issue(challenge, policy, now);
+        // Challenge row lock, then the phone lock. The proof (and anything created with it) is dated only now, so every
+        // grant dated at or before it was committed before it.
+        await PatientChannelLock.AcquireAsync(db, challenge.PhoneE164, cancellationToken);
+        var (token, proofId, expiresAtUtc) = await issue(challenge, policy, clock.GetUtcNow().UtcDateTime);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         LogVerified(logger, challenge.Id, proofId);
         return new OtpVerifyResult.Verified(token, expiresAtUtc);
-    }
-
-    /// <summary>Race-safe create-or-update keyed by the unique phone. Returns the patient id.</summary>
-    private async Task<Guid> UpsertPatientAsync(string phoneE164, string fullName, DateTime now, CancellationToken cancellationToken)
-    {
-        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
-        await using var command = connection.CreateCommand();
-        command.Transaction = (NpgsqlTransaction?)db.Database.CurrentTransaction?.GetDbTransaction();
-        command.CommandText =
-            "INSERT INTO patients.patients (id, full_name, phone_e164, created_at_utc, updated_at_utc, registered_via) " +
-            "VALUES (@id, @name, @phone, @now, @now, 'otp') " +
-            "ON CONFLICT (phone_e164) DO UPDATE SET full_name = EXCLUDED.full_name, updated_at_utc = EXCLUDED.updated_at_utc " +
-            "RETURNING id";
-        command.Parameters.AddWithValue("id", Guid.CreateVersion7());
-        command.Parameters.AddWithValue("name", fullName);
-        command.Parameters.AddWithValue("phone", phoneE164);
-        command.Parameters.AddWithValue("now", now);
-        return (Guid)(await command.ExecuteScalarAsync(cancellationToken))!;
     }
 
     /// <summary>

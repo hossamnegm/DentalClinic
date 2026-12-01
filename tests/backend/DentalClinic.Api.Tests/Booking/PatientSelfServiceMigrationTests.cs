@@ -77,7 +77,7 @@ public sealed class PatientSelfServiceMigrationTests(PostgresDatabaseFixture dat
             ("a", appointment));
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => booking.GetService<IMigrator>().MigrateAsync(BookingBefore, cancellationToken: Ct));
         Assert.Contains("Cannot roll back PatientSelfService", FindPostgresException(refused)?.MessageText ?? refused.Message, StringComparison.Ordinal);
-        Assert.Equal(["20261125142452_StaffBooking", "20261126095722_BookingSettings", "20261126154444_AppointmentOperations"], await booking.Database.GetPendingMigrationsAsync(Ct)); // only the empty later migrations rolled back
+        Assert.Equal(["20261125142452_StaffBooking", "20261126095722_BookingSettings", "20261126154444_AppointmentOperations", "20261201092926_AppointmentSubjects"], await booking.Database.GetPendingMigrationsAsync(Ct)); // only the empty later migrations rolled back
         Assert.Equal(["2"], await QueryStringsAsync(connection, "SELECT count(*)::text FROM booking.appointment_history"));
     }
 
@@ -93,7 +93,11 @@ public sealed class PatientSelfServiceMigrationTests(PostgresDatabaseFixture dat
         Assert.False(patients.Database.HasPendingModelChanges());
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(Ct);
-        Assert.Equal(["management_proofs", "otp_challenges", "patients", "verification_proofs"],
+        Assert.Equal(
+            [
+                "channel_changes", "channel_grants", "contact_points", "identity_markers", "management_proofs", "otp_challenges",
+                "patient_name_revisions", "patients", "review_cases", "verification_proofs",
+            ],
             await QueryStringsAsync(connection, "SELECT tablename FROM pg_tables WHERE schemaname = 'patients' AND tablename <> '__ef_migrations_history' ORDER BY tablename"));
         Assert.Equal(["YES"], await QueryStringsAsync(connection,
             "SELECT is_nullable FROM information_schema.columns WHERE table_schema = 'patients' AND table_name = 'management_proofs' AND column_name = 'patient_id'"));

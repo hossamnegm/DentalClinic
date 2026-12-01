@@ -1,6 +1,9 @@
 using System.Threading.RateLimiting;
 using DentalClinic.BuildingBlocks.Persistence;
+using DentalClinic.Modules.Patients.Admin;
 using DentalClinic.Modules.Patients.Contracts;
+using DentalClinic.Modules.Patients.Identity;
+using DentalClinic.Modules.Patients.Operations;
 using DentalClinic.Modules.Patients.Otp;
 using DentalClinic.Modules.Patients.Persistence;
 using Microsoft.AspNetCore.Builder;
@@ -38,6 +41,23 @@ public static class PatientsModule
         services.AddScoped<IStaffPatientRegistry, StaffPatientRegistry>(); // MVP-010 (DEC-023)
         services.AddScoped<IPatientContactReader, PatientContactReader>();
 
+        // EDHR-002B: identity resolution, grant authority and record checks.
+        services.AddOptions<IdentityOptions>()
+            .Bind(configuration.GetSection(IdentityOptions.SectionName))
+            .Validate(o => o.ProvisionalAlertThreshold is >= 1 and <= 100, "Patients:Identity:ProvisionalAlertThreshold must be 1-100.")
+            .ValidateOnStart();
+        services.AddScoped<PublicIdentityResolver>();
+        services.AddScoped<IPatientChannelAuthority, PatientChannelAuthority>();
+        services.AddScoped<IPatientRecordGuard, PatientRecordGuard>();
+        services.AddScoped<PatientAdminCommands>();
+        services.TryAddSingleton<IPatientCommandObserver, NoOpPatientCommandObserver>();
+
+        // EDHR-002B owner-run commands. The activation gate is closed in this release; no configuration opens it.
+        services.AddScoped<IdentityReview>();
+        services.AddScoped<PhoneSharingActivation>();
+        services.AddScoped<ApplicationRollbackCheck>();
+        services.TryAddSingleton<IPhoneSharingActivationGate, ClosedPhoneSharingActivationGate>();
+
         // Per-client fixed window (all OTP endpoints together). Unconfigured policy = endpoints answer 503 anyway.
         services.AddRateLimiter(limiter => limiter.AddPolicy(OtpRateLimitPolicy, http =>
         {
@@ -54,6 +74,13 @@ public static class PatientsModule
         }));
 
         return services;
+    }
+
+    /// <summary>EDHR-002B staff endpoints, mapped on the host's protected <c>/api/admin</c> group.</summary>
+    public static IEndpointRouteBuilder MapPatientsAdminEndpoints(this IEndpointRouteBuilder admin)
+    {
+        PatientAdminEndpoints.Map(admin);
+        return admin;
     }
 
     public static IEndpointRouteBuilder MapPatientsEndpoints(this IEndpointRouteBuilder api)

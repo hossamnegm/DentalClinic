@@ -33,6 +33,9 @@ public sealed class OutboxOptions
 
     /// <summary>A claimed message whose lease expires (crashed worker) is claimed again.</summary>
     public int LeaseSeconds { get; set; } = 60;
+
+    /// <summary>EDHR-002B: how long a message waits (60–86400 s) before another look when its record has no contact.</summary>
+    public int NoRecipientDeferSeconds { get; set; } = 900;
 }
 
 /// <summary>
@@ -80,6 +83,12 @@ internal sealed partial class OutboxDispatcher(
                     ?? throw new InvalidOperationException("Empty outbox payload.");
                 await sender.SendConfirmationAsync(notification, cancellationToken);
                 await CompleteAsync(message.Id, workerId, cancellationToken);
+            }
+            catch (NotificationRecipientUnavailableException)
+            {
+                // Never reported as sent, never dead-lettered: back to pending later, with the claim's attempt returned.
+                await DeferAsync(message.Id, workerId, TimeSpan.FromSeconds(settings.NoRecipientDeferSeconds), cancellationToken);
+                LogDeferred(logger, message.Id);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -177,6 +186,20 @@ internal sealed partial class OutboxDispatcher(
                 .SetProperty(m => m.LastError, error.Length > 500 ? error[..500] : error), cancellationToken);
     }
 
+    private Task<int> DeferAsync(Guid id, string workerId, TimeSpan delay, CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        return db.OutboxMessages
+            .Where(m => m.Id == id && m.LockedBy == workerId && m.Status == OutboxStatus.Processing)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(m => m.Status, OutboxStatus.Pending)
+                .SetProperty(m => m.Attempts, m => m.Attempts - 1)
+                .SetProperty(m => m.NextAttemptAtUtc, now + delay)
+                .SetProperty(m => m.LockedUntilUtc, (DateTime?)null)
+                .SetProperty(m => m.LockedBy, (string?)null)
+                .SetProperty(m => m.LastError, "no_recipient"), cancellationToken);
+    }
+
     /// <summary>base · 2^(attempt-1), capped, plus up to 10% jitter.</summary>
     internal static TimeSpan Backoff(int attempts, OutboxOptions settings)
     {
@@ -186,6 +209,9 @@ internal sealed partial class OutboxDispatcher(
     }
 
     private sealed record ClaimedMessage(Guid Id, string Type, string Payload, int Attempts);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Outbox message {MessageId} deferred: no current contact.")]
+    private static partial void LogDeferred(ILogger logger, Guid messageId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} failed (attempt {Attempt}, dead letter: {Dead}): {ErrorType}.")]
     private static partial void LogFailed(ILogger logger, Guid messageId, int attempt, bool dead, string errorType);

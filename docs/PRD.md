@@ -62,7 +62,7 @@ this section expands the product scope beyond it.
 | EDHR-001: requirements and architecture documents only | **Owner-approved** (Issue #37); delivered for review |
 | Requirements detail, identity model, roles, data model, security and UX design ([edhr/](edhr/REQUIREMENTS.md)) | **Proposed**; not approved |
 | Clinical conventions, legal texts, retention, storage and other providers ([edhr/OPEN_DECISIONS.md](edhr/OPEN_DECISIONS.md)) | **Open** (owner, dentist, legal) |
-| Implementation (EDHR-002 onward, [edhr/IMPLEMENTATION_ROADMAP.md](edhr/IMPLEMENTATION_ROADMAP.md)) | **Not approved, not started**; each item needs its own issue |
+| Implementation ([edhr/IMPLEMENTATION_ROADMAP.md](edhr/IMPLEMENTATION_ROADMAP.md)) | 002A merged (Issue #39); 002B owner-approved for implementation (Issue #41, DEC-031), production and activation **not** approved; later items **not approved, not started** |
 
 Still outside scope: payments, billing and accounting, inventory, multi-clinic tenancy, a public clinical portal,
 automated diagnosis or dosing, and native apps. Existing booking, patient self-service, staff booking, calendar and

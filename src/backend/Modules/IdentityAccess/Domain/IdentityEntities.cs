@@ -127,7 +127,8 @@ internal static class RolePermissions
         [
             StaffPermissions.AppointmentsRead, StaffPermissions.AppointmentsManage, StaffPermissions.AppointmentsProgress,
             StaffPermissions.CalendarBlocksManage, StaffPermissions.ClinicConfigure, StaffPermissions.BookingConfigure,
-            StaffPermissions.ReportsRead,
+            StaffPermissions.ReportsRead, StaffPermissions.PatientsRead, StaffPermissions.PatientsChannelManage,
+            StaffPermissions.PatientsIdentityVerify, StaffPermissions.AppointmentsSubjectAssign,
         ],
         [StaffRoles.Owner] =
         [
@@ -137,11 +138,15 @@ internal static class RolePermissions
         [StaffRoles.Receptionist] =
         [
             StaffPermissions.AppointmentsRead, StaffPermissions.AppointmentsManage, StaffPermissions.AppointmentsProgress,
+            StaffPermissions.PatientsRead, StaffPermissions.PatientsChannelManage, StaffPermissions.PatientsIdentityVerify,
+            StaffPermissions.AppointmentsSubjectAssign,
         ],
         // calendar.blocks.manage for a doctor is scoped to the own ACTIVE linked doctor (enforced by Booking).
         [StaffRoles.Doctor] =
         [
             StaffPermissions.AppointmentsRead, StaffPermissions.AppointmentsProgress, StaffPermissions.CalendarBlocksManage,
+            StaffPermissions.PatientsRead, StaffPermissions.PatientsChannelManage, StaffPermissions.PatientsIdentityVerify,
+            StaffPermissions.AppointmentsSubjectAssign,
         ],
     };
 

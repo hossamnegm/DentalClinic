@@ -12,18 +12,28 @@ provider, deployment or auto-merge; synthetic data only.
 
 ## Identity and patients
 
+**Owner technical approval (Issue #41, 2026-12-01, DEC-031)** for implementation in EDHR-002B, verified on synthetic
+data only. It is **not** dentist approval, legal approval or permission to use any of this in production.
+
+| Id | Owner-approved technical decision | Still open (gate) |
+|---|---|---|
+| OD-ID-01 | Public OTP never overwrites an existing patient's name | — |
+| OD-ID-02 | Before sharing activation keep the sole granted record without renaming and flag mismatch/ambiguity; after activation use or reuse distinct provisional records by the documented matching ([IDENTITY §3](IDENTITY_AND_MIGRATION.md#3-public-booking-resolution-after-a-successful-booking-otp)) | **Dentist** approval of the clinical workflow before real use |
+| OD-ID-03 | Compatibility policy for synthetic/local verification: exact reference + fresh OTP + valid time-bounded grant, shared-phone holders included; no public record or booking list, no clinical access. Not proof of adult identity | **Legal/privacy** approval mandatory before production activation of this policy (not obtained) |
+| OD-ID-04, OD-ID-06 | Configurable **soft** alert threshold, default 5 simultaneously open provisional records per phone; reception owns the queue; above it records are still created or reused and one deduplicated alert is escalated; nothing public changes | Review process tested and staff trained before activation |
+| OD-ID-07 | Narrow administrative name correction after in-person confirmation, with reason, expected version and append-only evidence; not verification | — |
+| OD-ID-08 | Roll forward only after non-reversible identity changes: the PR #42 conditions plus permanent closure at the first name correction or formal verification ([runbook](ROLLBACK_RUNBOOK.md)) | — |
+| OD-PAT-01 | `P-` + database sequence padded to at least 6 digits + one Damm check digit, immutable, never reused or truncated | — |
+| OD-PAT-02 | Formal identity verification (verified status, date of birth, sex, method) **moved to EDHR-002C** | **Dentist and legal** review of sex values and requirements before 002C |
+| OD-AUTH-09 | `patients.read`, `patients.channel.manage`, `patients.identity.verify` (correction, quarantine, review only), `appointments.subject.assign` for `doctor`, `receptionist`, `clinic_admin`; never `owner` alone | — |
+| OD-ID-05 | The one-way activation mechanism exists, **off**, and unavailable in this release | 002C complete, queue and training, legal and dentist decisions, separate owner authorization, rollout verification |
+
+Still open:
+
 | Id | Question | Recommendation and trade-off | Who | Blocks | Until decided |
 |---|---|---|---|---|---|
-| OD-ID-01 | Stop public OTP from renaming existing records? | **Yes.** Protects records; reception must fix real typos | O | 002B | Current behaviour; no clinical data |
-| OD-ID-02 | Different name on a known phone: new provisional record or attach and flag? | **Provisional** after activation (avoids clinical mixing; costs review work). Alternative: always attach and flag (fewer duplicates, higher misattribution) | O, D | 002B | Attach and flag (pre-activation) |
-| OD-ID-03 | May a shared-phone holder manage any booking of that phone by reference (adults too)? | Keep (same as today): fresh OTP, the exact reference and a valid grant, acknowledged as **not** independent proof of an adult's identity (Issue #41); revisit if patients ask for separation | O, L | 002B | Keep |
-| OD-ID-04 | Limit on open provisional records per phone and review ownership | Set a configurable cap after measuring; reception owns the queue. Issue #41 proposes 5 as a starting value (an architect proposal, not measured) | O | 002B activation | No activation |
-| OD-ID-05 | When to activate shared-phone records | After the review queue and staff training; soon after 002C | O | 002C | Off |
-| OD-ID-06 | What happens to a public booking when the phone is at the cap? | **Soft cap:** keep creating a provisional record and escalate the review queue. The OTP response must not differ and a booking proof must name a record, so a hard cap means attaching to an existing record (mixes people) or issuing a proof that cannot book (visible at booking). Trade-off: only the rate limits bound abuse | O | 002B activation | No activation |
-| OD-ID-07 | How does staff correct a wrong name once public renaming stops and before 002C profile editing? | Audited name correction with a reason inside the 002B verification action. Alternative: no correction until 002C | O | 002B | Not started |
-| OD-ID-08 | When does the [application-rollback window](IDENTITY_AND_MIGRATION.md#application-rollback-proposed-issue-41) close? | Also close it at the first staff verification or name correction, because rolled-back code renames again (against OD-ID-01). Trade-off: the window may close on the first working day. Alternatives: accept renaming during a rollback; or refuse second-phone grants and keep-old-grant until the owner closes the window | O | 002B | No production migration |
-| OD-PAT-01 | Record number format | `P-` + sequence (6+ digits) + check digit; sequential numbers reveal patient volume to staff. Proposed detail: one Damm check digit as the last character, no second separator (Damm catches every single-digit error and adjacent swap; Luhn misses 09/90); pin the table with test vectors | O | 002B | — |
-| OD-PAT-02 | Sex/gender values and whether required | `female`, `male`, `unspecified`; required to verify. Verification (FR-IDN-05) is in 002B, so decide before 002B or move verification to 002C | D, L | 002B verification, 002C | — |
+| OD-ID-05 | When to activate shared-phone records | After the gates above | O, D, L | Activation | Off |
+| OD-PAT-02 | Sex/gender values and whether required | `female`, `male`, `unspecified`; required to verify | D, L | 002C verification | No verification |
 | OD-PAT-03 | Which optional demographics to collect (address, email, occupation; national ID is **not** proposed) | Collect only what is used (data minimization) | O, L | 002C | Optional, empty |
 
 ## Authorization
@@ -45,7 +55,6 @@ Still open (gated at the owning slice):
 | OD-AUTH-05 | Who may merge | Doctor only; reception requests. Slower but safer | O | 002C | No merge |
 | OD-AUTH-06 | May another doctor amend a record? | Author only in V1; add attributed addendum later | D, L | 003 | Author only |
 | OD-AUTH-08 | May reception record signed consents (without clinical content)? | Possibly for photography/guardian forms; start doctor-only | O, L | 005B | Doctor only |
-| OD-AUTH-09 | Which reserved permissions does 002B grant, and which one lists a phone's records (name, record number) in staff booking? | Approve `patients.channel.manage`, `patients.identity.verify` and `appointments.subject.assign` as in [ROLES §7](ROLES_AND_PERMISSIONS.md#7-reserved-permissions-proposed-not-implemented-not-approved); also grant `patients.read` to the same roles, used in 002B only for that lookup | O | 002B | Reserved, not granted |
 
 ## Clinical
 
@@ -90,12 +99,11 @@ Still open (gated at the owning slice):
 
 ## Recommended first decisions
 
-The 002B set below, then OD-CL-04/05 and OD-AUTH-03/06, and start
-OD-LEG-01 and OD-ST-01 early because of lead time.
+OD-PAT-02 and OD-LEG-02 for 002C, then OD-CL-04/05 and OD-AUTH-03/06; start OD-LEG-01 and OD-ST-01 early because of
+lead time.
 
-### EDHR-002B activation (Issue #41, on hold; nothing below is approved)
+### Before phone sharing can be switched on (none of this is satisfied)
 
-- **Before implementation:** OD-ID-01, OD-ID-02, OD-ID-03, OD-ID-04, OD-ID-06, OD-ID-07, OD-ID-08, OD-PAT-01,
-  OD-AUTH-09, and OD-PAT-02 (or an owner decision to move identity verification to 002C).
-- **Before phone sharing is switched on:** the approved cap and review process tested, then OD-ID-05. A changed
-  shared-phone policy is not activated in production without the legal review of OD-ID-03.
+EDHR-002C complete; the threshold and review process tested and staff trained; legal/privacy approval of OD-ID-03;
+dentist approval of the clinical workflow of OD-ID-02; separate explicit owner authorization (OD-ID-05); a rollout
+verification plan; and a later release that opens the activation gate.

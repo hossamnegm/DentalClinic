@@ -19,10 +19,10 @@ public interface IPatientManagementVerification
 }
 
 /// <summary>
-/// A phone verified for managing one booking reference. <see cref="PatientId"/> is the patient that already owned the
-/// phone when it was verified, or null (then the proof matches no booking).
+/// A phone verified for managing one booking reference. It names no patient: what it may act on is decided per booking
+/// record by <see cref="IPatientChannelAuthority.MayManageAsync"/>.
 /// </summary>
-public sealed record ManagementProof(Guid ProofId, Guid? PatientId, DateTime ExpiresAtUtc)
+public sealed record ManagementProof(Guid ProofId, DateTime ExpiresAtUtc)
 {
     public bool IsExpired(DateTime nowUtc) => ExpiresAtUtc <= nowUtc;
 }

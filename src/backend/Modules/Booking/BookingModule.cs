@@ -86,11 +86,16 @@ public static class BookingModule
         services.AddScoped<StaffBookingHandler>();
         services.TryAddSingleton<IStaffBookingObserver, NoOpStaffBookingObserver>();
 
+        // EDHR-002B: appointment subjects, and booking-derived review signals for the owner's identity commands.
+        services.TryAddSingleton<ISubjectAssignmentObserver, NoOpSubjectAssignmentObserver>();
+        services.AddScoped<DentalClinic.Modules.Booking.Contracts.IBookingIdentitySignalReader, Features.BookingIdentitySignalReader>();
+
         services.AddOptions<OutboxOptions>()
             .Bind(configuration.GetSection(OutboxOptions.SectionName))
             .Validate(o => o.PollIntervalSeconds is >= 1 and <= 300 && o.BatchSize is >= 1 and <= 500
                            && o.MaxAttempts is >= 1 and <= 50 && o.BaseBackoffSeconds is >= 1 && o.MaxBackoffSeconds >= o.BaseBackoffSeconds
-                           && o.LeaseSeconds is >= 10 and <= 3600, "Booking:Outbox settings are out of bounds.")
+                           && o.LeaseSeconds is >= 10 and <= 3600 && o.NoRecipientDeferSeconds is >= 60 and <= 86400,
+                "Booking:Outbox settings are out of bounds.")
             .ValidateOnStart();
         services.AddScoped<OutboxDispatcher>();
         services.AddHostedService<OutboxWorker>();
