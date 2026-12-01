@@ -70,7 +70,7 @@ export function ageText(record: PatientRecord): string {
 }
 
 const PROBLEM_TEXT: Record<string, string> = {
-  'patients.version_mismatch': 'تغيّر السجل منذ تحميله. حدّث الصفحة ثم أعد المحاولة.',
+  'patients.version_mismatch': 'تغيّر السجل منذ تحميله. حُمّلت أحدث البيانات؛ راجعها ثم أعد المحاولة.',
   'patients.name_unchanged': 'الاسم المُدخل هو الاسم الحالي.',
   'patients.already_quarantined': 'السجل معزول بالفعل.',
   'patients.record_quarantined': 'لا يمكن منح رقم جديد لسجل معزول.',
@@ -88,9 +88,21 @@ const PROBLEM_TEXT: Record<string, string> = {
   'audit.unavailable': 'تعذّر تسجيل العملية في سجل التدقيق، فلم تُنفّذ.',
 };
 
-/** Arabic text for a failed patient call. Never echoes names, phones or reasons. */
-export function patientProblemText(error: unknown): string {
+/** The server's stable problem code of a failed call, if it sent one. */
+function problemCode(error: unknown): string | null {
   const body = error instanceof HttpErrorResponse && typeof error.error === 'object' && error.error ? error.error : null;
   const code = body ? (body as Record<string, unknown>)['code'] : null;
-  return (typeof code === 'string' && PROBLEM_TEXT[code]) || 'تعذّر إتمام الطلب. حدّث البيانات وتحقّق قبل إعادة المحاولة.';
+  return typeof code === 'string' ? code : null;
+}
+
+/** The record or case moved on since it was loaded: what is on screen must be read again. */
+export function isVersionConflict(error: unknown): boolean {
+  const code = problemCode(error);
+  return code === 'patients.version_mismatch' || code === 'patients.review_case_resolved';
+}
+
+/** Arabic text for a failed patient call. Never echoes names, phones or reasons. */
+export function patientProblemText(error: unknown): string {
+  const code = problemCode(error);
+  return (code && PROBLEM_TEXT[code]) || 'تعذّر إتمام الطلب. حدّث البيانات وتحقّق قبل إعادة المحاولة.';
 }

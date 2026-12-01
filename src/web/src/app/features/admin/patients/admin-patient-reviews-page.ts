@@ -8,6 +8,7 @@ import {
   ReviewCase,
   ReviewCasePage,
   ageText,
+  isVersionConflict,
   patientProblemText,
 } from './patients-api';
 
@@ -124,6 +125,12 @@ export class AdminPatientReviewsPage {
       this.cursor.set(null);
       this.cases.reload();
     } catch (failure) {
+      // The case changed or was closed meanwhile: drop it and read the queue again.
+      if (isVersionConflict(failure)) {
+        this.selected.set(null);
+        this.cases.reload();
+      }
+
       this.error.set(patientProblemText(failure));
     } finally {
       this.busy.set(false);

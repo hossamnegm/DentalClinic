@@ -103,8 +103,49 @@ describe('EDHR-002B patient pages', () => {
     });
     request.flush({ code: 'patients.version_mismatch' }, { status: 409, statusText: 'Conflict' });
     await settle();
+    http.expectOne('/api/admin/patients/p-1').flush({ ...detail, patient: { ...record, version: 4 } });
+    await settle();
     fixture.detectChanges();
+    // The record is read again and the lookup results found before the conflict are gone.
     expect(element(fixture).querySelector('[role="alert"]')!.textContent).toContain('تغيّر السجل');
+    expect(element(fixture).querySelector('input[type="radio"]')).toBeNull();
+    expect(element(fixture).querySelector('form')).toBeNull();
+
+    button(fixture, 'تصحيح الاسم')!.click();
+    fixture.detectChanges();
+    type(fixture, '#new-name', 'Corrected Patient');
+    type(fixture, '#action-reason', 'Synthetic spelling');
+    element(fixture).querySelector('form')!.dispatchEvent(new Event('submit'));
+    const retry = http.expectOne('/api/admin/patients/p-1/name-correction');
+    expect(retry.request.body.expectedVersion).toBe(4);
+    retry.flush(null, { status: 204, statusText: 'No Content' });
+    await settle();
+    http.expectOne('/api/admin/patients/p-1').flush(detail);
+  });
+
+  it('drops the lookup results after a saved phone change, so a revoked number is not shown as active', async () => {
+    await signIn(['patients.read', 'patients.channel.manage']);
+    const fixture = TestBed.createComponent(AdminPatientsPage);
+    await openRecord(fixture);
+    expect(text(fixture)).toContain('هذا الرقم يدير حجوزاته');
+
+    button(fixture, 'تغيير رقم الجوال')!.click();
+    fixture.detectChanges();
+    type(fixture, '#old-phone', '+15550100001');
+    type(fixture, '#new-phone', '+15550100002');
+    type(fixture, '#action-reason', 'Synthetic change');
+    element(fixture).querySelector('form')!.dispatchEvent(new Event('submit'));
+    http.expectOne('/api/admin/patients/p-1/phone-change').flush(null, { status: 204, statusText: 'No Content' });
+    await settle();
+    http.expectOne('/api/admin/patients/p-1').flush({
+      patient: { ...record, version: 4 },
+      phones: [{ phone: '+15550100002', isContact: true, isPrimaryContact: true, onlineSelfService: true }],
+    });
+    await settle();
+    fixture.detectChanges();
+
+    expect(text(fixture)).not.toContain('هذا الرقم يدير حجوزاته');
+    expect(text(fixture)).toContain('+15550100002');
   });
 
   it('closes a review case with the case version and reloads the queue', async () => {
@@ -134,8 +175,22 @@ describe('EDHR-002B patient pages', () => {
     type(fixture, '#resolution-reason', 'Synthetic review');
     element(fixture).querySelector('form')!.dispatchEvent(new Event('submit'));
 
+    const stale = http.expectOne('/api/admin/patients/review-cases/c-1/resolution');
+    expect(stale.request.body).toEqual({ resolution: 'reviewed', reason: 'Synthetic review', expectedVersion: 2 });
+    stale.flush({ code: 'patients.version_mismatch' }, { status: 409, statusText: 'Conflict' });
+    await settle();
+    // The queue is read again, so the next attempt carries the current version.
+    http.expectOne('/api/admin/patients/review-cases').flush({ items: [{ ...item, version: 3 }], nextCursor: null });
+    await settle();
+    fixture.detectChanges();
+    expect(element(fixture).querySelector('form')).toBeNull();
+
+    button(fixture, 'إغلاق الحالة')!.click();
+    fixture.detectChanges();
+    type(fixture, '#resolution-reason', 'Synthetic review');
+    element(fixture).querySelector('form')!.dispatchEvent(new Event('submit'));
     const request = http.expectOne('/api/admin/patients/review-cases/c-1/resolution');
-    expect(request.request.body).toEqual({ resolution: 'reviewed', reason: 'Synthetic review', expectedVersion: 2 });
+    expect(request.request.body.expectedVersion).toBe(3);
     request.flush(null, { status: 204, statusText: 'No Content' });
     await settle();
     http.expectOne('/api/admin/patients/review-cases').flush({ items: [], nextCursor: null });

@@ -14,7 +14,7 @@ import {
 /**
  * Explicit record selection by phone (EDHR-002B): the only lookup there is (no directory, no search by name). Shows
  * record number, name and the age only when known. Choosing a record changes nothing and grants nothing. The phone
- * travels in the request body, never in a URL. Results are dropped as soon as the phone changes.
+ * travels in the request body, never in a URL. Results are dropped as soon as the phone or the revision changes.
  */
 @Component({
   selector: 'dc-patient-picker',
@@ -66,6 +66,8 @@ export class PatientPicker {
   readonly phone = input.required<string>();
   readonly selectedId = input<string | null>(null);
   readonly disabled = input(false);
+  /** Raised by the host when records changed: the results shown are then out of date and are dropped. */
+  readonly revision = input(0);
   /** Radio group name: unique per use on a page. */
   readonly name = input('patient-record');
   readonly picked = output<PatientRecord>();
@@ -80,6 +82,7 @@ export class PatientPicker {
   constructor() {
     effect(() => {
       this.phone();
+      this.revision();
       untracked(() => {
         this.request++;
         this.busy.set(false);

@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { E164_PATTERN, normalizePhone } from '../../public/booking/booking-api';
 import { AdminAuth } from '../auth/admin-auth';
 import { PatientPicker } from './patient-picker';
-import { IDENTITY_STATUS_LABEL, PATIENTS_URL, PatientDetail, ageText, patientProblemText } from './patients-api';
+import { IDENTITY_STATUS_LABEL, PATIENTS_URL, PatientDetail, ageText, isVersionConflict, patientProblemText } from './patients-api';
 
 type Action = 'name' | 'quarantine' | 'change' | 'revoke' | 'reassign';
 
@@ -23,7 +23,7 @@ type Action = 'name' | 'quarantine' | 'change' | 'revoke' | 'reassign';
       <label class="dc-label" for="patients-phone">رقم الجوال</label>
       <input id="patients-phone" class="dc-input dc-ltr" type="tel" autocomplete="off" maxlength="20" [value]="phone()" (input)="setPhone($any($event.target).value)" />
     </div>
-    <dc-patient-picker [phone]="phone()" [selectedId]="detail()?.patient?.id ?? null" (picked)="open($event.id)" />
+    <dc-patient-picker [phone]="phone()" [revision]="revision()" [selectedId]="detail()?.patient?.id ?? null" (picked)="open($event.id)" />
 
     @if (auth.can('patients.channel.manage')) {
       <button type="button" class="dc-btn dc-btn--ghost" (click)="start('reassign')">انتقل هذا الرقم إلى شخص آخر</button>
@@ -112,6 +112,8 @@ export class AdminPatientsPage {
   protected readonly auth = inject(AdminAuth);
   private request = 0;
 
+  /** Raised when records changed, so the phone lookup never keeps showing what is no longer true. */
+  protected readonly revision = signal(0);
   protected readonly phone = signal('');
   protected readonly detail = signal<PatientDetail | null>(null);
   protected readonly action = signal<Action | null>(null);
@@ -201,8 +203,15 @@ export class AdminPatientsPage {
       await firstValueFrom(this.http.post(`${PATIENTS_URL}/${path}`, body));
       this.action.set(null);
       this.notice.set('تم الحفظ.');
+      this.revision.update((n) => n + 1);
       if (record) await this.open(record.id);
     } catch (failure) {
+      // Someone else changed the record first: reload it, otherwise every retry would send the same old version.
+      if (record && isVersionConflict(failure)) {
+        this.revision.update((n) => n + 1);
+        await this.open(record.id);
+      }
+
       this.error.set(patientProblemText(failure));
     } finally {
       this.busy.set(false);

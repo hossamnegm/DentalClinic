@@ -14,6 +14,7 @@ import {
   AuditFilter,
   NO_FILTER,
   RESOURCE_LABELS,
+  auditActionLabel,
   auditError,
   auditParams,
   isStaffAccountId,
@@ -123,9 +124,7 @@ export class AdminAuditPage {
     return firstValueFrom(this.http.get<AccessAuditPage>(ACCESS_AUDIT_URL, { params: auditParams(this.applied, cursor) }));
   }
 
-  protected actionLabel(code: string): string {
-    return ACTION_LABELS[code] ?? code;
-  }
+  protected readonly actionLabel = auditActionLabel;
 
   protected resourceLabel(code: string): string {
     return RESOURCE_LABELS[code] ?? code;

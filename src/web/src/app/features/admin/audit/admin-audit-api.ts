@@ -53,7 +53,7 @@ export const ACTION_LABELS: Record<string, string> = {
   list: 'عرض قائمة',
   read: 'عرض تفاصيل',
   create: 'إنشاء',
-  release: 'تحرير وقت محجوب',
+  release: 'تحرير أو إلغاء',
   status_change: 'تغيير حالة',
   cancel: 'إلغاء',
   reschedule: 'نقل موعد',
@@ -74,7 +74,20 @@ export const RESOURCE_LABELS: Record<string, string> = {
   calendar_block: 'وقت محجوب',
   staff_account: 'حساب موظف',
   access_audit: 'سجل التدقيق',
+  patient: 'سجل مريض',
+  patient_channel: 'صلاحية رقم',
+  patient_review: 'حالة مراجعة',
 };
+
+/** One action code means different things per resource. */
+const RESOURCE_ACTION_LABELS: Record<string, string> = {
+  'calendar_block:release': 'تحرير وقت محجوب',
+  'patient_channel:release': 'إلغاء صلاحية رقم',
+};
+
+export function auditActionLabel(action: string, resourceType: string | null): string {
+  return RESOURCE_ACTION_LABELS[`${resourceType}:${action}`] ?? ACTION_LABELS[action] ?? action;
+}
 
 export type AuditError = 'invalid' | 'forbidden' | 'audit_unavailable' | 'network' | 'server';
 

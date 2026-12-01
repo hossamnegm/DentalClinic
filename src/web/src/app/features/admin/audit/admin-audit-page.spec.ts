@@ -90,6 +90,21 @@ describe('admin audit page', () => {
     expect(http.match((r) => r.url.startsWith('/api/admin/appointments'))).toEqual([]);
   });
 
+  it('names patient resources and reads a release by what was released', async () => {
+    await openAs([
+      entry('a', { action: 'release', resourceType: 'patient_channel' }),
+      entry('b', { action: 'release', resourceType: 'calendar_block' }),
+      entry('c', { resourceType: 'patient' }),
+      entry('d', { resourceType: 'patient_review' }),
+    ]);
+
+    expect(entries()[0].textContent).toContain('إلغاء صلاحية رقم');
+    expect(entries()[0].textContent).not.toContain('وقت محجوب');
+    expect(entries()[1].textContent).toContain('تحرير وقت محجوب');
+    expect(entries()[2].textContent).toContain('سجل مريض');
+    expect(entries()[3].textContent).toContain('حالة مراجعة');
+  });
+
   it('pages with the cursor and sends only the chosen filters, from the first page', async () => {
     await openAs([entry('a')], 'next-1');
 

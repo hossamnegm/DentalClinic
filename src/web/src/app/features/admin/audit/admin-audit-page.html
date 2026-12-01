@@ -56,7 +56,7 @@
         @for (item of items(); track item.id) {
           <li class="dc-card entry">
             <div class="entry__head">
-              <strong>{{ actionLabel(item.action) }}</strong>
+              <strong>{{ actionLabel(item.action, item.resourceType) }}</strong>
               <span class="dc-badge" [class.dc-badge--warning]="item.outcome === 'denied'" [class.dc-badge--neutral]="item.outcome !== 'denied'">
                 {{ item.outcome === 'denied' ? 'مرفوض' : 'مسموح' }}
               </span>
