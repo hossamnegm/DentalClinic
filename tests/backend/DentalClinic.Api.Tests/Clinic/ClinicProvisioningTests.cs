@@ -511,10 +511,11 @@ public sealed partial class ClinicProvisioningTests(PostgresDatabaseFixture data
         // 2) A booking for the hours being added waits for the uncommitted apply, then validates against them.
         await ExecuteAsync("DELETE FROM clinic.doctor_working_hours WHERE weekday = 4");
         (_, preview) = await ClinicAsync(factory);
+        // Signed in first: an apply holds its actor's account row until commit (EDHR-002A), so that account's sign-in waits.
+        using var admin = await SignedInAsync(factory);
         observer.Enabled = true;
         var pending = ClinicAsync(factory, "--apply", "--plan", FingerprintOf(preview), "--actor", AdminUser);
         await holding.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
-        using var admin = await SignedInAsync(factory);
         var thursdayFour = ToUtc(Thursday, "16:00");
         var bookingTask = SendRawAsync(factory, admin, "/api/admin/appointments",
             new { patientName = "Test Patient", phone = Phone(1302), doctorId = doctor, serviceId = consultation, startAtUtc = thursdayFour }, NewKey());

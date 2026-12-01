@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DentalClinic.Modules.Clinic.Features.Admin;
 
@@ -625,8 +626,19 @@ internal static partial class ClinicAdminEndpoints
                 extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = "clinic.invalid_request", ["errors"] = errors });
         }
 
-        switch (await runner.RunAsync(operation, staffAccountId, key, fingerprint, body, ct))
+        // The group policy guaranteed the snapshot; the runner revalidates it inside the command transaction.
+        var access = StaffAccessSnapshot.From(http.Items)!;
+        switch (await runner.RunAsync(operation, staffAccountId, access.SessionId, key, fingerprint, body, ct))
         {
+            case ClinicOutcome.Forbidden:
+                // Access was removed while the request was in flight: same audited answer as at the start of a request.
+                await http.RequestServices.GetRequiredService<IAccessAudit>().RecordCommittedAsync(
+                    new AccessAuditEntry(access.StaffAccountId, access.SessionId, StaffPermissions.ClinicConfigure, AccessAuditActions.Request,
+                        null, null, AccessAuditOutcomes.Denied,
+                        AccessAuditRoute.Of(http.Request.Method, (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText)),
+                    ct);
+                return TypedResults.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Access denied.",
+                    detail: "Your account does not have access to this resource.", extensions: Code("auth.forbidden"));
             case ClinicOutcome.Ok ok:
                 if (ok.Replayed)
                 {
@@ -635,14 +647,17 @@ internal static partial class ClinicAdminEndpoints
 
                 return ok.Status == StatusCodes.Status204NoContent ? TypedResults.NoContent() : TypedResults.Json(ok.Body, Json, statusCode: ok.Status);
             case ClinicOutcome.Failed failed:
-                return Problem(failed.Failure, failed.Affected);
+                return Problem(failed.Failure, failed.Affected, access.Has(StaffPermissions.AppointmentsRead));
             default:
                 throw new InvalidOperationException("Unknown outcome.");
         }
     }
 
-    /// <summary>Stable (status, code) per failure (DEC-013); booking conflicts list at most 10 references, no patient data.</summary>
-    internal static IResult Problem(ClinicFailure failure, IReadOnlyList<BookedInterval>? affected = null)
+    /// <summary>
+    /// Stable (status, code) per failure (DEC-013). A booking conflict reports how many appointments are affected; only a
+    /// caller with <c>appointments.read</c> (EDHR-002A) also gets at most 10 references and the earliest start time.
+    /// </summary>
+    internal static IResult Problem(ClinicFailure failure, IReadOnlyList<BookedInterval>? affected = null, bool includeAppointments = false)
     {
         var (status, code, title, detail) = failure switch
         {
@@ -664,8 +679,11 @@ internal static partial class ClinicAdminEndpoints
         if (affected is { Count: > 0 })
         {
             extensions["affectedAppointments"] = affected.Count;
-            extensions["references"] = affected.Take(10).Select(a => a.Reference).ToList();
-            extensions["earliestStartAtUtc"] = affected.Min(a => a.StartAtUtc);
+            if (includeAppointments)
+            {
+                extensions["references"] = affected.Take(10).Select(a => a.Reference).ToList();
+                extensions["earliestStartAtUtc"] = affected.Min(a => a.StartAtUtc);
+            }
         }
 
         return TypedResults.Problem(statusCode: status, title: title, detail: detail, extensions: extensions);

@@ -1,0 +1,124 @@
+<div class="page">
+  <dc-section-heading
+    [level]="1"
+    eyebrow="الإدارة"
+    title="سجل التدقيق"
+    lead="من اطّلع أو غيّر أو رُفض طلبه. معرّفات ورموز فقط، دون بيانات المرضى."
+  />
+
+  <p class="dc-visually-hidden" aria-live="polite">{{ status() }}</p>
+
+  <form class="dc-card filter" novalidate (submit)="apply($event)" aria-labelledby="audit-filter-title">
+    <h2 id="audit-filter-title" class="dc-card__title">تصفية</h2>
+    <div class="filter__fields">
+      <div class="dc-field">
+        <label class="dc-label" for="audit-outcome">النتيجة</label>
+        <select id="audit-outcome" class="dc-select" (change)="outcome.set($any($event.target).value)">
+          <option value="" [selected]="!outcome()">الكل</option>
+          <option value="allowed" [selected]="outcome() === 'allowed'">مسموح</option>
+          <option value="denied" [selected]="outcome() === 'denied'">مرفوض</option>
+        </select>
+      </div>
+      <div class="dc-field">
+        <label class="dc-label" for="audit-action">الإجراء</label>
+        <select id="audit-action" class="dc-select" (change)="action.set($any($event.target).value)">
+          <option value="" [selected]="!action()">الكل</option>
+          @for (option of actions; track option[0]) {
+            <option [value]="option[0]" [selected]="action() === option[0]">{{ option[1] }}</option>
+          }
+        </select>
+      </div>
+      <div class="dc-field">
+        <label class="dc-label" for="audit-staff">معرّف الموظف</label>
+        <input id="audit-staff" class="dc-input dc-ltr" dir="ltr" type="text" autocomplete="off" spellcheck="false" maxlength="36"
+          [value]="staffAccountId()" (input)="staffAccountId.set($any($event.target).value)" [attr.aria-invalid]="problem() ? true : null" />
+      </div>
+    </div>
+    <div class="filter__actions">
+      <button type="submit" class="dc-btn dc-btn--primary">تطبيق</button>
+      <button type="button" class="dc-btn dc-btn--ghost" (click)="reset()">إلغاء التصفية</button>
+    </div>
+    @if (problem(); as p) {
+      <p class="filter__problem" role="alert">{{ p }}</p>
+    }
+  </form>
+
+  @if (loading()) {
+    <div class="entries" aria-hidden="true">
+      <span class="dc-skeleton entry-skeleton"></span>
+      <span class="dc-skeleton entry-skeleton"></span>
+      <span class="dc-skeleton entry-skeleton"></span>
+    </div>
+  } @else {
+    @if (items().length) {
+      <p class="dc-hint">الأحدث أولًا. الأوقات بتوقيت UTC.</p>
+      <ul class="entries" aria-label="سطور السجل">
+        @for (item of items(); track item.id) {
+          <li class="dc-card entry">
+            <div class="entry__head">
+              <strong>{{ actionLabel(item.action) }}</strong>
+              <span class="dc-badge" [class.dc-badge--warning]="item.outcome === 'denied'" [class.dc-badge--neutral]="item.outcome !== 'denied'">
+                {{ item.outcome === 'denied' ? 'مرفوض' : 'مسموح' }}
+              </span>
+              <bdi class="dc-ltr entry__time" dir="ltr">{{ time(item.occurredAtUtc) }}</bdi>
+            </div>
+            <dl class="entry__details">
+              <div>
+                <dt>المنفّذ</dt>
+                <dd>
+                  @if (item.actorKind === 'host_operator') {
+                    مشغّل الخادم (سطر الأوامر)
+                  } @else {
+                    <bdi class="dc-ltr" dir="ltr">{{ item.staffAccountId }}</bdi>
+                  }
+                </dd>
+              </div>
+              @if (item.resourceType; as type) {
+                <div>
+                  <dt>العنصر</dt>
+                  <dd>
+                    {{ resourceLabel(type) }}
+                    @if (item.resourceId) {
+                      <bdi class="dc-ltr" dir="ltr">{{ item.resourceId }}</bdi>
+                    }
+                  </dd>
+                </div>
+              }
+              @if (item.permission) {
+                <div><dt>الصلاحية</dt><dd><bdi class="dc-ltr" dir="ltr">{{ item.permission }}</bdi></dd></div>
+              }
+              @if (item.detail) {
+                <div><dt>رمز إضافي</dt><dd><bdi class="dc-ltr" dir="ltr">{{ item.detail }}</bdi></dd></div>
+              }
+              @if (item.route) {
+                <div><dt>المسار</dt><dd><bdi class="dc-ltr" dir="ltr">{{ item.route }}</bdi></dd></div>
+              }
+            </dl>
+          </li>
+        }
+      </ul>
+    }
+
+    @if (error()) {
+      <div class="dc-notice dc-notice--warning" role="alert">
+        <dc-icon name="info" [size]="20" />
+        <div class="error">
+          <p>{{ errorText() }}</p>
+          @if (error() !== 'forbidden') {
+            <button type="button" class="dc-btn dc-btn--secondary" (click)="retry()">إعادة المحاولة</button>
+          }
+        </div>
+      </div>
+    } @else if (!items().length) {
+      <dc-empty-state icon="shield" title="لا توجد سطور مطابقة">
+        <p>غيّر التصفية أو ألغِها لعرض السجل.</p>
+      </dc-empty-state>
+    }
+
+    @if (nextCursor() && !error()) {
+      <button type="button" class="dc-btn dc-btn--secondary more" (click)="loadMore()" [disabled]="loadingMore()">
+        {{ loadingMore() ? 'جارٍ التحميل…' : 'تحميل المزيد' }}
+      </button>
+    }
+  }
+</div>

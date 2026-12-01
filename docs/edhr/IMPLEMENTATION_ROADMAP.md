@@ -39,8 +39,8 @@ the timeline in 006B.
   OD-AUTH-03, 05, 06 and 08 do **not** block it; they gate 003, 002C, 003 and 005B.
 - **Backend:** IdentityAccess.Contracts; role assignments; doctor links; one permission on every existing route; session
   validator change; doctor-scoped calendar blocks; CLI; access audit and read API; boundary tests.
-- **Frontend:** `permissions` in session, permission guard, navigation, no-permission page. The audit viewer is the
-  `GET /api/admin/audit/access` API; an audit screen is deferred.
+- **Frontend:** `permissions` in session, permission guard, navigation, no-permission page, audit viewer
+  (`/admin/audit`, owner only, read only).
 - **DB:** M1 `StaffPermissions`.
 - **Permissions:** the operational matrix; patient and clinical names stay reserved.
 - **Migration:** backfill `clinic_admin`; existing behaviour identical.

@@ -61,6 +61,7 @@ public static class IdentityAccessModule
             .AddRequirements(new StaffEndpointAccessRequirement())));
         services.AddSingleton<IAuthorizationHandler, StaffEndpointAccessHandler>();
         services.AddScoped<IStaffAccessGuard, StaffAccessGuard>();
+        services.AddSingleton<ISessionReadObserver, NoOpSessionReadObserver>();
         services.AddScoped<IAccessAudit, AccessAuditWriter>();
 
         services.AddAntiforgery(AdminAuthentication.ConfigureAntiforgery);

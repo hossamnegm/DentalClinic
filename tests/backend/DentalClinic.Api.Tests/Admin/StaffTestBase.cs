@@ -90,6 +90,16 @@ public abstract class StaffTestBase(PostgresDatabaseFixture database) : AdminTes
     protected static List<string> Strings(JsonElement element, string property) =>
         [.. element.GetProperty(property).EnumerateArray().Select(v => v.GetString()!)];
 
+    protected async Task WaitForLockWaitAsync(int waiters = 1)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (await ScalarAsync("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") < waiters)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Nothing waited on a lock.");
+            await Task.Delay(25, Ct);
+        }
+    }
+
     protected async Task<List<string>> RowsAsync(string sql)
     {
         await using var connection = await OpenConnectionAsync();

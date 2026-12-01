@@ -83,6 +83,9 @@ public static class ClinicCli
 
             switch (result.Status)
             {
+                case ProvisioningStatus.ActorNotAuthorized:
+                    output.WriteLine($"No active account with clinic.configure named '{request.Actor}'. Nothing was changed.");
+                    return 2;
                 case ProvisioningStatus.Applied:
                     output.WriteLine($"Applied {result.Plan!.Changes.Count} change(s) in one transaction (plan {result.Plan.Fingerprint}), audited for '{request.Actor}'.");
                     return 0;

@@ -9,6 +9,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using DentalClinic.Modules.IdentityAccess.Contracts;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace DentalClinic.Modules.Clinic.Features.Provisioning;
 
@@ -54,6 +56,9 @@ internal sealed class ProvisioningPlan
 
 internal enum ProvisioningStatus
 {
+    /// <summary>The actor is not an active account with clinic.configure; nothing was written.</summary>
+    ActorNotAuthorized,
+
     /// <summary>The plan was committed in one transaction.</summary>
     Applied,
 
@@ -131,6 +136,15 @@ internal sealed partial class ClinicProvisioner(IServiceScopeFactory scopes, ICl
         var context = new ClinicCommandContext(db, scope.ServiceProvider.GetRequiredService<IFutureAppointmentReader>(), actorStaffId, clock.GetUtcNow().UtcDateTime);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '15s'", cancellationToken);
+
+        // EDHR-002A: the actor's CURRENT access, in this transaction and before any business lock. A concurrent disable or
+        // role revocation either committed already (refused) or waits for this commit.
+        if (!await scope.ServiceProvider.GetRequiredService<IStaffAccessGuard>()
+                .RevalidateActorAsync(actorStaffId, StaffPermissions.ClinicConfigure, transaction.GetDbTransaction(), cancellationToken))
+        {
+            return new ProvisioningResult(ProvisioningStatus.ActorNotAuthorized, null);
+        }
+
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({LockKey}, 0))", cancellationToken);
 
         // Lock order (DEC-020): service rows → doctor schedule lock. Only another provisioning run can add keys, and it

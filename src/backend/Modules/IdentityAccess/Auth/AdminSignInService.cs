@@ -128,7 +128,12 @@ internal sealed partial class AdminSignInService(
             new ClaimsPrincipal(identity), account, absolute, Access.StaffAccessLoader.Snapshot(account.Id, session.Id, roles, linkedDoctorId)!);
     }
 
-    /// <summary>Revokes the session behind <paramref name="principal"/> (logout).</summary>
+    /// <summary>
+    /// Revokes the session behind <paramref name="principal"/> (logout), with its audit row, in ONE transaction that first
+    /// locks the account row <c>FOR UPDATE</c> — the account-first protocol of every other access change. A staff write
+    /// already holding that row (<c>IStaffAccessGuard</c>) commits before logout returns; one that asks later is refused.
+    /// A repeated or concurrent logout changes and audits nothing.
+    /// </summary>
     public async Task RevokeAsync(ClaimsPrincipal principal, string reason, CancellationToken cancellationToken)
     {
         if (TokenHash(principal) is not { } hash)
@@ -137,15 +142,27 @@ internal sealed partial class AdminSignInService(
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
-        var session = await db.StaffSessions.SingleOrDefaultAsync(s => s.TokenHash == hash, cancellationToken);
+        var session = await db.StaffSessions.AsNoTracking().Where(s => s.TokenHash == hash)
+            .Select(s => new { s.Id, s.StaffAccountId })
+            .SingleOrDefaultAsync(cancellationToken);
         if (session is null)
         {
             return;
         }
 
-        session.Revoke(reason, now);
-        db.SecurityAuditEvents.Add(new SecurityAuditEvent(AuditEvents.Logout, session.StaffAccountId, session.Id, now));
-        await db.SaveChangesAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"SELECT id FROM identity_access.staff_accounts WHERE id = {session.StaffAccountId} FOR UPDATE", cancellationToken);
+        var revoked = await db.StaffSessions
+            .Where(s => s.Id == session.Id && s.RevokedAtUtc == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.RevokedAtUtc, now).SetProperty(s => s.RevokedReason, reason), cancellationToken);
+        if (revoked == 1)
+        {
+            db.SecurityAuditEvents.Add(new SecurityAuditEvent(AuditEvents.Logout, session.StaffAccountId, session.Id, now));
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
     }
 
     internal static byte[]? TokenHash(ClaimsPrincipal principal)

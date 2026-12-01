@@ -243,16 +243,6 @@ public sealed class DoctorCalendarScopeTests(PostgresDatabaseFixture database) :
         Assert.Equal(0, await ScalarAsync("SELECT count(*) FROM identity_access.access_audit WHERE outcome = 'allowed' AND actor_kind = 'staff'"));
     }
 
-    private async Task WaitForLockWaitAsync()
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (await ScalarAsync("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") == 0)
-        {
-            Assert.True(DateTime.UtcNow < deadline, "Nothing waited on a lock.");
-            await Task.Delay(25, Ct);
-        }
-    }
-
     private sealed class PausingObserver : ICalendarBlockObserver
     {
         public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -81,6 +81,14 @@
           </a>
         </li>
       }
+      @if (auth.can('audit.read')) {
+        <li>
+          <a class="sidebar__item" routerLink="/admin/audit" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+            <dc-icon name="shield" [size]="20" />
+            سجل التدقيق
+          </a>
+        </li>
+      }
     </ul>
 
     <p class="sidebar__group" id="admin-upcoming">أقسام قادمة</p>

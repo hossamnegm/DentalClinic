@@ -619,7 +619,8 @@ access audit (EDHR-002A, Issue #39).
   blocks" style assumptions of DEC-021, and the `clinic_admin` actor check of MVP-013 (now `clinic.configure`).
 - **Technical choices:** authorization reads current database roles on every request (no role claim);
   one declared access rule per `/api/admin` endpoint, enforced at startup; staff mutations revalidate access in their own
-  transaction under a share lock on the account row; access changes lock it exclusively, rotate the security stamp and,
+  transaction under a share lock on the account row (clinic configuration and booking settings included); each request
+  reads session and roles from one snapshot; logout and access changes lock the row exclusively; the latter rotate the security stamp and,
   for owner changes, take one advisory lock so the last active owner cannot be removed; append-only
   `identity_access.access_audit`, fail closed (`503 audit.unavailable`).
 - **Rollback:** the migration's Down refuses once any non-backfill role, revocation, link or audit evidence exists.

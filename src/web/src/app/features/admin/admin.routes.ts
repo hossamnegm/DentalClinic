@@ -68,6 +68,13 @@ export const ADMIN_ROUTES: Routes = [
         loadComponent: () => import('./settings/admin-booking-settings-page').then((m) => m.AdminBookingSettingsPage),
       },
       {
+        path: 'audit',
+        title: 'سجل التدقيق',
+        canActivate: [adminPermissionGuard],
+        data: { permission: 'audit.read' },
+        loadComponent: () => import('./audit/admin-audit-page').then((m) => m.AdminAuditPage),
+      },
+      {
         path: 'forbidden',
         title: 'لا تملك صلاحية',
         loadComponent: () => import('./forbidden/admin-forbidden-page').then((m) => m.AdminForbiddenPage),

@@ -15,6 +15,13 @@ public interface IStaffAccessGuard
     /// security stamp rotated since the session started, or it holds no role.
     /// </summary>
     Task<StaffAccessSnapshot?> RevalidateAsync(Guid staffAccountId, Guid sessionId, DbTransaction transaction, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// For owner-run commands, which have an actor account but no session: true when that account is active and its
+    /// current roles grant <paramref name="permission"/>. The account row is share-locked until the caller's transaction
+    /// ends, exactly as for <see cref="RevalidateAsync"/>.
+    /// </summary>
+    Task<bool> RevalidateActorAsync(Guid staffAccountId, string permission, DbTransaction transaction, CancellationToken cancellationToken);
 }
 
 /// <summary>

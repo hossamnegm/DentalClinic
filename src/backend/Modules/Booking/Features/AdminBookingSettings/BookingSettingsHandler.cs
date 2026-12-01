@@ -3,12 +3,18 @@ using DentalClinic.Modules.Booking.Domain;
 using DentalClinic.Modules.Booking.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using DentalClinic.Modules.IdentityAccess.Contracts;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace DentalClinic.Modules.Booking.Features.AdminBookingSettings;
 
 /// <summary>The three editable values plus the version the editor last loaded. The time zone is not editable.</summary>
 internal sealed record BookingSettingsCommand(
-    Guid StaffAccountId, int SlotIncrementMinutes, int MinimumLeadTimeMinutes, int MaximumDaysAhead, int ExpectedVersion);
+    Guid StaffAccountId, int SlotIncrementMinutes, int MinimumLeadTimeMinutes, int MaximumDaysAhead, int ExpectedVersion)
+{
+    /// <summary>EDHR-002A: the staff session, revalidated (with the account) inside the transaction.</summary>
+    public Guid SessionId { get; init; }
+}
 
 internal abstract record BookingSettingsOutcome
 {
@@ -19,6 +25,9 @@ internal abstract record BookingSettingsOutcome
 
     /// <summary>Row/table missing or invalid, database unreachable, or the policy lock not obtained in time.</summary>
     public sealed record Unavailable : BookingSettingsOutcome;
+
+    /// <summary>EDHR-002A: the session/account no longer grants booking.configure.</summary>
+    public sealed record Forbidden : BookingSettingsOutcome;
 }
 
 /// <summary>Test seams inside the policy-update transaction. Production registers <see cref="NoOpBookingSettingsObserver"/>.</summary>
@@ -41,7 +50,9 @@ internal sealed class NoOpBookingSettingsObserver : IBookingSettingsObserver
 /// <summary>
 /// Admin edit of the clinic booking policy (MVP-012, DEC-024). ONE PostgreSQL transaction (READ COMMITTED) that:
 /// <list type="number">
-/// <item>sets a bounded <c>lock_timeout</c> and takes the global policy lock EXCLUSIVELY (<see cref="BookingPolicyLock"/>):
+/// <item>sets a bounded <c>lock_timeout</c> and revalidates the caller's access (EDHR-002A: account row share-locked
+///   until commit, before the business lock);</item>
+/// <item>takes the global policy lock EXCLUSIVELY (<see cref="BookingPolicyLock"/>):
 ///   it waits for in-flight booking / staff booking / reschedule transactions (shared holders) to commit and blocks new
 ///   ones until this edit commits or rolls back. It takes no appointment, calendar or doctor schedule lock;</item>
 /// <item>locks the policy row (<c>FOR UPDATE</c>) and reads it fresh; compares <c>expectedVersion</c> (412 if stale);</item>
@@ -54,7 +65,7 @@ internal sealed class NoOpBookingSettingsObserver : IBookingSettingsObserver
 /// would be refused anyway).
 /// </summary>
 internal sealed partial class BookingSettingsHandler(
-    BookingDbContext db, IBookingSettingsObserver observer, TimeProvider clock, ILogger<BookingSettingsHandler> logger)
+    BookingDbContext db, IBookingSettingsObserver observer, IStaffAccessGuard guard, TimeProvider clock, ILogger<BookingSettingsHandler> logger)
 {
     /// <summary>A policy edit never waits indefinitely behind booking transactions.</summary>
     internal const int LockTimeoutSeconds = 5;
@@ -65,6 +76,12 @@ internal sealed partial class BookingSettingsHandler(
         {
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             await db.Database.ExecuteSqlRawAsync($"SET LOCAL lock_timeout = '{LockTimeoutSeconds}s'", cancellationToken);
+            var access = await guard.RevalidateAsync(command.StaffAccountId, command.SessionId, transaction.GetDbTransaction(), cancellationToken);
+            if (access?.Has(StaffPermissions.BookingConfigure) != true)
+            {
+                return new BookingSettingsOutcome.Forbidden();
+            }
+
             await BookingPolicyLock.AcquireExclusiveAsync(db.Database, cancellationToken);
             await observer.AfterLockAsync(cancellationToken);
 

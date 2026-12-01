@@ -1,4 +1,4 @@
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
@@ -7,6 +7,7 @@ import { routes } from '../../app.routes';
 import { provideBrand } from '../../core/brand/provide-brand';
 import { TEST_SESSION, appointment, navigateAs, nextRequest, page, settle } from '../../testing/admin-testing';
 import { AdminPermission, AdminSession, adminHttpInterceptor } from './auth/admin-auth';
+import { clinicError } from './clinic/clinic-admin-api';
 
 /** EDHR-002A: effective permissions drive routes, navigation, requests and controls. Fictional data only. */
 function session(roles: string[], permissions: AdminPermission[], extra: Partial<AdminSession> = {}): AdminSession {
@@ -50,6 +51,16 @@ describe('admin permissions', () => {
     );
     await settle();
   }
+
+  it('explains a booking conflict without references to an account that gets none', () => {
+    const conflict = new HttpErrorResponse({ status: 409, error: { code: 'clinic.change_affects_bookings', affectedAppointments: 2 } });
+
+    const result = clinicError(conflict);
+
+    expect(result.references).toEqual([]);
+    expect(result.message).toContain('2');
+    expect(result.message).toContain('اطلب ممن لديه صلاحية المواعيد');
+  });
 
   it('gives an owner reports and configuration without ever requesting appointments', async () => {
     await navigateAs(harness, '/admin', OWNER);

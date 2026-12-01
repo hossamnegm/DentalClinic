@@ -75,13 +75,19 @@ time rules with the caller's permissions.
   `404 booking.block_not_found` (release). A missing permission is `403 auth.forbidden` before any lookup.
 - Reading blocks needs only `appointments.read`; `canRelease` reflects the caller's scope.
 
-**Race safety.** Every audited staff mutation re-reads the session, account, roles and link inside its own transaction,
-holding the account row `FOR SHARE` until commit. Every access change locks that row `FOR UPDATE` first, so it either
-commits before the check (request refused) or waits for the mutation. An own-doctor block change also holds the doctor's
-schedule advisory lock in shared mode; deactivation takes it exclusively.
+**Race safety.**
 
-Clinic configuration and booking settings writes (`clinic.configure`, `booking.configure`) are authorized at the start
-of the request, not revalidated inside their transaction: a revocation takes effect from the next request.
+- Each request reads its session, account, security stamp, roles and doctor link from **one database snapshot**, so a
+  grant committing mid-request cannot give the old cookie new permissions.
+- Every privileged write, including idempotent replays (appointments, calendar blocks, clinic configuration, booking
+  settings), revalidates that access inside its own transaction and holds the account row `FOR SHARE` until commit.
+  `clinic provision --apply` does the same for its actor account.
+- Every access change **and logout** locks that row `FOR UPDATE` first, so it either commits before the check (the write
+  is refused) or waits for the write. A write already committed is not undone.
+- Lock order: account row before any business lock (schedule, booking policy, provisioning, service rows). Booking's
+  per-request idempotency locks come before the account row; no holder of the exclusive account lock takes them.
+- An own-doctor block change also holds the doctor's schedule advisory lock in shared mode; deactivation takes it
+  exclusively.
 
 ### Access audit scope (`identity_access.access_audit`)
 
@@ -93,6 +99,11 @@ of the request, not revalidated inside their transaction: a revocation takes eff
 | Owner CLI account, role, link and session changes (actor `host_operator`) | in the command's transaction |
 
 If a required row cannot be written, the request answers `503 audit.unavailable` and returns or changes nothing.
+
+The owner reads the audit at `/admin/audit` (or `GET /api/admin/audit/access`).
+
+**Production readiness control.** The trigger refuses `UPDATE` and `DELETE` only. The database role the application runs
+as must not own the table or hold `TRUNCATE` or any DDL privilege; privileged maintenance uses a separate role.
 
 Not written to `access_audit`:
 
@@ -138,6 +149,8 @@ for commands and the rollout runbook.
 
 Notes for the owning slices:
 
+- A clinic configuration change refused because of upcoming appointments reports only their number to a caller without
+  `appointments.read`; references and start time need that permission.
 - The audit viewer returns ids and codes only. It withholds appointment ids from a viewer without
   `appointments.read`; record numbers (when they exist) will require `patients.read`.
 - Receptionists never receive diagnoses, images, medical history, alerts, prescriptions, consents' content, plan items

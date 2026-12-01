@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using System.Data;
 
 namespace DentalClinic.Modules.IdentityAccess.Auth;
 
@@ -161,6 +162,17 @@ public static class AdminAuthentication
     }
 }
 
+/// <summary>Test seam: runs between the session/account read and the role/link read of one request.</summary>
+internal interface ISessionReadObserver
+{
+    Task AfterSessionReadAsync(CancellationToken cancellationToken);
+}
+
+internal sealed class NoOpSessionReadObserver : ISessionReadObserver
+{
+    public Task AfterSessionReadAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
 /// <summary>
 /// Runs on every authenticated admin request (cookie <c>OnValidatePrincipal</c>). The session must exist, not be
 /// revoked or expired (idle and absolute), its account must be active with the same security stamp, and (EDHR-002A) the
@@ -170,7 +182,8 @@ public static class AdminAuthentication
 /// authorization decisions in this request; the legacy <c>role</c> column and any cookie claim are ignored.
 /// </summary>
 internal sealed partial class AdminSessionValidator(
-    IdentityAccessDbContext db, IOptions<AdminAuthOptions> options, TimeProvider clock, ILogger<AdminSessionValidator> logger)
+    IdentityAccessDbContext db, IOptions<AdminAuthOptions> options, TimeProvider clock, ISessionReadObserver observer,
+    ILogger<AdminSessionValidator> logger)
 {
     private static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
 
@@ -179,6 +192,9 @@ internal sealed partial class AdminSessionValidator(
         var principal = context.Principal;
         var hash = principal is null ? null : AdminSignInService.TokenHash(principal);
         var now = clock.GetUtcNow().UtcDateTime;
+        // Session, account, stamp, roles and doctor link are read from ONE snapshot (REPEATABLE READ, nothing written in
+        // it): a role change committing in between cannot hand its new permissions to the old cookie it invalidates.
+        await using var read = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, context.HttpContext.RequestAborted);
         var found = hash is null
             ? null
             : await db.StaffSessions
@@ -195,10 +211,13 @@ internal sealed partial class AdminSessionValidator(
         StaffAccessSnapshot? snapshot = null;
         if (valid)
         {
+            await observer.AfterSessionReadAsync(context.HttpContext.RequestAborted);
             var (roles, doctorId) = await Access.StaffAccessLoader.LoadAsync(db, found!.Account.Id, context.HttpContext.RequestAborted);
             snapshot = Access.StaffAccessLoader.Snapshot(found.Account.Id, found.Session.Id, roles, doctorId);
             valid = snapshot is not null; // zero roles: authenticates to nothing (default-deny)
         }
+
+        await read.CommitAsync(context.HttpContext.RequestAborted); // the writes below are outside the snapshot
 
         if (!valid)
         {
