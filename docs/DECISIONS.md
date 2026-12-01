@@ -626,3 +626,22 @@ access audit (EDHR-002A, Issue #39).
 - **Rollback:** the migration's Down refuses once any non-backfill role, revocation, link or audit evidence exists.
   After activation, deploying older application code is **unsafe**: it authorizes by the legacy column, which would give
   every account (including doctor, receptionist and owner accounts) full `clinic_admin` access.
+
+DEC-031 — Stable patient identity and booking compatibility (EDHR-002B, Issue #41; PR #40 = 002A merged).
+- **Owner technical approval (2026-12-01):** OD-ID-01, 02, 03, 04, 06, 07, 08, OD-PAT-01, the move of formal identity
+  verification (OD-PAT-02) to EDHR-002C, and OD-AUTH-09; exact wording in
+  [edhr/OPEN_DECISIONS.md](edhr/OPEN_DECISIONS.md).
+- **Not approved:** dentist approval of the clinical workflow, legal/privacy approval (in particular of shared-phone
+  self-service), phone-sharing activation (OD-ID-05, unavailable in this release), any production migration or
+  deployment. No compliance claim.
+- **Changes behaviour recorded earlier** (entries unchanged): public verification no longer renames (DEC-017);
+  self-service ownership is decided by channel grants and cancellation replay is stricter for another proof (DEC-022);
+  a phone no longer identifies one record and staff may choose the record (DEC-023); roles gain four nonclinical
+  permissions (DEC-030).
+- **Technical choices:** database-enforced record numbers, grant immutability, one active grant per phone before
+  activation (per-phone advisory lock in a trigger), one-way markers and append-only evidence; a compatibility trigger
+  for inserts of an EDHR-002A rollback build; grant checks share-locked inside booking and cancellation transactions;
+  `canonical = self` only; no `verified` status in the database; notifications resolve the current contact and defer
+  without consuming attempts; schema `Down` refuses once anything beyond the backfill exists.
+- **Rollback:** application rollback only under every check of [edhr/ROLLBACK_RUNBOOK.md](edhr/ROLLBACK_RUNBOOK.md);
+  permanently closed by the first name correction (or a future verification) and by activation.

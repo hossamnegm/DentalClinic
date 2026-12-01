@@ -1,7 +1,35 @@
-# Identity, booking ownership and migration (proposed)
+# Identity, booking ownership and migration
 
 Requirements: [FR-IDN-01…08](REQUIREMENTS.md#4-identity-and-booking-ownership). Schema:
-[DATABASE_DESIGN](DATABASE_DESIGN.md). Decisions: [OPEN_DECISIONS](OPEN_DECISIONS.md).
+[DATABASE_DESIGN](DATABASE_DESIGN.md). Decisions: [OPEN_DECISIONS](OPEN_DECISIONS.md). Runbook:
+[ROLLBACK_RUNBOOK](ROLLBACK_RUNBOOK.md).
+
+**Status:** owner-approved for implementation in EDHR-002B (Issue #41, DEC-031). Dentist, legal, production migration
+and activation gates remain **unapproved**. Sections marked "proposed, Issue #41" below are implemented as written
+unless §0 says otherwise.
+
+## 0. Implemented in EDHR-002B
+
+- **Not built here:** formal verification and the `verified` status (002C; the database refuses it), merge and
+  relationships (002C; `canonical_patient_id` is always the record itself), clinical enforcement (003).
+- **Name matching:** exact equality after NFC composition, collapsing white space, removing Arabic diacritics and
+  tatweel, and folding أ إ آ ٱ → ا, ى → ي, ة → ه. Letter case, ؤ and ئ are not folded.
+- **Ambiguity after activation:** when several granted records match, none of them is chosen: a distinct provisional
+  record is created, and repeats of that ambiguity reuse the record created for it.
+- **Soft threshold:** `Patients:Identity:ProvisionalAlertThreshold` (default 5). Above it one open `phone_threshold`
+  case per phone counts further uses.
+- **Management proofs:** new proofs name no patient (`authority = grants`); earlier ones (`legacy`) stay limited to the
+  patient they recorded, and one that recorded none authorizes nothing.
+- **Administrative actions:** name correction, quarantine, phone change, revocation, recycled-number reassignment and
+  case resolution, each with a reason, revalidated access and an audit row in the same transaction. Closing a case
+  changes no record. Quarantine cannot be lifted in this release.
+- **Evidence:** `patient_name_revisions` and `channel_changes` are append-only and readable only with patient
+  permissions; reasons and names never reach logs or the access audit.
+- **Application rollback** also refuses a quarantined or provisional record and an active contact that differs from the
+  anchor. A record created by staff without a grant has no anchor and therefore closes the window.
+- **Lock order:** staff account → booking policy → idempotency key → doctor schedule → phone lock(s) in ordinal order
+  → patient row → grant row. Cancellation: (record, key) → grant → appointment → calendar entry. Subject: staff account
+  → appointment → patient row. Public verification: challenge → phone.
 
 ## 1. Current behaviour (verified in source, base `4bed608`)
 

@@ -1,4 +1,4 @@
-# Implementation roadmap (backlog; only EDHR-002A is approved and implemented, everything else is proposed)
+# Implementation roadmap (backlog; 002A merged, 002B approved for implementation, everything else is proposed)
 
 Each item needs its own approved GitHub Issue, branch and Draft PR. Test ids refer to
 [ACCEPTANCE_CRITERIA](ACCEPTANCE_CRITERIA.md); decisions to [OPEN_DECISIONS](OPEN_DECISIONS.md).
@@ -48,21 +48,23 @@ the timeline in 006B.
 - **Acceptance/tests:** AC-AUTH-01…04; route enumeration; role × route matrix; session invalidation; migration up/down.
 
 ### EDHR-002B — Stable identity, channel grants, booking compatibility
-- **Status:** proposed; Issue #41 is on hold.
-- **FR:** PAT-01, IDN-01, IDN-02, IDN-03, IDN-04, IDN-05, IDN-06, IDN-07, IDN-08. **Depends on:** 002A; OD-ID-01…04,
-  OD-ID-06…08, OD-PAT-01, OD-PAT-02 (unless identity verification moves to 002C), OD-AUTH-09.
-- **Backend:** Patients identity model, resolution, grants, contracts (versioned contact reader, proof authorization in
-  the caller's transaction, staff registry); Booking subject, cancellation and commit checks; dry-run report and
-  activation command.
-- **Frontend:** staff booking explicit selection, subject and phone-change actions, minimal review queue.
-- **DB:** M2, M3.
-- **Permissions:** `patients.channel.manage`, `patients.identity.verify`, `appointments.subject.assign`.
-- **Migration:** rehearsed on a restored synthetic dataset; rollback window rules.
-- **Acceptance/tests:** AC-PAT-01, AC-IDN-01…08; regression matrix R1–R20; shared-phone negative tests; identity
-  migration tests; booking regression (all existing suites); concurrency tests.
+- **Status:** owner-approved for implementation (Issue #41, DEC-031), under review; not merged, not deployed;
+  production migration and phone-sharing activation are not approved.
+- **FR:** PAT-01, IDN-01…IDN-08, **except** formal identity verification in IDN-05 (moved to 002C).
+- **Backend:** Patients identity model, resolution, grants, contracts (contact reader, proof authorization in the
+  caller's transaction, staff registry, record guard); Booking subject, cancellation and commit checks; dry-run report,
+  review cases, rollback check and a closed activation command.
+- **Frontend:** staff booking explicit selection, visit subject, record page (lookup, correction, quarantine, phone
+  change), minimal review queue.
+- **DB:** M2 `PatientIdentityFoundation`, M3 `AppointmentSubjects`.
+- **Permissions:** `patients.read` (lookup and minimum record only), `patients.channel.manage`,
+  `patients.identity.verify` (no verification yet), `appointments.subject.assign`.
+- **Migration:** [runbook](ROLLBACK_RUNBOOK.md); rehearse on a restored synthetic dataset.
+- **Acceptance/tests:** AC-PAT-01, AC-IDN-01…08 in the revised scope; R1–R20.
 
 ### EDHR-002C — Directory, demographics, family and merge
-- **FR:** PAT-02…PAT-10. **Depends on:** 002B; OD-PAT-02, OD-LEG-02, OD-AUTH-05.
+- **FR:** PAT-02…PAT-10 and the formal verification part of IDN-05. **Depends on:** 002B; OD-PAT-02 (dentist and
+  legal), OD-LEG-02, OD-AUTH-05.
 - **Backend:** search, registration, duplicates, relationships, archive, revisions, merge/reversal; Booking batched
   patient appointment summaries.
 - **Frontend:** directory, register, profile, merge, review queue completion.

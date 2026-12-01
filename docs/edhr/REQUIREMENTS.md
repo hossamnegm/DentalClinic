@@ -251,6 +251,11 @@ Control characters are refused (line breaks allowed in multi-line clinical field
 
 Full design: [IDENTITY_AND_MIGRATION](IDENTITY_AND_MIGRATION.md).
 
+**Status (Issue #41, DEC-031):** PAT-01 and IDN-01…08 are owner-approved for implementation in EDHR-002B, except the
+formal verification part of IDN-05 (EDHR-002C) and the clinical-write enforcement (EDHR-003). Dentist, legal and
+production gates are not approved. Where this section and [IDENTITY §0](IDENTITY_AND_MIGRATION.md#0-implemented-in-edhr-002b)
+differ, §0 describes what was built.
+
 ### FR-IDN-01 Identity independent of the communication channel
 - A patient id identifies a person's record. Phones are contact points and booking channels that can be shared,
   changed or reassigned without changing ids. **Errors:** none. **Authorization:** n/a. **Concurrency:** per-phone
@@ -288,8 +293,9 @@ Full design: [IDENTITY_AND_MIGRATION](IDENTITY_AND_MIGRATION.md).
 ### FR-IDN-05 Identity verification and appointment subject
 - **Fields:** verification: method (M: `in_person_document`, `in_person_known`, other with note), actor/time (D).
   Appointment subject: subject patient id (M), reason (M when it differs from the booking record).
-- **Workflow:** staff verify name, DOB and sex in person. Clinical writes require `verified`. At check-in, staff may
-  record who the appointment is actually for; the booking record id never changes.
+- **Workflow:** (**002C**) staff verify name, DOB and sex in person; (**003**) clinical writes require `verified`.
+  (**002B**) while confirmed or checked in, staff may record who the appointment is actually for; the booking record id
+  never changes.
 - **Validation:** subject changes only while the appointment is `confirmed` or `checked_in`.
 - **Errors:** `409 patients.identity_not_verified`, `409 booking.subject_not_changeable`, `412`.
 - **Authorization:** `patients.identity.verify`; `appointments.subject.assign`.

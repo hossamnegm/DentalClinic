@@ -262,6 +262,14 @@ lists rows without objects and objects without rows; neither is auto-deleted unl
 
 ## 8. Migrations, backfill and rollback
 
+**Built in EDHR-002B (Issue #41), superseding the proposal below for M2 and M3.** Tables `patients.patients` (extended:
+`record_number`, `canonical_patient_id` = self, `identity_status` in `unverified`/`provisional`/`quarantined`,
+`version`, nullable `phone_e164`), `contact_points` (phone only; `belongs_to` may be `unknown`), `channel_grants`,
+`review_cases`, `patient_name_revisions`, `channel_changes`, `identity_markers` (one row per one-way marker, instead of
+`identity_settings`), `management_proofs.authority`; `booking.appointment_subjects`. No date of birth, sex, address,
+search, relationship, merge or archive columns. The M2 backfill marks legacy contacts `belongs_to = 'unknown'` (nothing
+is guessed). Exact rollback rules: [ROLLBACK_RUNBOOK](ROLLBACK_RUNBOOK.md).
+
 | Step | Module / migration (proposed name) | Content | Data preservation | `Down` |
 |---|---|---|---|---|
 | M1 | IdentityAccess `StaffPermissions` | role assignments, doctor links, access audit, triggers; backfill one `clinic_admin` assignment per account | accounts, sessions, audit untouched | Refused once any other role, link or access-audit row exists |

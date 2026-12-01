@@ -20,6 +20,25 @@
    append-only staff booking record and the confirmation outbox event, then commits — or nothing at all.
 4. Exact retries replay the receipt; the same key with a different request is a conflict.
 
+## Patient records and self-service (EDHR-002B, DEC-031)
+- Booking verification never renames or merges a record and answers identically in every case; matching rules:
+  [edhr/IDENTITY_AND_MIGRATION.md](edhr/IDENTITY_AND_MIGRATION.md#3-public-booking-resolution-after-a-successful-booking-otp).
+- A new booking needs an unexpired proof whose phone has a grant for the proof's record, issued no later than the proof
+  and still active (share-locked in the booking transaction; otherwise `401 booking.verification_required`). Exact
+  replays of a committed booking are unchanged.
+- Lookup and cancel need the exact reference and such a grant for the appointment's immutable booking record; every
+  ownership failure is `404 booking.manage_booking_not_found`. A cancellation receipt answers the committing proof
+  (even expired or revoked), or another proof only with a current grant.
+- Staff booking without record fields behaves as before for none or one holder; two or more:
+  `409 patients.selection_required`. Optional `patientId`, `createNewPatient`, `acknowledgeDuplicate`,
+  `allowPhoneSelfService` + `grantReason`. Selecting a record grants nothing; the receipt says whether the phone can
+  manage the booking online. Other codes: `patients.not_found`, `patients.duplicate_acknowledgement_required`,
+  `patients.phone_sharing_not_enabled`, `patients.record_quarantined`.
+- `POST /api/admin/appointments/{reference}/subject` `{subjectPatientId, reason?, expectedSequence}` records whom the
+  visit is for (confirmed or checked in): `409 booking.subject_not_assignable` / `subject_changed` /
+  `subject_unchanged` / `subject_record_unavailable`, `400 booking.subject_reason_required`.
+- Confirmations go to the record's current contact at dispatch; with none they are deferred, not failed.
+
 ## Booking policy (MVP-012, DEC-024)
 - The grid, minimum lead time, booking horizon and clinic time zone are ONE database row (`booking.booking_policy`), read
   fresh by every consumer; `clinic_admin` edits the three numbers at `/admin/booking-settings`

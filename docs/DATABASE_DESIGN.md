@@ -9,7 +9,12 @@
 - DoctorServices: DoctorId, ServiceId; composite key.
 - DoctorWorkingHours: Id, DoctorId, Weekday, StartLocalTime, EndLocalTime; support split shifts.
 - DoctorScheduleExceptions: Id, DoctorId, LocalDate, StartLocalTime?, EndLocalTime?, Kind (closed/override/open), reason.
-- Patients: Id, FullName, PhoneE164, CreatedAtUtc, UpdatedAtUtc.
+- Patients (EDHR-002B, DEC-031): Id and RecordNumber (immutable), FullName, PhoneE164? (legacy anchor, unique),
+  IdentityStatus (unverified/provisional/quarantined), CanonicalPatientId (= Id), Version, CreatedAtUtc, UpdatedAtUtc.
+- ContactPoints, ChannelGrants (immutable except one revocation; one active grant per phone before activation),
+  ReviewCases, PatientNameRevisions and ChannelChanges (append-only), IdentityMarkers (one-way).
+- AppointmentSubjects (`booking`): AppointmentId, Sequence, SubjectPatientId, Reason?, actor, time; append-only; only
+  while confirmed or checked in.
 - CalendarEntries: Id, DoctorId, StartAtUtc, EndAtUtc, Kind (appointment/block), IsActive, BlockReason?, CreatedAtUtc.
 - Appointments: Id, PatientId, DoctorId, ServiceId, CalendarEntryId (unique FK), Status, BookingReference (unique), CreatedAtUtc, UpdatedAtUtc, Version.
 - AppointmentStatusHistory: Id, AppointmentId, PreviousStatus, NewStatus, ActorType, ActorId?, ChangedAtUtc, Reason?.
@@ -28,9 +33,9 @@
   ChangedAtUtc, TimeZoneId, From/To for each of the three values.
 
 ## Proposed EDHR data model (not implemented)
-The Electronic Dental Health Record tables, patient-identity changes and migrations proposed under Issue #37 (DEC-029)
-are described only in [edhr/DATABASE_DESIGN.md](edhr/DATABASE_DESIGN.md). The entities above remain the current model,
-including one patient row per unique phone.
+The clinical and later patient tables proposed under Issue #37 (DEC-029) are described only in
+[edhr/DATABASE_DESIGN.md](edhr/DATABASE_DESIGN.md) and are not implemented. The identity entities above (EDHR-002B) are
+the current model.
 
 ## Non-overlap invariant
 Enable btree_gist extension. Add a CHECK that EndAtUtc > StartAtUtc. Add a partial exclusion constraint on CalendarEntries with DoctorId equality and tstzrange(StartAtUtc, EndAtUtc, '[)') overlap, WHERE IsActive = true. Applies to appointment occupations and blocks; overlapping different doctors remain valid.
