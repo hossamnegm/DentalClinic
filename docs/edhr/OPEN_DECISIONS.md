@@ -16,11 +16,14 @@ provider, deployment or auto-merge; synthetic data only.
 |---|---|---|---|---|---|
 | OD-ID-01 | Stop public OTP from renaming existing records? | **Yes.** Protects records; reception must fix real typos | O | 002B | Current behaviour; no clinical data |
 | OD-ID-02 | Different name on a known phone: new provisional record or attach and flag? | **Provisional** after activation (avoids clinical mixing; costs review work). Alternative: always attach and flag (fewer duplicates, higher misattribution) | O, D | 002B | Attach and flag (pre-activation) |
-| OD-ID-03 | May a shared-phone holder manage any booking of that phone by reference (adults too)? | Keep (same as today); revisit if patients ask for separation | O, L | 002B | Keep |
-| OD-ID-04 | Limit on open provisional records per phone and review ownership | Set a configurable cap after measuring; reception owns the queue | O | 002B activation | No activation |
+| OD-ID-03 | May a shared-phone holder manage any booking of that phone by reference (adults too)? | Keep (same as today): fresh OTP, the exact reference and a valid grant, acknowledged as **not** independent proof of an adult's identity (Issue #41); revisit if patients ask for separation | O, L | 002B | Keep |
+| OD-ID-04 | Limit on open provisional records per phone and review ownership | Set a configurable cap after measuring; reception owns the queue. Issue #41 proposes 5 as a starting value (an architect proposal, not measured) | O | 002B activation | No activation |
 | OD-ID-05 | When to activate shared-phone records | After the review queue and staff training; soon after 002C | O | 002C | Off |
-| OD-PAT-01 | Record number format | `P-` + sequence (6+ digits) + check digit; sequential numbers reveal patient volume to staff | O | 002B | — |
-| OD-PAT-02 | Sex/gender values and whether required | `female`, `male`, `unspecified`; required to verify | D, L | 002C | — |
+| OD-ID-06 | What happens to a public booking when the phone is at the cap? | **Soft cap:** keep creating a provisional record and escalate the review queue. The OTP response must not differ and a booking proof must name a record, so a hard cap means attaching to an existing record (mixes people) or issuing a proof that cannot book (visible at booking). Trade-off: only the rate limits bound abuse | O | 002B activation | No activation |
+| OD-ID-07 | How does staff correct a wrong name once public renaming stops and before 002C profile editing? | Audited name correction with a reason inside the 002B verification action. Alternative: no correction until 002C | O | 002B | Not started |
+| OD-ID-08 | When does the [application-rollback window](IDENTITY_AND_MIGRATION.md#application-rollback-proposed-issue-41) close? | Also close it at the first staff verification or name correction, because rolled-back code renames again (against OD-ID-01). Trade-off: the window may close on the first working day. Alternatives: accept renaming during a rollback; or refuse second-phone grants and keep-old-grant until the owner closes the window | O | 002B | No production migration |
+| OD-PAT-01 | Record number format | `P-` + sequence (6+ digits) + check digit; sequential numbers reveal patient volume to staff. Proposed detail: one Damm check digit as the last character, no second separator (Damm catches every single-digit error and adjacent swap; Luhn misses 09/90); pin the table with test vectors | O | 002B | — |
+| OD-PAT-02 | Sex/gender values and whether required | `female`, `male`, `unspecified`; required to verify. Verification (FR-IDN-05) is in 002B, so decide before 002B or move verification to 002C | D, L | 002B verification, 002C | — |
 | OD-PAT-03 | Which optional demographics to collect (address, email, occupation; national ID is **not** proposed) | Collect only what is used (data minimization) | O, L | 002C | Optional, empty |
 
 ## Authorization
@@ -42,6 +45,7 @@ Still open (gated at the owning slice):
 | OD-AUTH-05 | Who may merge | Doctor only; reception requests. Slower but safer | O | 002C | No merge |
 | OD-AUTH-06 | May another doctor amend a record? | Author only in V1; add attributed addendum later | D, L | 003 | Author only |
 | OD-AUTH-08 | May reception record signed consents (without clinical content)? | Possibly for photography/guardian forms; start doctor-only | O, L | 005B | Doctor only |
+| OD-AUTH-09 | Which reserved permissions does 002B grant, and which one lists a phone's records (name, record number) in staff booking? | Approve `patients.channel.manage`, `patients.identity.verify` and `appointments.subject.assign` as in [ROLES §7](ROLES_AND_PERMISSIONS.md#7-reserved-permissions-proposed-not-implemented-not-approved); also grant `patients.read` to the same roles, used in 002B only for that lookup | O | 002B | Reserved, not granted |
 
 ## Clinical
 
@@ -86,5 +90,12 @@ Still open (gated at the owning slice):
 
 ## Recommended first decisions
 
-OD-ID-01/02, OD-PAT-01 (unblock 002B), then OD-CL-04/05 and OD-AUTH-03/06, and start
+The 002B set below, then OD-CL-04/05 and OD-AUTH-03/06, and start
 OD-LEG-01 and OD-ST-01 early because of lead time.
+
+### EDHR-002B activation (Issue #41, on hold; nothing below is approved)
+
+- **Before implementation:** OD-ID-01, OD-ID-02, OD-ID-03, OD-ID-04, OD-ID-06, OD-ID-07, OD-ID-08, OD-PAT-01,
+  OD-AUTH-09, and OD-PAT-02 (or an owner decision to move identity verification to 002C).
+- **Before phone sharing is switched on:** the approved cap and review process tested, then OD-ID-05. A changed
+  shared-phone policy is not activated in production without the legal review of OD-ID-03.
