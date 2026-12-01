@@ -23,6 +23,65 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.ChannelChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("action");
+
+                    b.Property<DateTime>("ChangedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at_utc");
+
+                    b.Property<Guid>("ChangedByStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("changed_by_staff_id");
+
+                    b.Property<string>("KeptOldGrantReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("kept_old_grant_reason");
+
+                    b.Property<string>("NewPhoneE164")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("new_phone_e164");
+
+                    b.Property<string>("OldPhoneE164")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("old_phone_e164");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.HasKey("Id")
+                        .HasName("pk_channel_changes");
+
+                    b.HasIndex("PatientId")
+                        .HasDatabaseName("ix_channel_changes_patient_id");
+
+                    b.ToTable("channel_changes", "patients", t =>
+                        {
+                            t.HasCheckConstraint("ck_channel_changes_action", "action IN ('phone_change', 'revoke', 'phone_reassigned')");
+
+                            t.HasCheckConstraint("ck_channel_changes_reason", "char_length(btrim(reason)) >= 1");
+                        });
+                });
+
             modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.ChannelGrant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -614,6 +673,16 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_verification_proofs_token_hash_length", "octet_length(token_hash) = 32");
                         });
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.ChannelChange", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.Patients.Domain.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_channel_changes_patients_patient_id");
                 });
 
             modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.ChannelGrant", b =>

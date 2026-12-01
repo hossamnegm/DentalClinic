@@ -5,26 +5,17 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace DentalClinic.Modules.Patients.Persistence.Migrations
 {
-    /// <summary>
-    /// EDHR-002B M2 (docs/edhr/IDENTITY_AND_MIGRATION.md). Additive and deterministic:
-    /// <list type="bullet">
-    /// <item>every existing patient keeps its id, name, phone and timestamps, gets a record number in
-    ///   <c>(created_at_utc, id)</c> order, stays <c>unverified</c> (clinical hold), and gets one contact and one grant for
-    ///   its phone, dated at the record's creation so unexpired proofs keep working;</item>
-    /// <item>existing management proofs are marked <c>legacy</c>: they stay limited to the patient they recorded, and one
-    ///   that recorded none never gains access;</item>
-    /// <item>database rules: immutable record id and number, one active grant per phone before activation, immutable
-    ///   grants, one-way markers, append-only name revisions, and a compatibility trigger for inserts of an EDHR-002A
-    ///   rollback build.</item>
-    /// </list>
-    /// No appointment, proof, idempotency or outbox row is rewritten. <c>Down</c> refuses unless the data is still exactly
-    /// the backfill; application rollback (schema kept) is a separate, checked procedure (docs/edhr/ROLLBACK_RUNBOOK.md).
-    /// </summary>
+    /// <inheritdoc />
     public partial class PatientIdentityFoundation : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // EDHR-002B M2 (docs/edhr/IDENTITY_AND_MIGRATION.md): additive and deterministic. Every existing patient keeps
+            // its id, name, phone and timestamps, gets a record number in (created_at_utc, id) order, stays 'unverified'
+            // and gets one contact and one grant dated at its creation. Existing management proofs become 'legacy' (limited
+            // to the patient they recorded). No appointment, proof, idempotency or outbox row is rewritten. Column
+            // defaults and triggers keep an EDHR-002A rollback build's inserts valid.
             migrationBuilder.Sql(
                 """
                 LOCK TABLE patients.patients, patients.management_proofs IN ACCESS EXCLUSIVE MODE;
@@ -57,7 +48,7 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                 END;
                 $$;
 
-                -- Padded to AT LEAST six digits (lpad would truncate longer values), then the check digit.
+                -- Padded to AT LEAST six digits (lpad alone would truncate longer values), then the check digit.
                 CREATE FUNCTION patients.format_record_number(n bigint) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS $$
                     SELECT 'P-' || s.d || patients.damm_check_digit(s.d)::text
                     FROM (SELECT CASE WHEN length(n::text) >= 6 THEN n::text ELSE lpad(n::text, 6, '0') END AS d) AS s
@@ -80,6 +71,35 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                     ALTER COLUMN record_number SET NOT NULL,
                     ALTER COLUMN canonical_patient_id SET NOT NULL;
                 """);
+
+            migrationBuilder.CreateTable(
+                name: "channel_changes",
+                schema: "patients",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    patient_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    action = table.Column<string>(type: "character varying(24)", maxLength: 24, nullable: false),
+                    old_phone_e164 = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: true),
+                    new_phone_e164 = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: true),
+                    reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false),
+                    kept_old_grant_reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                    changed_by_staff_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    changed_at_utc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_channel_changes", x => x.id);
+                    table.CheckConstraint("ck_channel_changes_action", "action IN ('phone_change', 'revoke', 'phone_reassigned')");
+                    table.CheckConstraint("ck_channel_changes_reason", "char_length(btrim(reason)) >= 1");
+                    table.ForeignKey(
+                        name: "fk_channel_changes_patients_patient_id",
+                        column: x => x.patient_id,
+                        principalSchema: "patients",
+                        principalTable: "patients",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Restrict);
+                });
 
             migrationBuilder.CreateTable(
                 name: "channel_grants",
@@ -226,41 +246,6 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         onDelete: ReferentialAction.Restrict);
                 });
 
-            migrationBuilder.CreateTable(
-                name: "channel_changes",
-                schema: "patients",
-                columns: table => new
-                {
-                    id = table.Column<Guid>(type: "uuid", nullable: false),
-                    patient_id = table.Column<Guid>(type: "uuid", nullable: false),
-                    action = table.Column<string>(type: "character varying(24)", maxLength: 24, nullable: false),
-                    old_phone_e164 = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: true),
-                    new_phone_e164 = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: true),
-                    reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false),
-                    kept_old_grant_reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
-                    changed_by_staff_id = table.Column<Guid>(type: "uuid", nullable: false),
-                    changed_at_utc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("pk_channel_changes", x => x.id);
-                    table.CheckConstraint("ck_channel_changes_action", "action IN ('phone_change', 'revoke', 'phone_reassigned')");
-                    table.CheckConstraint("ck_channel_changes_reason", "char_length(btrim(reason)) >= 1");
-                    table.ForeignKey(
-                        name: "fk_channel_changes_patients_patient_id",
-                        column: x => x.patient_id,
-                        principalSchema: "patients",
-                        principalTable: "patients",
-                        principalColumn: "id",
-                        onDelete: ReferentialAction.Restrict);
-                });
-
-            migrationBuilder.CreateIndex(
-                name: "ix_channel_changes_patient_id",
-                schema: "patients",
-                table: "channel_changes",
-                column: "patient_id");
-
             // One contact and one backdated grant per existing record. Nothing about the owner of the phone is guessed.
             migrationBuilder.Sql(
                 """
@@ -309,6 +294,12 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                 schema: "patients",
                 table: "patients",
                 sql: "version >= 1");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_channel_changes_patient_id",
+                schema: "patients",
+                table: "channel_changes",
+                column: "patient_id");
 
             migrationBuilder.CreateIndex(
                 name: "ix_channel_grants_patient_id",
@@ -399,7 +390,8 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         RAISE EXCEPTION 'patient id and record number are immutable' USING ERRCODE = 'restrict_violation';
                     END IF;
                     IF NEW.full_name IS DISTINCT FROM OLD.full_name
-                       AND EXISTS (SELECT 1 FROM patients.identity_markers WHERE marker IN ('first_name_correction', 'first_formal_verification'))
+                       AND EXISTS (SELECT 1 FROM patients.identity_markers
+                                   WHERE marker IN ('first_name_correction', 'first_formal_verification'))
                        AND NOT EXISTS (SELECT 1 FROM patients.patient_name_revisions r
                                        WHERE r.patient_id = NEW.id AND r.version = NEW.version
                                          AND r.old_name = OLD.full_name AND r.new_name = NEW.full_name) THEN
@@ -434,14 +426,14 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                 -- "one active grant per phone" until phone sharing is activated.
                 CREATE FUNCTION patients.channel_grants_insert_guard() RETURNS trigger LANGUAGE plpgsql AS $$
                 DECLARE
-                    status text;
+                    record_status text;
                 BEGIN
                     PERFORM pg_advisory_xact_lock(hashtextextended('patients.channel:' || NEW.phone_e164, 0));
                     IF NEW.revoked_at_utc IS NOT NULL THEN
                         RAISE EXCEPTION 'a channel grant is inserted active' USING ERRCODE = 'check_violation';
                     END IF;
-                    SELECT identity_status INTO status FROM patients.patients WHERE id = NEW.patient_id FOR SHARE;
-                    IF status = 'quarantined' THEN
+                    SELECT identity_status INTO record_status FROM patients.patients WHERE id = NEW.patient_id FOR SHARE;
+                    IF record_status = 'quarantined' THEN
                         RAISE EXCEPTION 'no new grant for a quarantined record'
                             USING ERRCODE = 'check_violation', CONSTRAINT = 'ck_channel_grants_not_quarantined';
                     END IF;
@@ -459,12 +451,13 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
 
                 CREATE FUNCTION patients.channel_grants_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN
-                    IF TG_OP = 'UPDATE'
-                       AND OLD.revoked_at_utc IS NULL AND NEW.revoked_at_utc IS NOT NULL
-                       AND (NEW.id, NEW.patient_id, NEW.phone_e164, NEW.source, NEW.granted_at_utc, NEW.granted_by_staff_id, NEW.grant_reason)
-                           IS NOT DISTINCT FROM
-                           (OLD.id, OLD.patient_id, OLD.phone_e164, OLD.source, OLD.granted_at_utc, OLD.granted_by_staff_id, OLD.grant_reason) THEN
-                        RETURN NEW;
+                    IF TG_OP = 'UPDATE' THEN
+                        IF OLD.revoked_at_utc IS NULL AND NEW.revoked_at_utc IS NOT NULL
+                           AND (NEW.id, NEW.patient_id, NEW.phone_e164, NEW.source, NEW.granted_at_utc, NEW.granted_by_staff_id, NEW.grant_reason)
+                               IS NOT DISTINCT FROM
+                               (OLD.id, OLD.patient_id, OLD.phone_e164, OLD.source, OLD.granted_at_utc, OLD.granted_by_staff_id, OLD.grant_reason) THEN
+                            RETURN NEW;
+                        END IF;
                     END IF;
                     RAISE EXCEPTION 'channel grants are immutable except one revocation' USING ERRCODE = 'restrict_violation';
                 END;
@@ -476,10 +469,12 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
 
                 CREATE FUNCTION patients.contact_points_guard() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN
-                    IF TG_OP = 'UPDATE' AND OLD.ended_at_utc IS NULL
-                       AND (NEW.id, NEW.patient_id, NEW.kind, NEW.value, NEW.created_at_utc)
-                           IS NOT DISTINCT FROM (OLD.id, OLD.patient_id, OLD.kind, OLD.value, OLD.created_at_utc) THEN
-                        RETURN NEW;
+                    IF TG_OP = 'UPDATE' THEN
+                        IF OLD.ended_at_utc IS NULL
+                           AND (NEW.id, NEW.patient_id, NEW.kind, NEW.value, NEW.created_at_utc)
+                               IS NOT DISTINCT FROM (OLD.id, OLD.patient_id, OLD.kind, OLD.value, OLD.created_at_utc) THEN
+                            RETURN NEW;
+                        END IF;
                     END IF;
                     RAISE EXCEPTION 'contact points are ended, never rewritten or deleted' USING ERRCODE = 'restrict_violation';
                 END;
@@ -533,26 +528,27 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
         {
             // Schema rollback only while nothing but the backfill exists: otherwise record numbers, grant history, review
             // cases, revisions or markers would be destroyed, and an older build would regain revoked access. One
-            // transaction under exclusive locks; any refusal changes nothing.
+            // transaction under exclusive locks; any refusal changes nothing. Application rollback (schema kept) is a
+            // different, checked procedure: docs/edhr/ROLLBACK_RUNBOOK.md.
             migrationBuilder.Sql(
                 """
                 LOCK TABLE patients.patients, patients.channel_grants, patients.contact_points, patients.review_cases,
-                    patients.patient_name_revisions, patients.channel_changes, patients.identity_markers, patients.management_proofs,
-                    patients.verification_proofs IN ACCESS EXCLUSIVE MODE;
+                    patients.patient_name_revisions, patients.channel_changes, patients.identity_markers,
+                    patients.management_proofs, patients.verification_proofs IN ACCESS EXCLUSIVE MODE;
                 DO $$
                 BEGIN
                     IF EXISTS (SELECT 1 FROM patients.identity_markers)
-                       OR EXISTS (SELECT 1 FROM patients.channel_changes)
                        OR EXISTS (SELECT 1 FROM patients.patient_name_revisions)
+                       OR EXISTS (SELECT 1 FROM patients.channel_changes)
                        OR EXISTS (SELECT 1 FROM patients.review_cases)
                        OR EXISTS (SELECT 1 FROM patients.channel_grants WHERE source <> 'legacy_backfill' OR revoked_at_utc IS NOT NULL)
                        OR EXISTS (SELECT 1 FROM patients.contact_points WHERE ended_at_utc IS NOT NULL OR created_by_staff_id IS NOT NULL)
                        OR EXISTS (SELECT 1 FROM patients.management_proofs WHERE authority <> 'legacy')
                        OR EXISTS (SELECT 1 FROM patients.patients p
                                   WHERE p.identity_status <> 'unverified' OR p.version <> 1 OR p.phone_e164 IS NULL
-                                     OR (SELECT count(*) FROM patients.channel_grants g
-                                         WHERE g.patient_id = p.id AND g.phone_e164 = p.phone_e164) <> 1
                                      OR (SELECT count(*) FROM patients.channel_grants g WHERE g.patient_id = p.id) <> 1
+                                     OR NOT EXISTS (SELECT 1 FROM patients.channel_grants g
+                                                    WHERE g.patient_id = p.id AND g.phone_e164 = p.phone_e164)
                                      OR (SELECT count(*) FROM patients.contact_points c WHERE c.patient_id = p.id) <> 1) THEN
                         RAISE EXCEPTION 'Cannot roll back PatientIdentityFoundation: identity data newer than the backfill exists.';
                     END IF;
