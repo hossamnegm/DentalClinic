@@ -184,6 +184,55 @@ public sealed class IdentityRuleTests
         Assert.DoesNotContain(chain, e => e.Message.Contains("circular dependency", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// EF translates a query to SQL before it connects, so against an unreachable server a translatable query fails with
+    /// the connection error and an untranslatable one with an <see cref="InvalidOperationException"/> saying so.
+    /// </summary>
+    [Fact]
+    public async Task The_new_identity_queries_translate_to_SQL()
+    {
+        await using var db = new PatientsDbContext(new DbContextOptionsBuilder<PatientsDbContext>()
+            .UseNpgsql("Host=127.0.0.1;Port=1;Database=design_only;Timeout=2").Options);
+        const string phone = "+15550100001";
+        var ids = db.ChannelGrants.Where(g => g.PhoneE164 == phone).Select(g => g.PatientId)
+            .Union(db.ContactPoints.Where(c => c.Value == phone).Select(c => c.PatientId))
+            .Union(db.Patients.Where(p => p.PhoneE164 == phone).Select(p => p.Id));
+        var flagged = new List<Guid> { Guid.NewGuid() };
+
+        // The shapes used by the lookup, the reassignment, the contact reader, the resolver and the case candidates.
+        string[] sql =
+        [
+            db.Patients.Where(p => ids.Contains(p.Id)).OrderBy(p => p.CreatedAtUtc).Take(21)
+                .Select(p => new { Patient = p, SelfService = db.ChannelGrants.Any(g => g.PatientId == p.Id) }).ToQueryString(),
+            ids.ToQueryString(),
+            db.Patients.Where(p => flagged.Contains(p.Id)
+                    && db.ChannelGrants.Any(g => g.PatientId == p.Id && g.Source == GrantSources.LegacyBackfill)
+                    && !db.ReviewCases.Any(c => c.PatientId == p.Id))
+                .Select(p => p.Id).ToQueryString(),
+        ];
+        Assert.All(sql, text => Assert.Contains("SELECT", text, StringComparison.Ordinal)); // ToQueryString would have thrown
+
+        var contacts = new DentalClinic.Modules.Patients.Otp.PatientContactReader(
+            new SingleService(db));
+        var resolver = new PublicIdentityResolver(db, Microsoft.Extensions.Options.Options.Create(new IdentityOptions()));
+        foreach (var run in new Func<Task>[]
+                 {
+                     () => contacts.GetContactsAsync(flagged, TestContext.Current.CancellationToken),
+                     () => resolver.ResolveAsync(phone, "Test Patient", DateTime.UtcNow, TestContext.Current.CancellationToken),
+                 })
+        {
+            var error = await Record.ExceptionAsync(run);
+            Assert.NotNull(error);
+            Assert.DoesNotContain("could not be translated", error.ToString(), StringComparison.Ordinal);
+            Assert.Contains("Npgsql.NpgsqlException", error.ToString(), StringComparison.Ordinal);
+        }
+    }
+
+    private sealed class SingleService(PatientsDbContext db) : IServiceProvider
+    {
+        public object? GetService(Type serviceType) => serviceType == typeof(PatientsDbContext) ? db : null;
+    }
+
     [Fact]
     public void The_booking_model_matches_its_migrations()
     {
