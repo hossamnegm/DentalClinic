@@ -86,7 +86,42 @@ public sealed class IdentityReviewRegressionTests(PostgresDatabaseFixture databa
             $"SELECT count(*) FROM patients.channel_grants WHERE phone_e164 = '{Phone(1)}' AND patient_id = '{other}' AND revoked_at_utc IS NULL"));
     }
 
+    [Fact]
+    public async Task After_activation_a_contact_only_holder_no_longer_blocks_a_grant()
+    {
+        await using var world = await ArrangeAsync();
+        var other = await PatientOfAsync(await BookedReferenceAsync(world, Phone(2), "Other Synthetic", Slot(0)));
+        using var staff = await StaffAsync(world.Factory, "reception.one", ["receptionist"]);
+        await ContactOnlyRecordAsync(world, staff, Phone(1), Slot(1));
+        await ActivateSharingAsync();
+
+        AssertCode(await ChangePhoneAsync(staff, other, Phone(2), Phone(1)), HttpStatusCode.NoContent);
+        Assert.Equal(1, await ScalarAsync(
+            $"SELECT count(*) FROM patients.channel_grants WHERE phone_e164 = '{Phone(1)}' AND patient_id = '{other}' AND revoked_at_utc IS NULL"));
+    }
+
     // ---- Note 2: a first online booking beside a contact-only record is surfaced, never merged or granted ----
+
+    [Fact]
+    public async Task Concurrent_first_bookings_beside_a_contact_only_record_create_one_record_and_one_case()
+    {
+        await using var world = await ArrangeAsync();
+        using var staff = await StaffAsync(world.Factory, "reception.one", ["receptionist"]);
+        await ContactOnlyRecordAsync(world, staff, Phone(1), Slot(0));
+        var codes = new List<(Guid Challenge, string Code)>();
+        for (var i = 0; i < 15; i++)
+        {
+            codes.Add(await SendCodeAsync(world, Phone(1)));
+        }
+
+        var results = await Task.WhenAll(codes.Select(c =>
+            PostAsync(world.Client, "/api/otp/verify", new { challengeId = c.Challenge, code = c.Code, fullName = "Online Synthetic" })));
+
+        Assert.All(results, r => Assert.Equal(HttpStatusCode.OK, r.Status));
+        Assert.Equal(2, await ScalarAsync("SELECT count(*) FROM patients.patients"));
+        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM patients.review_cases"));
+        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM patients.review_cases WHERE signal = 'contact_only_record' AND occurrences = 1"));
+    }
 
     [Theory]
     [InlineData("Contact Only Synthetic")]
@@ -172,6 +207,21 @@ public sealed class IdentityReviewRegressionTests(PostgresDatabaseFixture databa
 
         Assert.Equal([Phone(2)], await RowsAsync(
             $"SELECT phone_e164 FROM patients.channel_grants WHERE patient_id = '{patient}' AND revoked_at_utc IS NULL"));
+    }
+
+    [Fact]
+    public async Task Keeping_when_no_other_number_has_a_grant_records_no_kept_grant()
+    {
+        await using var world = await ArrangeAsync();
+        using var staff = await StaffAsync(world.Factory, "reception.one", ["receptionist"]);
+        var holder = await ContactOnlyRecordAsync(world, staff, Phone(1), Slot(0));
+
+        AssertCode(await ChangePhoneAsync(staff, holder, null, Phone(2), keep: true), HttpStatusCode.NoContent);
+
+        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM patients.channel_changes WHERE kept_old_grant_reason IS NULL"));
+        Assert.Equal(0, await ScalarAsync("SELECT count(*) FROM patients.channel_changes WHERE kept_old_grant_reason IS NOT NULL"));
+        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM identity_access.access_audit WHERE detail = 'phone_change'"));
+        Assert.Equal(0, await ScalarAsync("SELECT count(*) FROM identity_access.access_audit WHERE detail = 'phone_change_keep_old'"));
     }
 
     // ---- Note 4: after activation a proof issued before a quarantine books nothing new ----

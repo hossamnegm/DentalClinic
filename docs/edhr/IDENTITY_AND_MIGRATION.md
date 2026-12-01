@@ -47,7 +47,9 @@ changes need the architect's independent review before merge.
 - **Phone change:** other active grants never survive silently. When `oldPhone` is omitted, or names a number without a
   grant, and the record has a grant on another number: `409 patients.grant_decision_required` unless
   `keepOldGrant: true` with `keepOldGrantReason` (now accepted without `oldPhone`). To revoke, name the granted number
-  (the default). A change that names a granted number still leaves the record's other, separately granted numbers.
+  (the default). A change that names a granted number still leaves the record's other, separately granted numbers. A
+  keep with no other granted number to keep is accepted and records no kept reason. The change form lists the numbers
+  that will keep access before staff confirm.
 - **Quarantine after activation:** a new booking share-locks the record row (before the grant row) and refuses a
   quarantined record (`401 booking.verification_required`), including with a proof issued before the quarantine.
   Committed replays are unchanged. Before activation public booking still uses a quarantined sole record (§3).

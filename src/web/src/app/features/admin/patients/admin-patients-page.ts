@@ -71,6 +71,17 @@ type Action = 'name' | 'quarantine' | 'change' | 'revoke' | 'reassign';
           <input id="old-phone" class="dc-input dc-ltr" type="tel" maxlength="20" [value]="oldPhone()" (input)="oldPhone.set($any($event.target).value)" />
           <label class="dc-label" for="new-phone">الرقم الجديد</label>
           <input id="new-phone" class="dc-input dc-ltr" type="tel" maxlength="20" [value]="newPhone()" (input)="newPhone.set($any($event.target).value)" />
+          @let kept = survivingPhones();
+          @if (kept.length) {
+            <div class="dc-notice patients__kept">
+              <span>أرقام ستبقى تدير حجوزات هذا السجل بعد التغيير (إن لم تستبدل رقمًا منها فإبقاؤها يحتاج تأكيدًا وسببًا):</span>
+              <ul>
+                @for (number of kept; track number) {
+                  <li><bdi class="dc-ltr" dir="ltr">{{ number }}</bdi></li>
+                }
+              </ul>
+            </div>
+          }
           <label><input type="checkbox" [checked]="keepOld()" (change)="keepOld.set($any($event.target).checked)" /> إبقاء الأرقام الحالية قادرة على إدارة الحجوزات (استثناء)</label>
           @if (keepOld()) {
             <label class="dc-label" for="keep-reason">سبب الإبقاء</label>
@@ -148,6 +159,18 @@ export class AdminPatientsPage {
     } catch (failure) {
       if (request === this.request) this.error.set(patientProblemText(failure));
     }
+  }
+
+  /**
+   * The numbers that manage this record's bookings now and would still do so after the change being typed: every granted
+   * number except the new one, and except the old one unless it is kept. Staff see them before they confirm.
+   */
+  protected survivingPhones(): readonly string[] {
+    const replaced = this.keepOld() ? '' : normalizePhone(this.oldPhone().trim());
+    const added = normalizePhone(this.newPhone().trim());
+    return (this.detail()?.phones ?? [])
+      .filter((p) => p.onlineSelfService && p.phone !== replaced && p.phone !== added)
+      .map((p) => p.phone);
   }
 
   protected start(action: Action): void {

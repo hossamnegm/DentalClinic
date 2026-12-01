@@ -219,11 +219,13 @@ internal sealed partial class PatientAdminCommands(
             }
 
             patient.Touch(now);
+            // Evidence and audit say "kept" only when a grant for another number really survives this change.
+            var keptReason = grants.Any(g => g.PhoneE164 != command.NewPhone) ? command.KeepOldGrantReason : null;
             db.ChannelChanges.Add(new ChannelChange(patient.Id, ChannelChangeActions.PhoneChange, old, command.NewPhone, command.Reason,
-                command.KeepOldGrantReason, actor.StaffAccountId, now));
+                keptReason, actor.StaffAccountId, now));
             await db.SaveChangesAsync(cancellationToken);
             await context.AuditAsync(AccessAuditActions.StatusChange, AccessAuditResources.PatientChannel, patient.Id,
-                command.KeepOldGrantReason is null ? "phone_change" : "phone_change_keep_old", cancellationToken);
+                keptReason is null ? "phone_change" : "phone_change_keep_old", cancellationToken);
             return null;
         }, cancellationToken);
 

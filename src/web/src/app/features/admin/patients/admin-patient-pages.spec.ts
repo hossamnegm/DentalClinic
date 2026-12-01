@@ -48,7 +48,7 @@ describe('EDHR-002B patient pages', () => {
     fixture.detectChanges();
   }
 
-  async function openRecord(fixture: ComponentFixture<AdminPatientsPage>): Promise<void> {
+  async function openRecord(fixture: ComponentFixture<AdminPatientsPage>, loaded = detail): Promise<void> {
     fixture.detectChanges();
     type(fixture, '#patients-phone', '+15550100001');
     await settle();
@@ -59,10 +59,41 @@ describe('EDHR-002B patient pages', () => {
     await settle();
     fixture.detectChanges();
     (element(fixture).querySelector('input[type="radio"]') as HTMLInputElement).dispatchEvent(new Event('change'));
-    http.expectOne('/api/admin/patients/p-1').flush(detail);
+    http.expectOne('/api/admin/patients/p-1').flush(loaded);
     await settle();
     fixture.detectChanges();
   }
+
+  it('lists inside the change form the numbers that will keep managing the bookings', async () => {
+    await signIn(['patients.read', 'patients.channel.manage']);
+    const fixture = TestBed.createComponent(AdminPatientsPage);
+    await openRecord(fixture, {
+      patient: record,
+      phones: [
+        { phone: '+15550100001', isContact: true, isPrimaryContact: true, onlineSelfService: true },
+        { phone: '+15550100003', isContact: false, isPrimaryContact: false, onlineSelfService: true },
+        { phone: '+15550100004', isContact: true, isPrimaryContact: false, onlineSelfService: false },
+      ],
+    });
+    button(fixture, 'تغيير رقم الجوال')!.click();
+    fixture.detectChanges();
+    const kept = () => Array.from(element(fixture).querySelectorAll('.patients__kept li')).map((li) => li.textContent!.trim());
+
+    type(fixture, '#new-phone', '+15550100002');
+    expect(kept()).toEqual(['+15550100001', '+15550100003']); // a contact without a grant is never listed
+
+    type(fixture, '#old-phone', '+1 555 010 0001'); // replacing a granted number takes it off the list
+    expect(kept()).toEqual(['+15550100003']);
+
+    const keep = element(fixture).querySelector('.patients__action input[type="checkbox"]') as HTMLInputElement;
+    keep.checked = true;
+    keep.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(kept()).toEqual(['+15550100001', '+15550100003']);
+
+    type(fixture, '#new-phone', '+15550100003'); // the number being set is not listed as an older one
+    expect(kept()).toEqual(['+15550100001']);
+  });
 
   it('offers only the actions the signed-in permissions allow', async () => {
     await signIn(['patients.read']);

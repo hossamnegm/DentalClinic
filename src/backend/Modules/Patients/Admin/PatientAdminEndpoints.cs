@@ -350,7 +350,7 @@ internal static partial class PatientAdminEndpoints
         PatientCommandFailure.RecordQuarantined => Problem(409, "patients.record_quarantined", "Record is quarantined.", "No new phone access can be granted to a quarantined record."),
         PatientCommandFailure.PhoneSharingNotEnabled => Problem(409, "patients.phone_sharing_not_enabled", "Phone sharing is not enabled.", "This phone number already belongs to another record, and sharing a phone between records is not enabled."),
         PatientCommandFailure.GrantDecisionRequired => Problem(409, "patients.grant_decision_required", "Say what happens to the current numbers.", "Another number of this record manages its bookings. Name it as the old number to revoke it, or keep it explicitly with a reason."),
-        PatientCommandFailure.ChannelNotFound =>Problem(404, "patients.channel_not_found", "Phone not found.", "The record has no such phone."),
+        PatientCommandFailure.ChannelNotFound => Problem(404, "patients.channel_not_found", "Phone not found.", "The record has no such phone."),
         PatientCommandFailure.CaseNotFound => Problem(404, "patients.review_case_not_found", "Review case not found.", "No review case has this id."),
         PatientCommandFailure.CaseAlreadyResolved => Problem(409, "patients.review_case_resolved", "Already resolved.", "The review case is already resolved."),
         _ => Problem(503, "patients.temporarily_unavailable", "Temporarily unavailable.", "Please try again."),
