@@ -29,7 +29,8 @@ unless §0 says otherwise.
   anchor. A record created by staff without a grant has no anchor and therefore closes the window.
 - **Lock order:** staff account → booking policy → idempotency key → doctor schedule → phone lock(s) in ordinal order
   → patient row → grant row. Cancellation: (record, key) → grant → appointment → calendar entry. Subject: staff account
-  → appointment → patient row. Public verification: challenge → phone.
+  → appointment → patient row. Public verification: challenge → phone → review-case key. Opening a review case is
+  serialized per case key, because one record can be reached through two phones.
 
 ## 1. Current behaviour (verified in source, base `4bed608`)
 

@@ -6,13 +6,21 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DentalClinic.Modules.Patients.Identity;
 
-/// <summary>Opens review cases, deduplicated while open. Callers hold the lock that serializes the key.</summary>
+/// <summary>Opens review cases, deduplicated while open.</summary>
 internal static class ReviewQueue
 {
-    /// <summary>Adds the case, or records another occurrence of the same open one. The caller saves.</summary>
+    private const string LockPrefix = "patients.review:";
+
+    /// <summary>
+    /// Adds the case, or records another occurrence of the same open one. Needs the caller's transaction; the caller
+    /// saves.
+    /// </summary>
     public static async Task OpenAsync(PatientsDbContext db, ReviewCase candidate, CancellationToken cancellationToken)
     {
         var key = candidate.DedupeKey;
+        // Serialized per key until commit. A phone lock is not enough: one record can hold two phones, so two first
+        // occurrences of the same case could otherwise both insert it. Always the last advisory lock taken.
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({LockPrefix + key}, 0))", cancellationToken);
         // Row-locked: a staff resolution committing meanwhile is seen (then a new case is opened) instead of racing.
         var open = db.ReviewCases.Local.FirstOrDefault(c => c.DedupeKey == key && c.Status == ReviewStatuses.Open)
                    ?? await db.ReviewCases

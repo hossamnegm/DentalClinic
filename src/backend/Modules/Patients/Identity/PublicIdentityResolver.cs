@@ -7,8 +7,9 @@ namespace DentalClinic.Modules.Patients.Identity;
 
 /// <summary>
 /// Which record a successful BOOKING verification books under (docs/edhr/IDENTITY_AND_MIGRATION.md §3). Runs inside the
-/// verification transaction, after the challenge row lock and <see cref="PatientChannelLock"/>. It never renames, never
-/// merges and its outcome is invisible in the response.
+/// verification transaction, after the challenge row lock and <see cref="PatientChannelLock"/> (then, when it flags a
+/// case, the <see cref="ReviewQueue"/> key lock). It never renames, never merges and its outcome is invisible in the
+/// response.
 /// <para><c>G</c> = records with an active grant for the phone that are not quarantined.</para>
 /// <list type="bullet">
 /// <item>No active grant: create an <c>unverified</c> record, contact and grant (anchor only if free).</item>

@@ -9,7 +9,8 @@ namespace DentalClinic.Modules.Patients.Identity;
 /// revokes by phone takes it BEFORE reading, and reads its grant/proof timestamps AFTER it, so a grant dated at or
 /// before a proof is always committed before that proof is.
 /// <para>Lock order: staff account → booking policy → idempotency key → doctor schedule → phone lock(s) in ordinal order
-/// → patient row → grant row. The database grant trigger takes the same lock, so no writer can skip it.</para>
+/// → patient row → grant row → review-case key (<see cref="ReviewQueue"/>). The database grant trigger takes the same
+/// lock, so no writer can skip it.</para>
 /// </summary>
 internal static class PatientChannelLock
 {
