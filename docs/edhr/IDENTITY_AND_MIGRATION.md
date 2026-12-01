@@ -44,8 +44,8 @@ changes need the architect's independent review before merge.
 - **The one exception:** a first online booking of a phone that only contact records hold must not fail or answer
   differently, so it creates its own record and grant as before. It also opens a review case
   (`legacy_ambiguous` / `contact_only_record`). The contact records get no grant and nothing is merged.
-- **Phone change:** other active grants never survive silently. When `oldPhone` is omitted, or names a number without a
-  grant, and the record has a grant on another number: `409 patients.grant_decision_required` unless
+- **Phone change:** a change that names no granted old number never keeps other grants silently. When `oldPhone` is
+  omitted, or names a number without a grant, and the record has a grant on another number: `409 patients.grant_decision_required` unless
   `keepOldGrant: true` with `keepOldGrantReason` (now accepted without `oldPhone`). To revoke, name the granted number
   (the default). A change that names a granted number still leaves the record's other, separately granted numbers. A
   keep with no other granted number to keep is accepted and records no kept reason. The change form lists the numbers
