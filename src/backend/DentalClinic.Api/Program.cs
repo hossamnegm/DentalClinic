@@ -10,6 +10,7 @@ using DentalClinic.Modules.IdentityAccess.Cli;
 using DentalClinic.Modules.IdentityAccess.Contracts;
 using DentalClinic.Modules.Notifications;
 using DentalClinic.Modules.Patients;
+using DentalClinic.Modules.Patients.Operations;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -72,6 +73,16 @@ if (ClinicCli.IsClinicCommand(args))
     return await ClinicCli.RunAsync(
         args, app.Services,
         (username, ct) => AdminCli.FindActiveStaffWithPermissionAsync(app.Services, username, StaffPermissions.ClinicConfigure, ct),
+        Console.Out, CancellationToken.None);
+}
+
+// Owner-run, offline identity commands (`... -- patients identity-report|open-review-cases|phone-sharing|rollback-check`,
+// EDHR-002B): previews by default; phone-sharing activation is unavailable in this release. No endpoint, no startup run.
+if (PatientsCli.IsPatientsCommand(args))
+{
+    return await PatientsCli.RunAsync(
+        args, app.Services,
+        (username, permission, ct) => AdminCli.FindActiveStaffWithPermissionAsync(app.Services, username, permission, ct),
         Console.Out, CancellationToken.None);
 }
 

@@ -3,6 +3,7 @@ using DentalClinic.BuildingBlocks.Persistence;
 using DentalClinic.Modules.Patients.Admin;
 using DentalClinic.Modules.Patients.Contracts;
 using DentalClinic.Modules.Patients.Identity;
+using DentalClinic.Modules.Patients.Operations;
 using DentalClinic.Modules.Patients.Otp;
 using DentalClinic.Modules.Patients.Persistence;
 using Microsoft.AspNetCore.Builder;
@@ -50,6 +51,12 @@ public static class PatientsModule
         services.AddScoped<IPatientRecordGuard, PatientRecordGuard>();
         services.AddScoped<PatientAdminCommands>();
         services.TryAddSingleton<IPatientCommandObserver, NoOpPatientCommandObserver>();
+
+        // EDHR-002B owner-run commands. The activation gate is closed in this release; no configuration opens it.
+        services.AddScoped<IdentityReview>();
+        services.AddScoped<PhoneSharingActivation>();
+        services.AddScoped<ApplicationRollbackCheck>();
+        services.TryAddSingleton<IPhoneSharingActivationGate, ClosedPhoneSharingActivationGate>();
 
         // Per-client fixed window (all OTP endpoints together). Unconfigured policy = endpoints answer 503 anyway.
         services.AddRateLimiter(limiter => limiter.AddPolicy(OtpRateLimitPolicy, http =>
