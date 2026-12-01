@@ -71,7 +71,7 @@ type Action = 'name' | 'quarantine' | 'change' | 'revoke' | 'reassign';
           <input id="old-phone" class="dc-input dc-ltr" type="tel" maxlength="20" [value]="oldPhone()" (input)="oldPhone.set($any($event.target).value)" />
           <label class="dc-label" for="new-phone">الرقم الجديد</label>
           <input id="new-phone" class="dc-input dc-ltr" type="tel" maxlength="20" [value]="newPhone()" (input)="newPhone.set($any($event.target).value)" />
-          <label><input type="checkbox" [checked]="keepOld()" (change)="keepOld.set($any($event.target).checked)" /> إبقاء الرقم القديم قادرًا على إدارة الحجوزات (استثناء)</label>
+          <label><input type="checkbox" [checked]="keepOld()" (change)="keepOld.set($any($event.target).checked)" /> إبقاء الأرقام الحالية قادرة على إدارة الحجوزات (استثناء)</label>
           @if (keepOld()) {
             <label class="dc-label" for="keep-reason">سبب الإبقاء</label>
             <input id="keep-reason" class="dc-input" maxlength="500" [value]="keepReason()" (input)="keepReason.set($any($event.target).value)" />

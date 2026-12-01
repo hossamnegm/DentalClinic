@@ -65,6 +65,13 @@ export const REVIEW_KIND_LABEL: Record<ReviewCase['kind'], string> = {
   quarantine: 'سجل معزول',
 };
 
+/** The queue title of a case: the signal where the kind alone would mislead, otherwise the kind. */
+export function reviewTitle(item: ReviewCase): string {
+  return item.signal === 'contact_only_record'
+    ? 'حجز أنشأ سجلًا جديدًا لرقم مسجّل كجهة اتصال في سجل آخر'
+    : REVIEW_KIND_LABEL[item.kind];
+}
+
 export function ageText(record: PatientRecord): string {
   return record.ageYears === null ? 'العمر غير معروف' : `العمر ${record.ageYears}`;
 }
@@ -74,6 +81,8 @@ const PROBLEM_TEXT: Record<string, string> = {
   'patients.name_unchanged': 'الاسم المُدخل هو الاسم الحالي.',
   'patients.already_quarantined': 'السجل معزول بالفعل.',
   'patients.record_quarantined': 'لا يمكن منح رقم جديد لسجل معزول.',
+  'patients.grant_decision_required':
+    'يوجد رقم آخر يدير حجوزات هذا السجل. اكتبه في خانة الرقم المراد استبداله لإلغائه، أو اختر إبقاءه مع كتابة السبب.',
   'patients.phone_sharing_not_enabled': 'الرقم مرتبط بسجل آخر، ومشاركة رقم بين سجلين غير مفعّلة.',
   'patients.channel_not_found': 'هذا الرقم غير مرتبط بالسجل.',
   'patients.not_found': 'السجل غير موجود.',

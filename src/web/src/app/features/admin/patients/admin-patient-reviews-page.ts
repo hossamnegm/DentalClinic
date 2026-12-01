@@ -4,12 +4,12 @@ import { firstValueFrom } from 'rxjs';
 import {
   IDENTITY_STATUS_LABEL,
   REVIEW_CASES_URL,
-  REVIEW_KIND_LABEL,
   ReviewCase,
   ReviewCasePage,
   ageText,
   isVersionConflict,
   patientProblemText,
+  reviewTitle,
 } from './patients-api';
 
 const RESOLUTIONS = [
@@ -37,7 +37,7 @@ const RESOLUTIONS = [
       <ul class="reviews">
         @for (item of cases.value().items; track item.id) {
           <li>
-            <strong>{{ kindLabel[item.kind] }}</strong>
+            <strong>{{ title(item) }}</strong>
             <span>
               <bdi class="dc-ltr" dir="ltr">{{ item.patient.recordNumber }}</bdi> — {{ item.patient.fullName }}
               ({{ age(item.patient) }}، {{ statusLabel[item.patient.identityStatus] }})
@@ -96,7 +96,7 @@ export class AdminPatientReviewsPage {
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly resolutions = RESOLUTIONS;
-  protected readonly kindLabel = REVIEW_KIND_LABEL;
+  protected readonly title = reviewTitle;
   protected readonly statusLabel = IDENTITY_STATUS_LABEL;
   protected readonly age = ageText;
 

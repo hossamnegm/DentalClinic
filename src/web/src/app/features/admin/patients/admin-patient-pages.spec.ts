@@ -6,7 +6,7 @@ import { TEST_SESSION, settle } from '../../../testing/admin-testing';
 import { AdminAuth, AdminPermission } from '../auth/admin-auth';
 import { AdminPatientReviewsPage } from './admin-patient-reviews-page';
 import { AdminPatientsPage } from './admin-patients-page';
-import { PatientRecord } from './patients-api';
+import { PatientRecord, REVIEW_KIND_LABEL, ReviewCase, reviewTitle } from './patients-api';
 
 describe('EDHR-002B patient pages', () => {
   const record: PatientRecord = {
@@ -146,6 +146,33 @@ describe('EDHR-002B patient pages', () => {
 
     expect(text(fixture)).not.toContain('هذا الرقم يدير حجوزاته');
     expect(text(fixture)).toContain('+15550100002');
+  });
+
+  it('explains a refused phone change that would silently keep another number', async () => {
+    await signIn(['patients.read', 'patients.channel.manage']);
+    const fixture = TestBed.createComponent(AdminPatientsPage);
+    await openRecord(fixture);
+
+    button(fixture, 'تغيير رقم الجوال')!.click();
+    fixture.detectChanges();
+    type(fixture, '#new-phone', '+15550100002');
+    type(fixture, '#action-reason', 'Synthetic addition');
+    element(fixture).querySelector('form')!.dispatchEvent(new Event('submit'));
+    const request = http.expectOne('/api/admin/patients/p-1/phone-change');
+    expect(request.request.body.keepOldGrant).toBe(false);
+    request.flush({ code: 'patients.grant_decision_required' }, { status: 409, statusText: 'Conflict' });
+    await settle();
+    fixture.detectChanges();
+
+    expect(element(fixture).querySelector('[role="alert"]')!.textContent).toContain('يوجد رقم آخر يدير حجوزات هذا السجل');
+    expect(element(fixture).querySelector('form')).not.toBeNull();
+  });
+
+  it('titles a contact-only duplicate case by its signal, not as a legacy record', () => {
+    const item = { kind: 'legacy_ambiguous', signal: 'contact_only_record' } as ReviewCase;
+
+    expect(reviewTitle(item)).toContain('جهة اتصال');
+    expect(reviewTitle({ ...item, signal: 'booking_signals' })).toBe(REVIEW_KIND_LABEL.legacy_ambiguous);
   });
 
   it('closes a review case with the case version and reloads the queue', async () => {
