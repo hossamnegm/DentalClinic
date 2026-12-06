@@ -277,6 +277,30 @@ public sealed class DirectoryApiTests(PostgresDatabaseFixture database) : Identi
     }
 
     [Fact]
+    public async Task Patient_summaries_are_batched_bounded_audited_and_tell_none_from_a_record_without_bookings()
+    {
+        await using var world = await ArrangeAsync();
+        var booked = await PatientOfAsync(await BookedReferenceAsync(world, Phone(1), "Summary Booked Synthetic", Slot(0)));
+        using var reception = await StaffAsync(world.Factory, "reception.one", ["receptionist"]);
+        using var owner = await StaffAsync(world.Factory, "owner.only", ["owner"]);
+        var empty = IdOf(await RegisterAsync(reception, "Summary Empty Synthetic", Phone(2)));
+        const string url = "/api/admin/appointments/patient-summaries";
+
+        AssertCode(await WriteAsync(owner, url, new { patientIds = new[] { booked } }), HttpStatusCode.Forbidden, "auth.forbidden");
+        AssertCode(await WriteAsync(reception, url, new { patientIds = Array.Empty<Guid>() }), HttpStatusCode.BadRequest, "booking.invalid_request");
+        AssertCode(await WriteAsync(reception, url, new { patientIds = Enumerable.Range(0, 51).Select(_ => Guid.NewGuid()).ToArray() }),
+            HttpStatusCode.BadRequest, "booking.invalid_request");
+
+        var answer = await WriteAsync(reception, url, new { patientIds = new[] { booked, empty } });
+        AssertCode(answer, HttpStatusCode.OK);
+        var items = answer.Body.RootElement.GetProperty("items").EnumerateArray().ToDictionary(i => i.GetProperty("patientId").GetGuid());
+        Assert.Equal(1, items[booked].GetProperty("appointments").GetInt32());
+        Assert.Equal(1, items[booked].GetProperty("upcoming").GetInt32());
+        Assert.Equal(0, items[empty].GetProperty("appointments").GetInt32()); // a record without bookings answers 0, not missing
+        Assert.Equal(1, await ScalarAsync("SELECT count(*) FROM identity_access.access_audit WHERE detail = 'patient_summaries'"));
+    }
+
+    [Fact]
     public async Task Archive_hides_from_default_search_keeps_bookings_and_grants_and_reactivates()
     {
         await using var world = await ArrangeAsync();
