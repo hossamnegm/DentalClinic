@@ -93,6 +93,7 @@ internal static partial class PatientAdminEndpoints
         patients.MapGet("/review-cases", ListCasesAsync).WithMetadata(StaffEndpointAccess.Require(StaffPermissions.PatientsIdentityVerify));
         patients.MapPost("/review-cases/{caseId:guid}/resolution", ResolveCaseAsync)
             .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.PatientsIdentityVerify));
+        MapDirectory(patients); // EDHR-002C
     }
 
     // ---- reads ----
@@ -353,6 +354,20 @@ internal static partial class PatientAdminEndpoints
         PatientCommandFailure.ChannelNotFound => Problem(404, "patients.channel_not_found", "Phone not found.", "The record has no such phone."),
         PatientCommandFailure.CaseNotFound => Problem(404, "patients.review_case_not_found", "Review case not found.", "No review case has this id."),
         PatientCommandFailure.CaseAlreadyResolved => Problem(409, "patients.review_case_resolved", "Already resolved.", "The review case is already resolved."),
+        PatientCommandFailure.RecordMerged => Problem(409, "patients.record_merged", "Record was merged.", "This record was merged into another record; nothing new is added to it."),
+        PatientCommandFailure.IdempotencyKeyReused => Problem(409, "patients.idempotency_key_reused", "Key already used.", "This Idempotency-Key was used for a different registration."),
+        PatientCommandFailure.Unchanged => Problem(409, "patients.unchanged", "Nothing changed.", "The record already has these values."),
+        PatientCommandFailure.ContactExists => Problem(409, "patients.contact_exists", "Contact exists.", "The record already has this phone as an active contact."),
+        PatientCommandFailure.ContactNotFound => Problem(404, "patients.contact_not_found", "Contact not found.", "The record has no such active contact."),
+        PatientCommandFailure.LastContact => Problem(409, "patients.last_contact", "Last contact.", "A record keeps at least one phone or an email."),
+        PatientCommandFailure.RelatedPatientNotFound => Problem(404, "patients.related_not_found", "Related record not found.", "No patient record has this id."),
+        PatientCommandFailure.RelationshipConflict => Problem(409, "patients.relationship_conflict", "Relationship conflict.", "A record cannot relate to itself, and the same active relationship cannot be added twice."),
+        PatientCommandFailure.RelationshipNotFound => Problem(404, "patients.relationship_not_found", "Relationship not found.", "The record has no such active relationship."),
+        PatientCommandFailure.AlreadyArchived => Problem(409, "patients.already_archived", "Already archived.", "The record is already archived."),
+        PatientCommandFailure.NotArchived => Problem(409, "patients.not_archived", "Not archived.", "The record is not archived."),
+        PatientCommandFailure.MergeNotAllowed => Problem(409, "patients.merge_not_allowed", "Merge not allowed.", "A record cannot be merged into itself."),
+        PatientCommandFailure.MergeNotFound => Problem(404, "patients.merge_not_found", "Merge not found.", "No merge has this id."),
+        PatientCommandFailure.MergeNotReversible => Problem(409, "patients.merge_not_reversible", "Merge cannot be reversed.", "Only the latest merge into a record that is still current can be reversed, once."),
         _ => Problem(503, "patients.temporarily_unavailable", "Temporarily unavailable.", "Please try again."),
     };
 
@@ -409,7 +424,8 @@ internal static partial class PatientAdminEndpoints
         }
     }
 
-    private static PatientRecordDto ToDto(Patient p) => new(p.Id, p.RecordNumber, p.FullName, p.IdentityStatus, null, p.Version);
+    /// <summary>The 002B minimum fields. The age needs the clinic zone, so it is only filled where a profile computes it.</summary>
+    private static PatientRecordDto ToDto(Patient p, int? ageYears = null) => new(p.Id, p.RecordNumber, p.FullName, p.IdentityStatus, ageYears, p.Version);
 
     private static StaffAccessSnapshot Current(HttpContext http) =>
         StaffAccessSnapshot.From(http.Items) ?? throw new InvalidOperationException("No staff access snapshot: the admin group policy did not run.");

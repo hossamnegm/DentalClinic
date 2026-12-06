@@ -11,9 +11,16 @@ internal static class RevisionActions
     public const string MergeTarget = "merge_target";
     public const string MergeReversed = "merge_reversed";
     public const string MergeTargetReversed = "merge_target_reversed";
+    public const string ContactAdded = "contact_added";
+    public const string ContactEnded = "contact_ended";
+    public const string RelationshipAdded = "relationship_added";
+    public const string RelationshipEnded = "relationship_ended";
 
     public static readonly string[] All =
-        [Registered, Demographics, Archived, Reactivated, MergedAway, MergeTarget, MergeReversed, MergeTargetReversed];
+    [
+        Registered, Demographics, Archived, Reactivated, MergedAway, MergeTarget, MergeReversed, MergeTargetReversed,
+        ContactAdded, ContactEnded, RelationshipAdded, RelationshipEnded,
+    ];
 }
 
 /// <summary>
@@ -119,6 +126,8 @@ internal sealed class PatientRelationship
     public Guid? EndedByStaffId { get; private set; }
 
     public string? EndReason { get; private set; }
+
+    public void SetPrimary(bool primary) => IsPrimary = primary;
 
     public void End(Guid staffId, string reason, DateTime nowUtc)
     {

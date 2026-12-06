@@ -90,6 +90,9 @@ public static class BookingModule
         services.TryAddSingleton<ISubjectAssignmentObserver, NoOpSubjectAssignmentObserver>();
         services.AddScoped<DentalClinic.Modules.Booking.Contracts.IBookingIdentitySignalReader, Features.BookingIdentitySignalReader>();
 
+        // EDHR-002C: batched patient appointment summaries (directory, profile, merge preview).
+        services.AddScoped<DentalClinic.Modules.Booking.Contracts.IPatientAppointmentSummaryReader, Features.PatientAppointmentSummaryReader>();
+
         services.AddOptions<OutboxOptions>()
             .Bind(configuration.GetSection(OutboxOptions.SectionName))
             .Validate(o => o.PollIntervalSeconds is >= 1 and <= 300 && o.BatchSize is >= 1 and <= 500

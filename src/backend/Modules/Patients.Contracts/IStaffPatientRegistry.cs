@@ -70,6 +70,9 @@ public enum StaffPatientOutcome
     PhoneSharingNotEnabled = 6,
 
     RecordQuarantined = 7,
+
+    /// <summary>EDHR-002C: the record was merged; nothing new is filed under it.</summary>
+    RecordMerged = 8,
 }
 
 public sealed record StaffPatientRegistration(Guid PatientId, StaffPatientOutcome Outcome)

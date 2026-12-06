@@ -177,7 +177,7 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("pk_patient_revisions", x => new { x.patient_id, x.version });
-                    table.CheckConstraint("ck_patient_revisions_action", "action IN ('registered', 'demographics', 'archived', 'reactivated', 'merged_away', 'merge_target', 'merge_reversed', 'merge_target_reversed')");
+                    table.CheckConstraint("ck_patient_revisions_action", "action IN ('registered', 'demographics', 'archived', 'reactivated', 'merged_away', 'merge_target', 'merge_reversed', 'merge_target_reversed', 'contact_added', 'contact_ended', 'relationship_added', 'relationship_ended')");
                     table.CheckConstraint("ck_patient_revisions_reason", "reason IS NULL OR char_length(btrim(reason)) >= 1");
                     table.CheckConstraint("ck_patient_revisions_snapshot", "jsonb_typeof(snapshot) = 'object'");
                     table.CheckConstraint("ck_patient_revisions_version", "version >= 1");
