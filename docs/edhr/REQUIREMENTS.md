@@ -158,6 +158,24 @@ Control characters are refused (line breaks allowed in multi-line clinical field
 | Record status | D | `active`, `archived`, `merged` |
 | Identity status | D | `unverified`, `provisional`, `verified`, `quarantined` |
 
+**Status (Issue #47, DEC-033):** FR-PAT-02…10 are implemented within the owner-approved **nonclinical** scope.
+Differences from the text below, as built:
+
+- Fields: no sex, occupation or national id; a contact is a phone (contact point) or an email; DOB optional with
+  precision `exact`/`estimated`; unknown age is shown as unknown.
+- FR-PAT-03/10: no record can be verified (database), so the verified-record rules and verified reasons are deferred
+  to the gated verification sub-slice (002C-V). The name is changed only by the 002B name correction.
+- FR-PAT-04: relationship kinds `parent`, `guardian`, `spouse`, `child`, `sibling`, `emergency`, `other` (see
+  `RelationshipKinds`; a dependent is recorded as `child` or with `other`), to a record **or** a name + phone; one active primary per kind; **no**
+  legal-authority flag or validity dates (OD-LEG-02). Contacts are phones without `belongs to`/notification fields.
+- FR-PAT-06: no clinical last-encounter date (003). Summaries use `POST appointments/patient-summaries`
+  (`appointments.read`); a failure shows "unavailable".
+- FR-PAT-09: no clinical rows exist yet; merge, preview and reversal are as specified for nonclinical rows.
+- Booking: archived records book as before; nothing new is filed under a merged record (DEC-033).
+- Stable error codes added: `patients.invalid_search`, `patients.search_rate_limited` (429),
+  `patients.duplicate_candidates` (with `candidates`), `patients.record_merged` (with `canonicalPatientId`),
+  `patients.merge_not_allowed`, `patients.merge_not_reversible`, `patients.relationship_conflict`.
+
 ### FR-PAT-01 Record identity
 - **Workflow:** every patient row has an immutable id and a unique record number from a database sequence. Existing
   rows are numbered by the migration; ids, appointments and proofs are unchanged.

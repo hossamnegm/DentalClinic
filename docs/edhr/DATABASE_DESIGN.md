@@ -270,12 +270,33 @@ lists rows without objects and objects without rows; neither is auto-deleted unl
 search, relationship, merge or archive columns. The M2 backfill marks legacy contacts `belongs_to = 'unknown'` (nothing
 is guessed). Exact rollback rules: [ROLLBACK_RUNBOOK](ROLLBACK_RUNBOOK.md).
 
+**Built in EDHR-002C (Issue #47, DEC-033), superseding §5.1 where they differ.** Migration
+`20261206091858_PatientDirectoryFoundation` (Patients, after M2) adds to `patients.patients`: `record_status`
+(`active`/`archived`/`merged`, default `active`), `date_of_birth` + `dob_precision` (both or neither, ≥ 1900-01-01),
+`email`, `address`, generated `search_name = patients.search_normalize(full_name)`; replaces `canonical = self` with
+CHECK `merged ⇔ canonical ≠ id`. No `sex`, `occupation` or `verified` (the 002B refusal of `verified` is unchanged).
+New tables: `patient_revisions` (PK `(patient_id, version)`, action list, jsonb snapshot, optional reason, actor),
+`patient_relationships` (kind list as built, record **or** name + E.164 phone, not self, unique active per
+`(patient, related, kind)`, one active primary per kind, ended with actor and reason, no authority columns),
+`patient_merges` (source ≠ target, reason, `source_status_before`, one reversal, unique unreversed source),
+`patient_merge_members` (records whose canonical pointer the merge moved), `patient_registration_keys` (PK
+`(staff_account_id, key)`, SHA-256 fingerprint). Indexes: GIN `pg_trgm` on `search_name` and on active
+`contact_points.value`; `(search_name, id)` for keyset; `(date_of_birth)`; `(created_at_utc, id)`;
+`(updated_at_utc, id)`. Triggers: a demographic or record-status change commits only with the revision of its new
+version; a merged record's name and demographics are frozen; the canonical pointer moves only for a merge member; no
+contact, grant or relationship is inserted under a merged record (share lock on the record row); revisions, merge
+members and registration keys are append-only (also `TRUNCATE`); merges change only by their one reversal;
+relationships only end or move their primary flag. `pg_trgm` needs `CREATE EXTENSION` rights. `Down` (one
+transaction under `ACCESS EXCLUSIVE` locks) refuses once any revision, relationship, merge, registration key,
+non-active status, demographic value or moved canonical pointer exists; it keeps `pg_trgm`.
+
 | Step | Module / migration (proposed name) | Content | Data preservation | `Down` |
 |---|---|---|---|---|
 | M1 | IdentityAccess `StaffPermissions` | role assignments, doctor links, access audit, triggers; backfill one `clinic_admin` assignment per account | accounts, sessions, audit untouched | Refused once any other role, link or access-audit row exists |
 | M2 | Patients `PatientIdentityFoundation` | new columns and tables; `phone_e164` nullable; sequence; backfill (below); compatibility trigger giving rows inserted by old code a record number, defaults, contact and grant | ids, names, phones, timestamps, proofs unchanged | Allowed only while no staff-authored identity data and no `NULL` phone exists |
 | M3 | Booking `AppointmentSubjects` | new table | appointments untouched | Refused once a row exists |
-| M4+ | ClinicalRecords, one migration per feature slice | new schema `clinical` | n/a | Refused once clinical rows exist |
+| M4 (built) | Patients `PatientDirectoryFoundation` (002C) | columns, tables, indexes and triggers above | ids, names, numbers, contacts, grants, proofs, bookings untouched; existing rows `active`, canonical self | Refused once any directory evidence exists |
+| M5+ | ClinicalRecords, one migration per feature slice | new schema `clinical` | n/a | Refused once clinical rows exist |
 | later | Contract cleanup | drop `phone_e164` (with its index), the compatibility trigger and `staff_accounts.role` | after copy verified | Forward only |
 
 Phone-sharing activation is **not** a migration: it is the one-way owner command that sets

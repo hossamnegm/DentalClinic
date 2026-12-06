@@ -662,3 +662,34 @@ DEC-032 — EDHR-002B review remediation before the EDHR-002C directory (Issue #
   quarantined) moves to Issue #44. (1)–(3) needed no code change.
 - **Not approved:** dentist, legal or production approval, phone-sharing activation, formal verification, legal
   guardian authority.
+- **Status:** merged by the owner in PR #46 (`45c3074`).
+
+DEC-033 — EDHR-002C nonclinical patient directory (Issue #47, implements #44).
+- **Owner technical approval (2026-12-01, synthetic data only):** OD-PAT-03 (technical part), OD-AUTH-05 and the
+  technical part of OD-LEG-02; exact wording in [edhr/OPEN_DECISIONS.md](edhr/OPEN_DECISIONS.md). Formal identity
+  verification (OD-PAT-02) and guardian legal authority (OD-LEG-02) are **split out** into a gated sub-slice
+  (roadmap "002C-V"); EDHR-003 stays blocked until it is approved and complete.
+- **Changes behaviour recorded earlier** (entries unchanged): `patients.read` now also opens the bounded directory and
+  profile; roles gain `patients.write` (clinic_admin, receptionist, doctor), `patients.archive` (clinic_admin, doctor),
+  `patients.merge` (doctor) (DEC-030/031); `canonical_patient_id` may now point at another record, but only through a
+  merge (DEC-031).
+- **Technical choices:** search by `POST` body only; Arabic folding by a database function into a generated
+  `search_name` (stored names unchanged) with `pg_trgm`; keyset paging ≤ 50, no total; per-staff in-process rate limit
+  (default 30/min, configurable `Patients:Directory`, a technical default, not a policy); registration needs a name and a
+  phone or email, uses a per-staff `Idempotency-Key`, the 002B per-phone lock and no-sharing rule, a name advisory lock,
+  and re-evaluates up to 20 duplicate candidates in its transaction against the exact acknowledged ids; registration
+  adds a contact, never a grant. Demographics, contacts, relationships and status changes append a revision in the same
+  transaction (database-enforced). Relationships are labels (`guardian` included) with no access effect. Archive
+  changes only the status. Merge: one global advisory lock serializes merges and reversals, rows locked `FOR UPDATE`
+  in ascending id order, expected versions, only canonical pointers and the source status change; no appointment,
+  subject, proof, receipt, grant, contact or history row moves; append-only merge history; the latest merge into a
+  still-canonical target is reversible and lists rows the target gained since.
+- **Booking on special records:** archived — books and self-serves as before; merged — no new staff booking, contact,
+  grant, relationship or online booking under it (`409 patients.record_merged` with the canonical id for staff; the
+  public booking is refused with the existing `verification_required` answer, and resolving the OTP to the merged
+  record opens a review case, so staff can grant the phone on the canonical record through the explicit 002B workflow); its existing bookings and grants keep
+  working for their own record only (no widening). Quarantined — unchanged from DEC-032.
+- **Rollback:** schema `Down` refuses once any directory evidence exists; the application rollback check gains
+  `no_directory_write`.
+- **Not approved:** dentist, legal, clinical or production approval; real data; phone-sharing activation; verification;
+  guardian authority.

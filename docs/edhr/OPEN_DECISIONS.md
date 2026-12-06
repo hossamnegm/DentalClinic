@@ -28,13 +28,22 @@ data only. It is **not** dentist approval, legal approval or permission to use a
 | OD-AUTH-09 | `patients.read`, `patients.channel.manage`, `patients.identity.verify` (correction, quarantine, review only), `appointments.subject.assign` for `doctor`, `receptionist`, `clinic_admin`; never `owner` alone | — |
 | OD-ID-05 | The one-way activation mechanism exists, **off**, and unavailable in this release | 002C complete, queue and training, legal and dentist decisions, separate owner authorization, rollout verification |
 
+**Owner technical approval (Issue #44 / #47, 2026-12-01, DEC-033)** for the **nonclinical** EDHR-002C directory on
+synthetic data only. Not dentist, legal, clinical or production approval.
+
+| Id | Owner-approved technical decision (implemented in Issue #47) | Still open (gate) |
+|---|---|---|
+| OD-PAT-03 (technical part) | Collect minimum name and at least one valid contact (phone or email), optional DOB where known (unknown stays unknown, precision `exact`/`estimated`), optional address and email. No invented DOB, age, sex or legal status; **no** national ID, occupation or sex field in this slice; phone-based booking contracts unchanged | **Legal/privacy** review of real data collection |
+| OD-AUTH-05 | `patients.write`: `clinic_admin`, `receptionist`, `doctor`; `patients.archive`: `clinic_admin`, `doctor`; `patients.merge` (merge and reversal): `doctor` only. Reception may see duplicate candidates but not merge. `owner` alone has no patient data, archive or merge access | — |
+| OD-LEG-02 (technical part) | Only non-authoritative family / dependent / emergency-contact / `guardian` **labels** on synthetic data; no legal-authority field, no age threshold, no consent and no access implied by any relationship; no DOB-based access decision | **Legal**: age of majority, guardian evidence and authority, mandatory guardian (see below) |
+
 Still open:
 
 | Id | Question | Recommendation and trade-off | Who | Blocks | Until decided |
 |---|---|---|---|---|---|
 | OD-ID-05 | When to activate shared-phone records | After the gates above | O, D, L | Activation | Off |
-| OD-PAT-02 | Sex/gender values and whether required | `female`, `male`, `unspecified`; required to verify | D, L | 002C verification | No verification |
-| OD-PAT-03 | Which optional demographics to collect (address, email, occupation; national ID is **not** proposed) | Collect only what is used (data minimization) | O, L | 002C | Optional, empty |
+| OD-PAT-02 | Sex/gender values and whether required; formal verification method and evidence | `female`, `male`, `unspecified`; required to verify | D, L | **002C verification sub-slice** (split from the 002C directory, DEC-033) and therefore 003 | No verification; the database refuses `verified` |
+| OD-PAT-03 (legal part) | Legal/privacy review of the collected demographics for real data | Collect only what is used (data minimization) | L | Go-live | Synthetic data only |
 
 ## Authorization
 
@@ -46,13 +55,13 @@ Decided by the owner for EDHR-002A (Issue #39, DEC-030):
 | OD-AUTH-02 | `clinic_admin` stays as the compatibility role; every existing account gets exactly it. Demographic permissions are reserved for later slices |
 | OD-AUTH-04 | Owner-run offline CLI only for V1; no account HTTP API, default password or public registration |
 | OD-AUTH-07 | Receptionist has neither `reports.read` nor `calendar.blocks.manage`. A doctor manages blocks only for the own actively linked active doctor; `clinic_admin` for all doctors; `owner` alone for none |
+| OD-AUTH-05 | (Issue #44, DEC-033) Merge and reversal doctor only; reception flags or requests review; see [Identity and patients](#identity-and-patients) |
 
 Still open (gated at the owning slice):
 
 | Id | Question | Recommendation and trade-off | Who | Blocks | Until decided |
 |---|---|---|---|---|---|
 | OD-AUTH-03 | Doctor **clinical** read scope with several doctors | Clinic-wide now; decide before a second doctor. Care-relationship scope is safer, slows cover | O, D, L | 003 | One doctor only |
-| OD-AUTH-05 | Who may merge | Doctor only; reception requests. Slower but safer | O | 002C | No merge |
 | OD-AUTH-06 | May another doctor amend a record? | Author only in V1; add attributed addendum later | D, L | 003 | Author only |
 | OD-AUTH-08 | May reception record signed consents (without clinical content)? | Possibly for photography/guardian forms; start doctor-only | O, L | 005B | Doctor only |
 
@@ -72,7 +81,7 @@ Still open (gated at the owning slice):
 | Id | Question | Recommendation | Who | Blocks | Until decided |
 |---|---|---|---|---|---|
 | OD-LEG-01 | Answers to the [privacy and healthcare questions](SECURITY_AND_PRIVACY.md#9-egyptian-privacy-and-healthcare-questions-for-qualified-review) | Engage counsel before 003 ships to real use | O, L | Go-live | No real clinical data |
-| OD-LEG-02 | Age of majority, guardian evidence, mandatory guardian for minors | Counsel to define; no code default | L | 002C | Guardian optional, no age rule |
+| OD-LEG-02 | Age of majority, guardian evidence and legal authority, mandatory guardian for minors | Counsel to define; no code default | L | 002C guardian-authority sub-slice, 005B | Guardian is a label only, no age rule, no authority |
 | OD-LEG-03 | Consent texts, kinds, signature method | Approved paper forms, signed and scanned; e-signature deferred | O, L | 005B production | Disabled |
 | OD-LEG-04 | Prescription content, printing, signature, controlled drugs | Counsel + dentist approve layout and fields | D, L | 006B production | Disabled |
 | OD-LEG-05 | Retention, deletion, patient access and copy requests | Keep everything until approved | O, L | Go-live | No clinical deletion |
@@ -99,7 +108,7 @@ Still open (gated at the owning slice):
 
 ## Recommended first decisions
 
-OD-PAT-02 and OD-LEG-02 for 002C, then OD-CL-04/05 and OD-AUTH-03/06; start OD-LEG-01 and OD-ST-01 early because of
+OD-PAT-02 and OD-LEG-02 for the gated 002C verification and guardian-authority work, then OD-CL-04/05 and OD-AUTH-03/06; start OD-LEG-01 and OD-ST-01 early because of
 lead time.
 
 ### Before phone sharing can be switched on (none of this is satisfied)

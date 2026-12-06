@@ -3,8 +3,9 @@
 Requirements: [FR-AUTH-01…04](REQUIREMENTS.md#2-authorization-and-audit).
 
 **Status:** the operational part (§2–§6) is **approved and implemented** by EDHR-002A (Issue #39, DEC-030), extended
-by the four nonclinical patient permissions of EDHR-002B (Issue #41, DEC-031). Every other permission in §7 remains a
-**reserved proposal**: not granted to any role and without any endpoint.
+by the four nonclinical patient permissions of EDHR-002B (Issue #41, DEC-031) and the three nonclinical directory
+permissions of EDHR-002C (Issue #47, OD-AUTH-05, DEC-033). Every other permission in §7 remains a **reserved
+proposal**: not granted to any role and without any endpoint.
 
 ## 1. Before EDHR-002A
 
@@ -37,12 +38,15 @@ grants. No inheritance, no wildcard. An account with no active role cannot sign 
 | `reports.read` | ✔ | ✔ | — | — |
 | `accounts.manage` (CLI only; no HTTP endpoint) | — | ✔ | — | — |
 | `audit.read` | — | ✔ | — | — |
-| `patients.read` (phone lookup and minimum nonclinical record fields) | ✔ | — | ✔ | ✔ |
+| `patients.read` (phone lookup, minimum record; 002C: bounded directory search, recent list, nonclinical profile) | ✔ | — | ✔ | ✔ |
 | `patients.channel.manage` (grant, revoke, phone change) | ✔ | — | ✔ | ✔ |
 | `patients.identity.verify` (002B: name correction, quarantine, review queue only; **no** verification) | ✔ | — | ✔ | ✔ |
 | `appointments.subject.assign` | ✔ | — | ✔ | ✔ |
+| `patients.write` (002C: registration with duplicate candidates, demographics, contacts, relationship labels, revision history) | ✔ | — | ✔ | ✔ |
+| `patients.archive` (002C: archive, reactivate) | ✔ | — | — | ✔ |
+| `patients.merge` (002C: merge preview, merge, reversal) | — | — | — | ✔ |
 
-`patients.read` is not a directory and grants no booking. Staff booking still needs `appointments.manage`; choosing a
+`patients.read` is a bounded directory (no list-all, no total, at most 50 per page) and grants no booking. Staff booking still needs `appointments.manage`; choosing a
 record also needs `patients.read`, and allowing a phone also needs `patients.channel.manage`. No role changes
 automatically.
 
@@ -56,7 +60,7 @@ the existing clinic-wide appointment read; this is not a future multi-doctor cli
 |---|---|
 | anonymous (HTTPS, same-origin, antiforgery) | `GET auth/csrf`, `POST auth/login` |
 | any valid session | `GET auth/me`, `POST auth/logout` |
-| `appointments.read` | `GET appointments`, `GET appointments/{reference}`, `GET calendar/blocks` |
+| `appointments.read` | `GET appointments`, `GET appointments/{reference}`, `GET calendar/blocks`, `POST appointments/patient-summaries` (002C, ids in the body, ≤ 50) |
 | `appointments.manage` | `POST appointments`, `GET appointments/immediate-slots`, `POST …/{reference}/cancel`, `POST …/reschedule`, `GET …/reschedule-options` |
 | `appointments.progress` | `POST appointments/{reference}/status` (see below) |
 | `calendar.blocks.manage` | `POST calendar/blocks`, `POST calendar/blocks/{id}/release` |
@@ -64,7 +68,10 @@ the existing clinic-wide appointment read; this is not a future multi-doctor cli
 | `booking.configure` | `GET`/`PUT booking-settings` |
 | `reports.read` | `GET reports/appointments` |
 | `audit.read` | `GET audit/access` |
-| `patients.read` | `POST patients/lookup` (phone in the body), `GET patients/{id}` |
+| `patients.read` | `POST patients/lookup` (phone in the body), `GET patients/{id}`; 002C: `POST patients/search` (terms in the body), `GET patients/recent`, `GET patients/{id}/profile` |
+| `patients.write` (002C) | `POST patients` (registration, `Idempotency-Key`), `GET patients/{id}/revisions`, `PUT patients/{id}/demographics`, `POST patients/{id}/contacts`, `…/contacts/{contactId}/end`, `POST patients/{id}/relationships`, `…/relationships/{relationshipId}/end` |
+| `patients.archive` (002C) | `POST patients/{id}/archive`, `POST patients/{id}/reactivate` |
+| `patients.merge` (002C) | `POST patients/merge-preview`, `POST patients/merges`, `POST patients/merges/{mergeId}/reversal` |
 | `patients.channel.manage` | `POST patients/{id}/phone-change`, `…/phone-revocation`, `POST patients/phone-reassignment` |
 | `patients.identity.verify` | `GET patients/{id}/name-revisions`, `POST patients/{id}/name-correction`, `…/quarantine`, `GET patients/review-cases`, `POST patients/review-cases/{id}/resolution` |
 | `appointments.subject.assign` | `POST appointments/{reference}/subject` |
@@ -109,6 +116,8 @@ time rules with the caller's permissions.
 | Staff booking, status change, cancel, reschedule, block create and release, including idempotent replays | in the mutation's transaction |
 | `403 auth.forbidden` and out-of-scope block targets | before the refusal is returned |
 | Owner CLI account, role, link and session changes (actor `host_operator`) | in the command's transaction |
+| 002C directory search and recent list (one row per disclosed record id, never the term), profile, revision history, merge preview, disclosed duplicate candidates, patient summaries | before any data is returned |
+| 002C registration, demographics, contact, relationship, archive, merge and reversal writes | in the mutation's transaction |
 
 If a required row cannot be written, the request answers `503 audit.unavailable` and returns or changes nothing.
 
@@ -146,9 +155,6 @@ for commands and the rollout runbook.
 
 | Permission | clinic_admin | owner | receptionist | doctor |
 |---|:-:|:-:|:-:|:-:|
-| `patients.write` | ✔ | — | ✔ | ✔ |
-| `patients.archive` | ✔ | — | — | ✔ |
-| `patients.merge` | — | — | — | ✔ |
 | `followups.manage` (due date and label only) | ✔ | — | ✔ | ✔ |
 | `clinical.read` / `clinical.write` | — | — | — | ✔ |
 | `clinical.finalize` / `clinical.amend` | — | — | — | ✔ |
