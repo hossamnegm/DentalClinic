@@ -129,7 +129,9 @@ internal static class RolePermissions
             StaffPermissions.CalendarBlocksManage, StaffPermissions.ClinicConfigure, StaffPermissions.BookingConfigure,
             StaffPermissions.ReportsRead, StaffPermissions.PatientsRead, StaffPermissions.PatientsChannelManage,
             StaffPermissions.PatientsIdentityVerify, StaffPermissions.AppointmentsSubjectAssign,
+            StaffPermissions.PatientsWrite, StaffPermissions.PatientsArchive,
         ],
+        // OD-AUTH-05: the owner alone has no patient data, archive or merge access.
         [StaffRoles.Owner] =
         [
             StaffPermissions.ClinicConfigure, StaffPermissions.BookingConfigure, StaffPermissions.ReportsRead,
@@ -139,14 +141,16 @@ internal static class RolePermissions
         [
             StaffPermissions.AppointmentsRead, StaffPermissions.AppointmentsManage, StaffPermissions.AppointmentsProgress,
             StaffPermissions.PatientsRead, StaffPermissions.PatientsChannelManage, StaffPermissions.PatientsIdentityVerify,
-            StaffPermissions.AppointmentsSubjectAssign,
+            StaffPermissions.AppointmentsSubjectAssign, StaffPermissions.PatientsWrite,
         ],
         // calendar.blocks.manage for a doctor is scoped to the own ACTIVE linked doctor (enforced by Booking).
+        // OD-AUTH-05: merge and its reversal are doctor-only.
         [StaffRoles.Doctor] =
         [
             StaffPermissions.AppointmentsRead, StaffPermissions.AppointmentsProgress, StaffPermissions.CalendarBlocksManage,
             StaffPermissions.PatientsRead, StaffPermissions.PatientsChannelManage, StaffPermissions.PatientsIdentityVerify,
-            StaffPermissions.AppointmentsSubjectAssign,
+            StaffPermissions.AppointmentsSubjectAssign, StaffPermissions.PatientsWrite, StaffPermissions.PatientsArchive,
+            StaffPermissions.PatientsMerge,
         ],
     };
 

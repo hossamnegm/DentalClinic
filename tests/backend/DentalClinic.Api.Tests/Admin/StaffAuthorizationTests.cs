@@ -82,18 +82,19 @@ public sealed class StaffAuthorizationTests(PostgresDatabaseFixture database) : 
         [
             "appointments.read", "appointments.manage", "appointments.progress", "calendar.blocks.manage", "clinic.configure",
             "booking.configure", "reports.read", "patients.read", "patients.channel.manage", "patients.identity.verify",
-            "appointments.subject.assign",
+            "appointments.subject.assign", "patients.write", "patients.archive",
         ],
         ["owner"] = ["clinic.configure", "booking.configure", "reports.read", "accounts.manage", "audit.read"],
         ["receptionist"] =
         [
             "appointments.read", "appointments.manage", "appointments.progress", "patients.read", "patients.channel.manage",
-            "patients.identity.verify", "appointments.subject.assign",
+            "patients.identity.verify", "appointments.subject.assign", "patients.write",
         ],
+        // OD-AUTH-05 (Issue #47): merge and reversal are doctor-only.
         ["doctor"] =
         [
             "appointments.read", "appointments.progress", "calendar.blocks.manage", "patients.read", "patients.channel.manage",
-            "patients.identity.verify", "appointments.subject.assign",
+            "patients.identity.verify", "appointments.subject.assign", "patients.write", "patients.archive", "patients.merge",
         ],
     };
 

@@ -66,10 +66,22 @@ public static class StaffPermissions
     /// <summary>Record whom a visit is actually for.</summary>
     public const string AppointmentsSubjectAssign = "appointments.subject.assign";
 
+    // EDHR-002C (OD-AUTH-05, owner-approved in Issue #44/#47). Nonclinical: none of these is a clinical permission.
+
+    /// <summary>Standalone registration, demographic edits, contacts and nonclinical relationships, revision history.</summary>
+    public const string PatientsWrite = "patients.write";
+
+    /// <summary>Archive and reactivate a record (never deletes, cancels or revokes anything).</summary>
+    public const string PatientsArchive = "patients.archive";
+
+    /// <summary>Controlled merge and reversal of two records (doctor only).</summary>
+    public const string PatientsMerge = "patients.merge";
+
     public static readonly IReadOnlyList<string> All =
     [
         AppointmentsRead, AppointmentsManage, AppointmentsProgress, CalendarBlocksManage, ClinicConfigure, BookingConfigure,
         ReportsRead, AccountsManage, AuditRead, PatientsRead, PatientsChannelManage, PatientsIdentityVerify, AppointmentsSubjectAssign,
+        PatientsWrite, PatientsArchive, PatientsMerge,
     ];
 }
 
