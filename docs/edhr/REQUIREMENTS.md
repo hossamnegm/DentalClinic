@@ -172,6 +172,7 @@ Differences from the text below, as built:
   (`appointments.read`); a failure shows "unavailable".
 - FR-PAT-09: no clinical rows exist yet; merge, preview and reversal are as specified for nonclinical rows.
 - Booking: archived records book as before; nothing new is filed under a merged record (DEC-033).
+- A stale `expectedVersion` answers `409 patients.version_mismatch` (the existing 002B code), not `412`.
 - Stable error codes added: `patients.invalid_search`, `patients.search_rate_limited` (429),
   `patients.duplicate_candidates` (with `candidates`), `patients.record_merged` (with `canonicalPatientId`),
   `patients.merge_not_allowed`, `patients.merge_not_reversible`, `patients.relationship_conflict`.
