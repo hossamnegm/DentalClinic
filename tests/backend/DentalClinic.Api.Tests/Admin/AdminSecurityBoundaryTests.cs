@@ -78,10 +78,17 @@ public sealed class AdminSecurityBoundaryTests(PostgresDatabaseFixture database)
         await using var factory = DevFactory();
         using var anonymous = Browser(factory);
 
-        var response = await anonymous.GetAsync("/api/admin/patients");
+        // EDHR-002C maps POST /api/admin/patients (registration), so a truly unknown path is used here.
+        var response = await anonymous.GetAsync("/api/admin/patients/export");
 
         Assert.True(response.Status is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized);
         AssertNoStore(response.Raw);
+
+        // There is still no list-all: GET on the registration route is refused before anything is read.
+        var listAll = await anonymous.GetAsync("/api/admin/patients");
+        Assert.True(listAll.Status is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized or HttpStatusCode.MethodNotAllowed,
+            $"GET /api/admin/patients returned {(int)listAll.Status}");
+        Assert.DoesNotContain("items", listAll.Body.RootElement.GetRawText(), StringComparison.Ordinal);
     }
 
     [Fact]
