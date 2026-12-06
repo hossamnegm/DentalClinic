@@ -70,6 +70,9 @@ public sealed class IdentityMigrationTests(PostgresDatabaseFixture database) : D
             "SELECT g.source FROM patients.channel_grants g JOIN patients.patients p ON p.id = g.patient_id WHERE p.phone_e164 = '+15550100904'"));
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => migrator.MigrateAsync(Before, cancellationToken: Ct));
         Assert.Contains("Cannot roll back PatientIdentityFoundation", FindPostgresException(refused)?.MessageText, StringComparison.Ordinal);
+        // EF rolls back one migration per transaction: the (still empty) EDHR-002C migration was undone before M2 refused.
+        Assert.Equal(["20261206091858_PatientDirectoryFoundation"], await db.Database.GetPendingMigrationsAsync(Ct));
+        await db.Database.MigrateAsync(Ct);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync(Ct));
     }
 
@@ -89,6 +92,9 @@ public sealed class IdentityMigrationTests(PostgresDatabaseFixture database) : D
         "INSERT INTO patients.contact_points (id, patient_id, kind, value, belongs_to, is_primary, created_at_utc) " +
         "SELECT gen_random_uuid(), id, 'phone', '+15550100998', 'unknown', false, now() FROM patients.patients")]
     [InlineData("no_quarantined_or_provisional_record", "UPDATE patients.patients SET identity_status = 'quarantined'")]
+    [InlineData("no_directory_write",
+        "INSERT INTO patients.patient_revisions (patient_id, version, action, snapshot, changed_by_staff_id, changed_at_utc) " +
+        "SELECT id, 1, 'registered', '{}', gen_random_uuid(), now() FROM patients.patients")]
     [InlineData("every_proof_expired",
         "WITH c AS (INSERT INTO patients.otp_challenges (id, phone_e164, key_id, code_salt, code_mac, created_at_utc, expires_at_utc, attempt_count, max_attempts) " +
         "VALUES (gen_random_uuid(), '+15550100997', 'k', decode(repeat('00', 16), 'hex'), decode(repeat('00', 32), 'hex'), now(), now() + interval '5 minutes', 0, 3) RETURNING id) " +

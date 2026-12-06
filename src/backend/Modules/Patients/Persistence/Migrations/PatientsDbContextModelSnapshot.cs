@@ -431,6 +431,11 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("Address")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("address");
+
                     b.Property<Guid>("CanonicalPatientId")
                         .HasColumnType("uuid")
                         .HasColumnName("canonical_patient_id");
@@ -438,6 +443,20 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at_utc");
+
+                    b.Property<DateOnly?>("DateOfBirth")
+                        .HasColumnType("date")
+                        .HasColumnName("date_of_birth");
+
+                    b.Property<string>("DobPrecision")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("dob_precision");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("email");
 
                     b.Property<string>("FullName")
                         .IsRequired()
@@ -462,6 +481,14 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("record_number");
+
+                    b.Property<string>("RecordStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("active")
+                        .HasColumnName("record_status");
 
                     b.Property<Guid?>("RegisteredByStaffId")
                         .HasColumnType("uuid")
@@ -488,6 +515,9 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                     b.HasIndex("CanonicalPatientId")
                         .HasDatabaseName("ix_patients_canonical_patient_id");
 
+                    b.HasIndex("DateOfBirth")
+                        .HasDatabaseName("ix_patients_date_of_birth");
+
                     b.HasIndex("PhoneE164")
                         .IsUnique()
                         .HasDatabaseName("ix_patients_phone_e164");
@@ -496,9 +526,21 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_patients_record_number");
 
+                    b.HasIndex("CreatedAtUtc", "Id")
+                        .HasDatabaseName("ix_patients_created_at_utc_id");
+
+                    b.HasIndex("UpdatedAtUtc", "Id")
+                        .HasDatabaseName("ix_patients_updated_at_utc_id");
+
                     b.ToTable("patients", "patients", t =>
                         {
-                            t.HasCheckConstraint("ck_patients_canonical_self", "canonical_patient_id = id");
+                            t.HasCheckConstraint("ck_patients_address", "address IS NULL OR char_length(btrim(address)) BETWEEN 1 AND 300");
+
+                            t.HasCheckConstraint("ck_patients_canonical", "(record_status = 'merged') = (canonical_patient_id <> id)");
+
+                            t.HasCheckConstraint("ck_patients_dob", "(date_of_birth IS NULL AND dob_precision IS NULL) OR (date_of_birth >= DATE '1900-01-01' AND dob_precision IS NOT NULL AND dob_precision IN ('exact', 'estimated'))");
+
+                            t.HasCheckConstraint("ck_patients_email", "email IS NULL OR (char_length(email) BETWEEN 3 AND 254 AND email ~ '^[^@\\s]+@[^@\\s]+$')");
 
                             t.HasCheckConstraint("ck_patients_full_name_length", "char_length(btrim(full_name)) BETWEEN 2 AND 100");
 
@@ -508,9 +550,278 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_patients_record_number", "record_number ~ '^P-[0-9]{7,}$'");
 
+                            t.HasCheckConstraint("ck_patients_record_status", "record_status IN ('active', 'archived', 'merged')");
+
                             t.HasCheckConstraint("ck_patients_registration", "(registered_via = 'otp' AND registered_by_staff_id IS NULL) OR (registered_via = 'staff' AND registered_by_staff_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_patients_version", "version >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.PatientMerge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("MergedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("merged_at_utc");
+
+                    b.Property<Guid>("MergedByStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("merged_by_staff_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("ReversalReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reversal_reason");
+
+                    b.Property<DateTime?>("ReversedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reversed_at_utc");
+
+                    b.Property<Guid?>("ReversedByStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reversed_by_staff_id");
+
+                    b.Property<Guid>("SourcePatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_patient_id");
+
+                    b.Property<string>("SourceStatusBefore")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source_status_before");
+
+                    b.Property<Guid>("TargetPatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_patient_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_patient_merges");
+
+                    b.HasIndex("SourcePatientId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_patient_merges_active_source")
+                        .HasFilter("reversed_at_utc IS NULL");
+
+                    b.HasIndex("TargetPatientId", "MergedAtUtc")
+                        .HasDatabaseName("ix_patient_merges_target");
+
+                    b.ToTable("patient_merges", "patients", t =>
+                        {
+                            t.HasCheckConstraint("ck_patient_merges_distinct", "source_patient_id <> target_patient_id");
+
+                            t.HasCheckConstraint("ck_patient_merges_reason", "char_length(btrim(reason)) >= 1");
+
+                            t.HasCheckConstraint("ck_patient_merges_reversal", "(reversed_at_utc IS NULL AND reversed_by_staff_id IS NULL AND reversal_reason IS NULL) OR (reversed_at_utc >= merged_at_utc AND reversed_by_staff_id IS NOT NULL AND reversal_reason IS NOT NULL AND char_length(btrim(reversal_reason)) >= 1)");
+
+                            t.HasCheckConstraint("ck_patient_merges_source_status", "source_status_before IN ('active', 'archived')");
+                        });
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.PatientMergeMember", b =>
+                {
+                    b.Property<Guid>("MergeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("merge_id");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.HasKey("MergeId", "PatientId")
+                        .HasName("pk_patient_merge_members");
+
+                    b.HasIndex("PatientId")
+                        .HasDatabaseName("ix_patient_merge_members_patient_id");
+
+                    b.ToTable("patient_merge_members", "patients");
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.PatientRegistrationKey", b =>
+                {
+                    b.Property<Guid>("StaffAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_account_id");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("key");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<byte[]>("Fingerprint")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.HasKey("StaffAccountId", "Key")
+                        .HasName("pk_patient_registration_keys");
+
+                    b.HasIndex("PatientId")
+                        .HasDatabaseName("ix_patient_registration_keys_patient_id");
+
+                    b.ToTable("patient_registration_keys", "patients", t =>
+                        {
+                            t.HasCheckConstraint("ck_patient_registration_keys_fingerprint", "octet_length(fingerprint) = 32");
+
+                            t.HasCheckConstraint("ck_patient_registration_keys_key", "char_length(key) BETWEEN 8 AND 128");
+                        });
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.PatientRelationship", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("CreatedByStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_staff_id");
+
+                    b.Property<string>("EndReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("end_reason");
+
+                    b.Property<DateTime?>("EndedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at_utc");
+
+                    b.Property<Guid?>("EndedByStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ended_by_staff_id");
+
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_primary");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<string>("RelatedName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("related_name");
+
+                    b.Property<Guid?>("RelatedPatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("related_patient_id");
+
+                    b.Property<string>("RelatedPhoneE164")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("related_phone_e164");
+
+                    b.HasKey("Id")
+                        .HasName("pk_patient_relationships");
+
+                    b.HasIndex("PatientId")
+                        .HasDatabaseName("ix_patient_relationships_patient_id");
+
+                    b.HasIndex("RelatedPatientId")
+                        .HasDatabaseName("ix_patient_relationships_related_patient_id");
+
+                    b.HasIndex("PatientId", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("ux_patient_relationships_primary")
+                        .HasFilter("is_primary AND ended_at_utc IS NULL");
+
+                    b.HasIndex("PatientId", "RelatedPatientId", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("ux_patient_relationships_active_record")
+                        .HasFilter("ended_at_utc IS NULL AND related_patient_id IS NOT NULL");
+
+                    b.HasIndex("PatientId", "RelatedPhoneE164", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("ux_patient_relationships_active_person")
+                        .HasFilter("ended_at_utc IS NULL AND related_phone_e164 IS NOT NULL");
+
+                    b.ToTable("patient_relationships", "patients", t =>
+                        {
+                            t.HasCheckConstraint("ck_patient_relationships_ended", "(ended_at_utc IS NULL AND ended_by_staff_id IS NULL AND end_reason IS NULL) OR (ended_at_utc >= created_at_utc AND ended_by_staff_id IS NOT NULL AND end_reason IS NOT NULL AND NOT is_primary)");
+
+                            t.HasCheckConstraint("ck_patient_relationships_kind", "kind IN ('parent', 'guardian', 'spouse', 'child', 'sibling', 'emergency', 'other')");
+
+                            t.HasCheckConstraint("ck_patient_relationships_not_self", "related_patient_id IS NULL OR related_patient_id <> patient_id");
+
+                            t.HasCheckConstraint("ck_patient_relationships_party", "(related_patient_id IS NOT NULL AND related_name IS NULL AND related_phone_e164 IS NULL) OR (related_patient_id IS NULL AND related_name IS NOT NULL AND related_phone_e164 IS NOT NULL AND char_length(btrim(related_name)) BETWEEN 2 AND 100 AND related_phone_e164 ~ '^\\+[1-9][0-9]{7,14}$')");
+                        });
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.PatientRevision", b =>
+                {
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("action");
+
+                    b.Property<DateTime>("ChangedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at_utc");
+
+                    b.Property<Guid>("ChangedByStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("changed_by_staff_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Snapshot")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("snapshot");
+
+                    b.HasKey("PatientId", "Version")
+                        .HasName("pk_patient_revisions");
+
+                    b.ToTable("patient_revisions", "patients", t =>
+                        {
+                            t.HasCheckConstraint("ck_patient_revisions_action", "action IN ('registered', 'demographics', 'archived', 'reactivated', 'merged_away', 'merge_target', 'merge_reversed', 'merge_target_reversed')");
+
+                            t.HasCheckConstraint("ck_patient_revisions_reason", "reason IS NULL OR char_length(btrim(reason)) >= 1");
+
+                            t.HasCheckConstraint("ck_patient_revisions_snapshot", "jsonb_typeof(snapshot) = 'object'");
+
+                            t.HasCheckConstraint("ck_patient_revisions_version", "version >= 1");
                         });
                 });
 
@@ -739,6 +1050,76 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_patients_patients_canonical_patient_id");
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.PatientMerge", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.Patients.Domain.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("SourcePatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_patient_merges_patients_source_patient_id");
+
+                    b.HasOne("DentalClinic.Modules.Patients.Domain.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("TargetPatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_patient_merges_patients_target_patient_id");
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.PatientMergeMember", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.Patients.Domain.PatientMerge", null)
+                        .WithMany()
+                        .HasForeignKey("MergeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_patient_merge_members_patient_merges_merge_id");
+
+                    b.HasOne("DentalClinic.Modules.Patients.Domain.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_patient_merge_members_patients_patient_id");
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.PatientRegistrationKey", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.Patients.Domain.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_patient_registration_keys_patients_patient_id");
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.PatientRelationship", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.Patients.Domain.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_patient_relationships_patients_patient_id");
+
+                    b.HasOne("DentalClinic.Modules.Patients.Domain.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("RelatedPatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_patient_relationships_patients_related_patient_id");
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.PatientRevision", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.Patients.Domain.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_patient_revisions_patients_patient_id");
                 });
 
             modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.ReviewCase", b =>
