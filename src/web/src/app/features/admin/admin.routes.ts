@@ -39,6 +39,35 @@ export const ADMIN_ROUTES: Routes = [
         data: { permission: 'patients.read' },
         loadComponent: () => import('./patients/admin-patients-page').then((m) => m.AdminPatientsPage),
       },
+      // EDHR-002C directory (nonclinical). Each route needs its own permission; the server refuses regardless.
+      {
+        path: 'patients/directory',
+        title: 'دليل المرضى',
+        canActivate: [adminPermissionGuard],
+        data: { permission: 'patients.read' },
+        loadComponent: () => import('./patients/admin-patient-directory-page').then((m) => m.AdminPatientDirectoryPage),
+      },
+      {
+        path: 'patients/new',
+        title: 'تسجيل مريض جديد',
+        canActivate: [adminPermissionGuard],
+        data: { permission: 'patients.write' },
+        loadComponent: () => import('./patients/admin-patient-register-page').then((m) => m.AdminPatientRegisterPage),
+      },
+      {
+        path: 'patients/merge',
+        title: 'دمج سجلين',
+        canActivate: [adminPermissionGuard],
+        data: { permission: 'patients.merge' },
+        loadComponent: () => import('./patients/admin-patient-merge-page').then((m) => m.AdminPatientMergePage),
+      },
+      {
+        path: 'patients/record/:id',
+        title: 'ملف المريض',
+        canActivate: [adminPermissionGuard],
+        data: { permission: 'patients.read' },
+        loadComponent: () => import('./patients/admin-patient-profile-page').then((m) => m.AdminPatientProfilePage),
+      },
       {
         path: 'patient-reviews',
         title: 'مراجعة سجلات المرضى',

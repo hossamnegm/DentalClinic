@@ -67,9 +67,10 @@ export const REVIEW_KIND_LABEL: Record<ReviewCase['kind'], string> = {
 
 /** The queue title of a case: the signal where the kind alone would mislead, otherwise the kind. */
 export function reviewTitle(item: ReviewCase): string {
-  return item.signal === 'contact_only_record'
-    ? 'حجز أنشأ سجلًا جديدًا لرقم مسجّل كجهة اتصال في سجل آخر'
-    : REVIEW_KIND_LABEL[item.kind];
+  if (item.signal === 'contact_only_record') return 'حجز أنشأ سجلًا جديدًا لرقم مسجّل كجهة اتصال في سجل آخر';
+  // EDHR-002C: no booking is filed under a merged record.
+  if (item.signal === 'merged_record' || item.signal === 'merged_only') return 'محاولة حجز عبر الإنترنت برقم سجل مدموج';
+  return REVIEW_KIND_LABEL[item.kind];
 }
 
 export function ageText(record: PatientRecord): string {
@@ -93,6 +94,24 @@ const PROBLEM_TEXT: Record<string, string> = {
   'booking.subject_reason_required': 'اكتب سببًا إداريًا لأن الزيارة لسجل غير سجل الحجز.',
   'booking.subject_not_assignable': 'لا يمكن تسجيل المريض الفعلي إلا والموعد مؤكّد أو بعد تسجيل الحضور.',
   'booking.subject_record_unavailable': 'لا يمكن استخدام هذا السجل (غير موجود أو معزول).',
+  // EDHR-002C
+  'patients.record_merged': 'دُمج هذا السجل في سجل آخر؛ لا يُضاف إليه شيء. افتح السجل الحالي.',
+  'patients.duplicate_candidates': 'توجد سجلات قد تكون للشخص نفسه. راجعها قبل المتابعة.',
+  'patients.idempotency_key_reused': 'أُرسل هذا النموذج من قبل ببيانات مختلفة. ابدأ تسجيلًا جديدًا.',
+  'patients.unchanged': 'لم يتغيّر شيء.',
+  'patients.contact_exists': 'هذا الرقم مسجّل بالفعل في السجل.',
+  'patients.contact_not_found': 'جهة الاتصال غير موجودة أو انتهت.',
+  'patients.last_contact': 'يجب أن يبقى للسجل رقم جوال أو بريد إلكتروني واحد على الأقل.',
+  'patients.related_not_found': 'السجل المرتبط غير موجود.',
+  'patients.relationship_conflict': 'لا يمكن ربط السجل بنفسه، ولا إضافة الصلة نفسها مرتين.',
+  'patients.relationship_not_found': 'الصلة غير موجودة أو انتهت.',
+  'patients.already_archived': 'السجل مؤرشف بالفعل.',
+  'patients.not_archived': 'السجل غير مؤرشف.',
+  'patients.merge_not_allowed': 'لا يمكن دمج سجل في نفسه.',
+  'patients.merge_not_found': 'عملية الدمج غير موجودة.',
+  'patients.merge_not_reversible': 'يمكن إلغاء آخر دمج فقط، ومرة واحدة، والسجل الهدف ما زال حاليًا.',
+  'patients.invalid_search': 'اكتب رقم سجل، أو 6 أرقام على الأقل من الجوال، أو حرفين على الأقل من الاسم.',
+  'patients.search_rate_limited': 'بحث كثير خلال دقيقة. انتظر قليلًا ثم أعد المحاولة.',
   'auth.forbidden': 'لا تملك صلاحية هذا الإجراء.',
   'audit.unavailable': 'تعذّر تسجيل العملية في سجل التدقيق، فلم تُنفّذ.',
 };
