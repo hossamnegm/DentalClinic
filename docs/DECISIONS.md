@@ -678,7 +678,8 @@ DEC-033 — EDHR-002C nonclinical patient directory (Issue #47, implements #44).
   (default 30/min, configurable `Patients:Directory`, a technical default, not a policy); registration needs a name and a
   phone or email, uses a per-staff `Idempotency-Key`, the 002B per-phone lock and no-sharing rule, a name advisory lock,
   and re-evaluates up to 20 duplicate candidates in its transaction against the exact acknowledged ids; registration
-  adds a contact, never a grant. Demographics, contacts, relationships and status changes append a revision in the same
+  adds a contact, never a grant; ending a contact never revokes a grant on the same number (the 002B revocation does),
+  and the profile lists every self-service number that is not an active contact. Demographics, contacts, relationships and status changes append a revision in the same
   transaction (database-enforced). Relationships are labels (`guardian` included) with no access effect. Archive
   changes only the status. Merge: one global advisory lock serializes merges and reversals, rows locked `FOR UPDATE`
   in ascending id order, expected versions, only canonical pointers and the source status change; no appointment,

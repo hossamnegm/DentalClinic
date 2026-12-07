@@ -239,6 +239,37 @@ describe('EDHR-002C directory pages', () => {
     expect(text(fixture)).not.toContain('دمج هذا السجل في سجل آخر');
   });
 
+  it('shows numbers that still manage bookings online without being a contact, and warns that ending a contact keeps that access', async () => {
+    configure({ id: 'p-1' });
+    await signIn(['patients.read', 'patients.write']);
+    const fixture = TestBed.createComponent(AdminPatientProfilePage);
+    fixture.detectChanges();
+    http.expectOne('/api/admin/patients/p-1/profile').flush({
+      ...PROFILE,
+      contacts: [
+        { id: 'c-1', phone: '+15550100001', isPrimary: true, onlineSelfService: true, createdAtUtc: '2030-01-01T08:00:00Z', endedAtUtc: null },
+        { id: 'c-2', phone: '+15550100002', isPrimary: false, onlineSelfService: false, createdAtUtc: '2030-01-01T08:00:00Z', endedAtUtc: null },
+        { id: 'c-3', phone: '+15550100003', isPrimary: false, onlineSelfService: false, createdAtUtc: '2030-01-01T08:00:00Z', endedAtUtc: '2030-01-02T08:00:00Z' },
+      ],
+      selfServicePhones: ['+15550100001', '+15550100003'],
+    });
+    await settle();
+    fixture.detectChanges();
+
+    // +...03's contact ended, but its 002B grant was not revoked: staff must see it.
+    const grantOnly = element(fixture).querySelector('.profile__grant-only')!;
+    expect(grantOnly.textContent).toContain('+15550100003');
+    expect(grantOnly.textContent).not.toContain('+15550100001');
+
+    const endButtons = Array.from(element(fixture).querySelectorAll('button')).filter((b) => b.textContent?.trim() === 'إنهاء هذا الرقم');
+    endButtons[0].click(); // c-1: a contact that manages bookings online
+    fixture.detectChanges();
+    expect(element(fixture).querySelector('.profile__keeps-grant')).not.toBeNull();
+    endButtons[1].click(); // c-2: a contact only
+    fixture.detectChanges();
+    expect(element(fixture).querySelector('.profile__keeps-grant')).toBeNull();
+  });
+
   it('archives with a reason and the loaded version, warning that upcoming bookings stay', async () => {
     configure({ id: 'p-1' });
     await signIn(['patients.read', 'patients.archive', 'appointments.read']);

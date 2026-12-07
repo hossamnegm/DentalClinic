@@ -86,6 +86,18 @@ type Action = 'demographics' | 'contact' | 'end-contact' | 'relationship' | 'end
             <li class="dc-hint">لا توجد أرقام.</li>
           }
         </ul>
+        @if (grantOnlyPhones(p); as phones) {
+          @if (phones.length) {
+            <!-- 002B grants with no active contact: they still manage this record's bookings online. -->
+            <p class="dc-notice profile__grant-only" role="note">
+              أرقام تدير حجوزات هذا السجل عبر الإنترنت وليست ضمن أرقام التواصل:
+              @for (phone of phones; track phone) {
+                <bdi class="dc-ltr" dir="ltr">{{ phone }}</bdi>
+              }
+              — لإيقافها استخدم إلغاء الصلاحية في صفحة سجلات المرضى.
+            </p>
+          }
+        }
         <p class="dc-hint">إضافة رقم لا تمنحه إدارة الحجوزات؛ ذلك إجراء منفصل في صفحة سجلات المرضى.</p>
       </section>
 
@@ -208,6 +220,11 @@ type Action = 'demographics' | 'contact' | 'end-contact' | 'relationship' | 'end
               }
             </p>
           }
+          @if (a === 'end-contact' && endingSelfServiceContact(p)) {
+            <p class="dc-notice profile__keeps-grant" role="note">
+              إنهاء هذا الرقم لا يلغي إدارته للحجوزات عبر الإنترنت. لإيقافها استخدم إلغاء الصلاحية في صفحة سجلات المرضى.
+            </p>
+          }
           @if (a === 'reverse') {
             <p class="dc-notice">يعيد إلغاء الدمج السجل المدموج إلى حالته السابقة. ما أُضيف إلى السجل الهدف بعد الدمج يبقى عليه ويُعرض للمراجعة.</p>
           }
@@ -293,6 +310,16 @@ export class AdminPatientProfilePage {
 
   protected canEdit(p: PatientProfile): boolean {
     return this.auth.can('patients.write') && p.recordStatus !== 'merged';
+  }
+
+  /** Self-service numbers (002B grants) that no active contact shows: ending a contact never revokes its grant. */
+  protected grantOnlyPhones(p: PatientProfile): readonly string[] {
+    const listed = new Set(p.contacts.filter((c) => !c.endedAtUtc).map((c) => c.phone));
+    return p.selfServicePhones.filter((phone) => !listed.has(phone));
+  }
+
+  protected endingSelfServiceContact(p: PatientProfile): boolean {
+    return p.contacts.some((c) => c.id === this.target && c.onlineSelfService);
   }
 
   protected reasonRequired(): boolean {
