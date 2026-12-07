@@ -49,7 +49,7 @@ matches `FR-<area>-<n>`. Every API criterion also asserts the stable status + `c
 | AC-PAT-10 | Every change appends a revision with actor; reason required for verified identity fields; history immutable | I, A |
 
 **EDHR-002C status (Issue #47, DEC-033): nonclinical part implemented, awaiting independent review.** Tests:
-`DirectoryApiTests`, `DirectoryMergeTests`, `DirectoryMigrationTests` (real PostgreSQL), `StaffAuthorizationTests`
+`DirectoryApiTests`, `DirectoryMergeTests`, `DirectoryConcurrencyTests`, `DirectoryMigrationTests` (real PostgreSQL), `StaffAuthorizationTests`
 (route × permission), `directory-pages.spec.ts` (Angular). Deferred and **not passed**:
 
 - To 002C-V (OD-PAT-02, OD-LEG-02): AC-PAT-03 "verified record cannot drop DOB/sex", AC-PAT-10 "reason required for
