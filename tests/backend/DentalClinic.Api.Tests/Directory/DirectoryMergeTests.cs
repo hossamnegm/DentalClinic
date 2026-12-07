@@ -82,6 +82,14 @@ public sealed class DirectoryMergeTests(PostgresDatabaseFixture database) : Iden
         Assert.Equal(source, profile.GetProperty("clusterMembers")[0].GetProperty("id").GetGuid());
         Assert.DoesNotContain(Phone(1), Strings(profile, "selfServicePhones")); // the source's grant is not copied
 
+        // The source's name and phone still find the person: the surviving record answers.
+        foreach (var query in new[] { "Merge Source", Phone(1) })
+        {
+            var found = await WriteAsync(reception, $"{Patients}/search", new { query });
+            AssertCode(found, HttpStatusCode.OK);
+            Assert.Equal(target, Assert.Single(found.Body.RootElement.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        }
+
         // No grant widening: the source's phone still cannot manage the target's booking, but keeps its own booking.
         var (crossStatus, _) = await LookupAsync(world, targetReference, await ManagementTokenAsync(world, Phone(1), targetReference));
         Assert.NotEqual(HttpStatusCode.OK, crossStatus);

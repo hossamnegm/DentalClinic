@@ -162,6 +162,13 @@ internal sealed partial class PatientAdminCommands
                 return PatientCommandFailure.Unchanged;
             }
 
+            // FR-PAT-02: removing the email must not leave the record with no way to reach the patient.
+            if (patient.Email is not null && command.Email is null
+                && !await db.ContactPoints.AnyAsync(c => c.PatientId == patient.Id && c.EndedAtUtc == null, cancellationToken))
+            {
+                return PatientCommandFailure.LastContact;
+            }
+
             var now = clock.GetUtcNow().UtcDateTime;
             patient.SetDemographics(command.DateOfBirth, command.DobPrecision, command.Email, command.Address);
             await ReviseAsync(db, patient, RevisionActions.Demographics, null, command.Reason, actor, now, cancellationToken);
@@ -324,7 +331,10 @@ internal sealed partial class PatientAdminCommands
 
             var remaining = active.Where(r => r.EndedAtUtc == null).ToList();
             if (remaining.Any(r => r.Kind == command.Kind
-                                   && (command.RelatedPatientId is { } id ? r.RelatedPatientId == id : r.RelatedPhoneE164 == command.RelatedPhone)))
+                                   // Without a record, a person is name + phone: a family may share one phone.
+                                   && (command.RelatedPatientId is { } id
+                                       ? r.RelatedPatientId == id
+                                       : r.RelatedPhoneE164 == command.RelatedPhone && r.RelatedName == command.RelatedName)))
             {
                 return PatientCommandFailure.RelationshipConflict; // no duplicate active relationship
             }

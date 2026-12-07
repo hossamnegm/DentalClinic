@@ -307,7 +307,7 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                 name: "ux_patient_relationships_active_person",
                 schema: "patients",
                 table: "patient_relationships",
-                columns: new[] { "patient_id", "related_phone_e164", "kind" },
+                columns: new[] { "patient_id", "related_phone_e164", "related_name", "kind" },
                 unique: true,
                 filter: "ended_at_utc IS NULL AND related_phone_e164 IS NOT NULL");
 

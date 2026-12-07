@@ -239,10 +239,13 @@ internal static partial class PatientAdminEndpoints
         {
             // An exact record number also finds an archived or merged record (it then points at its canonical record).
             "record_number" => ("p.record_number = @value", new List<NpgsqlParameter> { new("value", value) }),
-            "phone" => ($"{filter} AND (EXISTS (SELECT 1 FROM patients.contact_points c WHERE c.patient_id = p.id AND c.ended_at_utc IS NULL AND c.value LIKE @value ESCAPE '\\') " +
-                        "OR EXISTS (SELECT 1 FROM patients.channel_grants g WHERE g.patient_id = p.id AND g.revoked_at_utc IS NULL AND g.phone_e164 LIKE @value ESCAPE '\\'))",
+            // A match on a merged record answers with its canonical record (FR-PAT-09: the cluster reads as one).
+            "phone" => ($"{filter} AND p.id IN (SELECT m.canonical_patient_id FROM patients.patients m WHERE m.id IN (" +
+                        "SELECT c.patient_id FROM patients.contact_points c WHERE c.ended_at_utc IS NULL AND c.value LIKE @value ESCAPE '\\' " +
+                        "UNION ALL SELECT g.patient_id FROM patients.channel_grants g WHERE g.revoked_at_utc IS NULL AND g.phone_e164 LIKE @value ESCAPE '\\'))",
                 new List<NpgsqlParameter> { new("value", value) }),
-            _ => ($"{filter} AND p.search_name LIKE '%' || replace(replace(replace(patients.search_normalize(@value), '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%' ESCAPE '\\'",
+            _ => ($"{filter} AND p.id IN (SELECT m.canonical_patient_id FROM patients.patients m WHERE m.search_name LIKE '%' || " +
+                  "replace(replace(replace(patients.search_normalize(@value), '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%' ESCAPE '\\')",
                 new List<NpgsqlParameter> { new("value", value) }),
         };
         if (after is { } a)

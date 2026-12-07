@@ -145,7 +145,7 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
             relationship.HasIndex(r => r.RelatedPatientId).HasDatabaseName("ix_patient_relationships_related_patient_id");
             relationship.HasIndex(r => new { r.PatientId, r.RelatedPatientId, r.Kind }).IsUnique()
                 .HasFilter("ended_at_utc IS NULL AND related_patient_id IS NOT NULL").HasDatabaseName("ux_patient_relationships_active_record");
-            relationship.HasIndex(r => new { r.PatientId, r.RelatedPhoneE164, r.Kind }).IsUnique()
+            relationship.HasIndex(r => new { r.PatientId, r.RelatedPhoneE164, r.RelatedName, r.Kind }).IsUnique()
                 .HasFilter("ended_at_utc IS NULL AND related_phone_e164 IS NOT NULL").HasDatabaseName("ux_patient_relationships_active_person");
             relationship.HasIndex(r => new { r.PatientId, r.Kind }).IsUnique()
                 .HasFilter("is_primary AND ended_at_utc IS NULL").HasDatabaseName("ux_patient_relationships_primary");

@@ -170,7 +170,10 @@ Differences from the text below, as built:
   legal-authority flag or validity dates (OD-LEG-02). Contacts are phones without `belongs to`/notification fields.
 - FR-PAT-06: no clinical last-encounter date (003). Summaries use `POST appointments/patient-summaries`
   (`appointments.read`); a failure shows "unavailable".
-- FR-PAT-09: no clinical rows exist yet; merge, preview and reversal are as specified for nonclinical rows.
+- FR-PAT-09: no clinical rows exist yet; merge, preview and reversal are as specified for nonclinical rows. A name or
+  phone search that matches a merged record answers with its canonical record.
+- FR-PAT-02/04: clearing the email is refused (`patients.last_contact`) when no phone contact is active. Without a
+  related record, a duplicate relationship means the same kind, name and phone (a family may share one phone).
 - Booking: archived records book as before; nothing new is filed under a merged record (DEC-033).
 - A stale `expectedVersion` answers `409 patients.version_mismatch` (the existing 002B code), not `412`.
 - Stable error codes added: `patients.invalid_search`, `patients.search_rate_limited` (429),

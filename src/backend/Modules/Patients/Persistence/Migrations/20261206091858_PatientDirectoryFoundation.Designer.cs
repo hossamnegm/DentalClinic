@@ -762,7 +762,7 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         .HasDatabaseName("ux_patient_relationships_active_record")
                         .HasFilter("ended_at_utc IS NULL AND related_patient_id IS NOT NULL");
 
-                    b.HasIndex("PatientId", "RelatedPhoneE164", "Kind")
+                    b.HasIndex("PatientId", "RelatedPhoneE164", "RelatedName", "Kind")
                         .IsUnique()
                         .HasDatabaseName("ux_patient_relationships_active_person")
                         .HasFilter("ended_at_utc IS NULL AND related_phone_e164 IS NOT NULL");

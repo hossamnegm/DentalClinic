@@ -274,6 +274,27 @@ public sealed class DirectoryApiTests(PostgresDatabaseFixture database) : Identi
         Assert.Equal(3, profile.GetProperty("relationships").GetArrayLength()); // the ended one stays visible
         var inverse = (await staff.GetAsync($"{Patients}/{adult}/profile")).Body.RootElement.GetProperty("relatedToThisRecord");
         Assert.Equal(0, inverse.GetArrayLength());
+
+        // A family may share one phone under the same label; the same name + phone is still a duplicate.
+        AssertCode(await WriteAsync(staff, url, new { kind = "sibling", relatedName = "First Sibling Synthetic", relatedPhone = Phone(7), expectedVersion = 5 }),
+            HttpStatusCode.NoContent);
+        AssertCode(await WriteAsync(staff, url, new { kind = "sibling", relatedName = "Second Sibling Synthetic", relatedPhone = Phone(7), expectedVersion = 6 }),
+            HttpStatusCode.NoContent);
+        AssertCode(await WriteAsync(staff, url, new { kind = "sibling", relatedName = "Second Sibling Synthetic", relatedPhone = Phone(7), expectedVersion = 7 }),
+            HttpStatusCode.Conflict, "patients.relationship_conflict");
+    }
+
+    [Fact]
+    public async Task Removing_the_email_never_leaves_a_record_without_a_contact()
+    {
+        await using var world = await ArrangeAsync();
+        using var staff = await StaffAsync(world.Factory, "reception.one", ["receptionist"]);
+        var patient = IdOf(await RegisterAsync(staff, "Email Only Synthetic", email: "only@example.invalid"));
+
+        AssertCode(await staff.SendAsync(HttpMethod.Put, $"{Patients}/{patient}/demographics", new { expectedVersion = 1 }),
+            HttpStatusCode.Conflict, "patients.last_contact");
+        AssertCode(await WriteAsync(staff, $"{Patients}/{patient}/contacts", new { phone = Phone(1), expectedVersion = 1 }), HttpStatusCode.NoContent);
+        AssertCode(await staff.SendAsync(HttpMethod.Put, $"{Patients}/{patient}/demographics", new { expectedVersion = 2 }), HttpStatusCode.NoContent);
     }
 
     [Fact]
