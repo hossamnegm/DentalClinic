@@ -353,7 +353,8 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                 -- EDHR-002C record rules, in addition to tr_patients_guard (unchanged):
                 --  * a merged record's name and demographics are frozen;
                 --  * a demographic or record-status change commits only with the revision of the new version;
-                --  * the canonical pointer moves only for a record listed in a merge.
+                --  * the canonical pointer moves only as a merge listing the record dictates: to the target of an unreversed
+                --    merge, or back to the source of a reversed one.
                 CREATE FUNCTION patients.patients_directory_guard() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN
                     IF OLD.record_status = 'merged' AND NEW.record_status = 'merged'
@@ -368,7 +369,11 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         RAISE EXCEPTION 'a demographic or record status change needs its revision' USING ERRCODE = 'restrict_violation';
                     END IF;
                     IF NEW.canonical_patient_id IS DISTINCT FROM OLD.canonical_patient_id
-                       AND NOT EXISTS (SELECT 1 FROM patients.patient_merge_members m WHERE m.patient_id = NEW.id) THEN
+                       AND NOT EXISTS (
+                           SELECT 1 FROM patients.patient_merge_members mm JOIN patients.patient_merges g ON g.id = mm.merge_id
+                            WHERE mm.patient_id = NEW.id
+                              AND ((g.reversed_at_utc IS NULL AND g.target_patient_id = NEW.canonical_patient_id)
+                                OR (g.reversed_at_utc IS NOT NULL AND g.source_patient_id = NEW.canonical_patient_id))) THEN
                         RAISE EXCEPTION 'the canonical record changes only through a merge' USING ERRCODE = 'restrict_violation';
                     END IF;
                     RETURN NEW;

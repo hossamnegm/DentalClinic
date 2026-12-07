@@ -270,6 +270,38 @@ describe('EDHR-002C directory pages', () => {
     expect(element(fixture).querySelector('.profile__keeps-grant')).toBeNull();
   });
 
+  it('sums the booking summaries of a whole cluster in batches of 50, and shows unavailable when one batch fails', async () => {
+    const members = Array.from({ length: 119 }, (_, i) => ({ id: `m-${i}`, recordNumber: `P-${1000 + i}`, fullName: 'Fictional Member' }));
+    const summary = (patientId: string, upcoming: number) =>
+      ({ patientId, appointments: upcoming, upcoming, lastVisitStartUtc: null, nextAppointmentStartUtc: null, latestCreatedAtUtc: null });
+
+    for (const failSecond of [false, true]) {
+      TestBed.resetTestingModule();
+      configure({ id: 'p-1' });
+      await signIn(['patients.read', 'appointments.read']);
+      const fixture = TestBed.createComponent(AdminPatientProfilePage);
+      fixture.detectChanges();
+      http.expectOne('/api/admin/patients/p-1/profile').flush({ ...PROFILE, clusterMembers: members });
+      await settle();
+      const batches = http.match('/api/admin/appointments/patient-summaries');
+      expect(batches.map((b) => b.request.body.patientIds.length)).toEqual([50, 50, 20]);
+      batches.forEach((b, i) => {
+        // Only the last member (in the third batch) has upcoming bookings.
+        if (failSecond && i === 1) b.flush({}, { status: 503, statusText: 'Unavailable' });
+        else b.flush({ items: (b.request.body.patientIds as string[]).map((id) => summary(id, id === 'm-118' ? 2 : 0)) });
+      });
+      await settle();
+      fixture.detectChanges();
+      if (failSecond) {
+        expect(text(fixture)).toContain('ملخص المواعيد غير متاح الآن');
+        expect(text(fixture)).not.toContain('القادمة: 2');
+      } else {
+        expect(text(fixture)).toContain('القادمة: 2');
+      }
+      http.verify();
+    }
+  });
+
   it('archives with a reason and the loaded version, warning that upcoming bookings stay', async () => {
     configure({ id: 'p-1' });
     await signIn(['patients.read', 'patients.archive', 'appointments.read']);

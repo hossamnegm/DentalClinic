@@ -140,6 +140,9 @@ internal sealed class DirectorySearchLimiter : IDisposable
 /// <summary>Age from a date of birth at a clinic-local date. Feb 29 birthdays count on Feb 28 in common years.</summary>
 internal static class PatientAge
 {
+    /// <summary>The age, or null when the date of birth is after <paramref name="today"/> (never a negative age).</summary>
+    public static int? Known(DateOnly dateOfBirth, DateOnly today) => dateOfBirth > today ? null : Years(dateOfBirth, today);
+
     public static int Years(DateOnly dateOfBirth, DateOnly today)
     {
         var age = today.Year - dateOfBirth.Year;
@@ -403,8 +406,8 @@ internal static partial class PatientAdminEndpoints
             errors.Add(("phone", "Enter at least one contact: a phone or an email."));
         }
 
-        var (today, _) = await ClinicTodayAsync(policy, clock, cancellationToken);
-        var (dob, precision) = DateOfBirth(request?.DateOfBirth, request?.DobPrecision, today, errors);
+        var (today, zoneKnown) = await ClinicTodayAsync(policy, clock, cancellationToken);
+        var (dob, precision) = DateOfBirth(request?.DateOfBirth, request?.DobPrecision, today, zoneKnown, errors);
         var address = Address(request?.Address, errors);
         var acknowledged = request?.AcknowledgedCandidateIds ?? [];
         if (acknowledged.Count > PatientAdminCommands.MaxCandidates)
@@ -449,8 +452,8 @@ internal static partial class PatientAdminEndpoints
         IAccessAudit audit, CancellationToken cancellationToken)
     {
         var errors = new List<(string, string)>();
-        var (today, _) = await ClinicTodayAsync(policy, clock, cancellationToken);
-        var (dob, precision) = DateOfBirth(request?.DateOfBirth, request?.DobPrecision, today, errors);
+        var (today, zoneKnown) = await ClinicTodayAsync(policy, clock, cancellationToken);
+        var (dob, precision) = DateOfBirth(request?.DateOfBirth, request?.DobPrecision, today, zoneKnown, errors);
         var email = Email(request?.Email, errors);
         var address = Address(request?.Address, errors);
         var reason = OptionalReason(request?.Reason, errors);
@@ -599,18 +602,20 @@ internal static partial class PatientAdminEndpoints
         }
 
         // Appointments filed on the target cluster after the merge stay there; say whether any exist (Booking may be down).
-        bool? appointmentsAfter;
+        // The reversal is committed: a failure here reports "unavailable", never an error for a change that happened.
+        IReadOnlyList<PatientAppointmentSummary>? rows;
         try
         {
-            var cluster = await db.Patients.AsNoTracking().Where(p => p.CanonicalPatientId == done.PatientId).Select(p => p.Id)
-                .Take(IPatientAppointmentSummaryReader.MaxPatientsPerCall).ToListAsync(cancellationToken);
-            var rows = await summaries.GetAsync(cluster, clock.GetUtcNow().UtcDateTime, cancellationToken);
-            appointmentsAfter = rows.Any(r => r.LatestCreatedAtUtc > done.MergedAtUtc);
+            var cluster = await db.Patients.AsNoTracking().Where(p => p.CanonicalPatientId == done.PatientId).OrderBy(p => p.Id).Select(p => p.Id)
+                .ToListAsync(cancellationToken);
+            rows = await ClusterSummariesAsync(cluster, summaries, clock.GetUtcNow().UtcDateTime, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            appointmentsAfter = null;
+            rows = null;
         }
+
+        var appointmentsAfter = rows?.Any(r => r.LatestCreatedAtUtc > done.MergedAtUtc);
 
         return TypedResults.Ok(new MergeReversalResponse(done.MergeId!.Value, done.PatientId!.Value, done.LaterTargetChanges, appointmentsAfter));
     }
@@ -731,7 +736,7 @@ internal static partial class PatientAdminEndpoints
         string? PrimaryPhone, Guid CanonicalPatientId, int Version, string SearchKey)
     {
         public DirectoryItemDto ToDto(DateOnly? today) => new(Id, RecordNumber, FullName, RecordStatus, IdentityStatus,
-            DateOfBirth is { } dob && today is { } t ? PatientAge.Years(dob, t) : null, DobPrecision, PrimaryPhone, CanonicalPatientId, Version);
+            DateOfBirth is { } dob && today is { } t ? PatientAge.Known(dob, t) : null, DobPrecision, PrimaryPhone, CanonicalPatientId, Version);
     }
 
     private static async Task<List<DirectoryRow>> DirectoryRowsAsync(
@@ -794,8 +799,8 @@ internal static partial class PatientAdminEndpoints
             : null;
         var activated = await db.IdentityMarkers.AnyAsync(m => m.Marker == IdentityMarkerNames.PhoneSharingActivation, cancellationToken);
         var (today, zoneKnown) = await ClinicTodayAsync(policy, clock, cancellationToken);
-        int? age = patient.DateOfBirth is { } dob && zoneKnown ? PatientAge.Years(dob, today) : null;
-        var ageStatus = patient.DateOfBirth is null ? "unknown" : zoneKnown ? "known" : "unavailable";
+        int? age = patient.DateOfBirth is { } dob && zoneKnown ? PatientAge.Known(dob, today) : null;
+        var ageStatus = patient.DateOfBirth is null ? "unknown" : age is null ? "unavailable" : "known";
 
         return new PatientProfileDto(
             ToDto(patient, age),
@@ -833,20 +838,37 @@ internal static partial class PatientAdminEndpoints
         PatientProfileDto profile, IPatientAppointmentSummaryReader summaries, TimeProvider clock, CancellationToken cancellationToken)
     {
         List<Guid> cluster = [profile.Patient.Id, .. profile.ClusterMembers.Select(m => m.Id)];
-        PatientAppointmentSummary? total;
+        var rows = await ClusterSummariesAsync(cluster, summaries, clock.GetUtcNow().UtcDateTime, cancellationToken);
+        return new MergeSideDto(profile, cluster, rows is null ? null : TotalOf(profile.Patient.Id, rows)); // null: "unavailable", never "none"
+    }
+
+    /// <summary>
+    /// Booking facts of EVERY record of a cluster, in batches of Booking's per-call limit, all at one "now". Null when any
+    /// batch fails: a partial answer is never presented as the whole cluster's.
+    /// </summary>
+    internal static async Task<IReadOnlyList<PatientAppointmentSummary>?> ClusterSummariesAsync(
+        IReadOnlyList<Guid> cluster, IPatientAppointmentSummaryReader summaries, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        var rows = new List<PatientAppointmentSummary>(cluster.Count);
         try
         {
-            var rows = await summaries.GetAsync([.. cluster.Take(IPatientAppointmentSummaryReader.MaxPatientsPerCall)], clock.GetUtcNow().UtcDateTime, cancellationToken);
-            total = new PatientAppointmentSummary(profile.Patient.Id, rows.Sum(r => r.Appointments), rows.Sum(r => r.Upcoming),
-                rows.Max(r => r.LastVisitStartUtc), rows.Min(r => r.NextAppointmentStartUtc), rows.Max(r => r.LatestCreatedAtUtc));
+            foreach (var batch in cluster.Distinct().Chunk(IPatientAppointmentSummaryReader.MaxPatientsPerCall))
+            {
+                rows.AddRange(await summaries.GetAsync(batch, nowUtc, cancellationToken));
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            total = null; // "unavailable", never "none"
+            return null;
         }
 
-        return new MergeSideDto(profile, cluster, total);
+        return rows;
     }
+
+    /// <summary>One summary for a whole cluster: counts add up, the last visit is the latest, the next one the earliest.</summary>
+    internal static PatientAppointmentSummary TotalOf(Guid patientId, IReadOnlyList<PatientAppointmentSummary> rows) =>
+        new(patientId, rows.Sum(r => r.Appointments), rows.Sum(r => r.Upcoming), rows.Max(r => r.LastVisitStartUtc),
+            rows.Min(r => r.NextAppointmentStartUtc), rows.Max(r => r.LatestCreatedAtUtc));
 
     /// <summary>The clinic-local date (booking policy zone), or the UTC date with <c>false</c> when the zone is unavailable.</summary>
     private static async Task<(DateOnly Today, bool ZoneKnown)> ClinicTodayAsync(IBookingPolicyReader policy, TimeProvider clock, CancellationToken cancellationToken)
@@ -868,7 +890,14 @@ internal static partial class PatientAdminEndpoints
         return (DateOnly.FromDateTime(now.UtcDateTime), false);
     }
 
-    private static (DateOnly? Date, string? Precision) DateOfBirth(string? value, string? precision, DateOnly today, List<(string, string)> errors)
+    /// <summary>
+    /// Validates an optional date of birth against the clinic-local date. Without the clinic zone, <paramref name="today"/>
+    /// is the UTC date and only dates up to the day before it are accepted (every zone's local date is at least the UTC date
+    /// minus one),
+    /// so no future date is ever stored and nothing is guessed.
+    /// </summary>
+    internal static (DateOnly? Date, string? Precision) DateOfBirth(
+        string? value, string? precision, DateOnly today, bool zoneKnown, List<(string, string)> errors)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -881,10 +910,15 @@ internal static partial class PatientAdminEndpoints
         }
 
         if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
-            || date < new DateOnly(1900, 1, 1) || date > today.AddDays(1))
+            || date < new DateOnly(1900, 1, 1) || date > today)
         {
-            // One day of tolerance covers a clinic zone ahead of UTC when the zone is unavailable.
             errors.Add(("dateOfBirth", "dateOfBirth must be a real date (yyyy-MM-dd) from 1900-01-01, not in the future."));
+            return (null, null);
+        }
+
+        if (!zoneKnown && date > today.AddDays(-1))
+        {
+            errors.Add(("dateOfBirth", "The clinic time zone is unavailable, so a date of birth this recent cannot be checked now. Try again later or leave it empty."));
             return (null, null);
         }
 

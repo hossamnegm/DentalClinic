@@ -676,15 +676,22 @@ DEC-033 — EDHR-002C nonclinical patient directory (Issue #47, implements #44).
 - **Technical choices:** search by `POST` body only; Arabic folding by a database function into a generated
   `search_name` (stored names unchanged) with `pg_trgm`; keyset paging ≤ 50, no total; per-staff in-process rate limit
   (default 30/min, configurable `Patients:Directory`, a technical default, not a policy); registration needs a name and a
-  phone or email, uses a per-staff `Idempotency-Key`, the 002B per-phone lock and no-sharing rule, a name advisory lock,
-  and re-evaluates up to 20 duplicate candidates in its transaction against the exact acknowledged ids; registration
+  phone or email, uses a per-staff `Idempotency-Key`, the 002B per-phone lock and no-sharing rule, advisory locks on the
+  phone's last six digits and the date of birth (the keys a similar-name candidate rule shares, so concurrent
+  registrations under different spellings see each other), and re-evaluates up to 20 duplicate candidates in its
+  transaction: the acknowledged ids must equal the current candidates exactly (none missing, none extra); registration
   adds a contact, never a grant; ending a contact never revokes a grant on the same number (the 002B revocation does),
   and the profile lists every self-service number that is not an active contact. Demographics, contacts, relationships and status changes append a revision in the same
   transaction (database-enforced). Relationships are labels (`guardian` included) with no access effect. Archive
   changes only the status. Merge: one global advisory lock serializes merges and reversals, rows locked `FOR UPDATE`
-  in ascending id order, expected versions, only canonical pointers and the source status change; no appointment,
+  in ascending id order, expected versions, only canonical pointers and the source status change (the database moves a
+  pointer only to the target of an unreversed merge listing the record, or back to the source of a reversed one); no appointment,
   subject, proof, receipt, grant, contact or history row moves; append-only merge history; the latest merge into a
   still-canonical target is reversible and lists rows the target gained since.
+- **Dates and summaries (architect review of `4308aa4`):** a date of birth is never after the clinic-local date; when the
+  clinic zone is unavailable only dates before the UTC date are accepted, and an age is never negative (null instead).
+  Booking summaries of a merged cluster cover every record in batches of 50; if any batch fails the whole summary is
+  "unavailable", never a partial total.
 - **Booking on special records:** archived — books and self-serves as before; merged — no new staff booking, contact,
   grant, relationship or online booking under it (`409 patients.record_merged` with the canonical id for staff; the
   public booking is refused with the existing `verification_required` answer, and resolving the OTP to the merged

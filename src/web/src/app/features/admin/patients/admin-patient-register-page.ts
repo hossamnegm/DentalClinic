@@ -119,7 +119,7 @@ export class AdminPatientRegisterPage {
       const found = candidatesOf(failure);
       if (found) {
         // Exactly these must be acknowledged; a candidate that appeared meanwhile comes back here again.
-        this.candidates.set(found);
+        this.candidates.set(found.length ? found : null);
         this.acknowledged.set(false);
       }
 

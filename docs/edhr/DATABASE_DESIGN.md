@@ -283,7 +283,8 @@ New tables: `patient_revisions` (PK `(patient_id, version)`, action list, jsonb 
 `(staff_account_id, key)`, SHA-256 fingerprint). Indexes: GIN `pg_trgm` on `search_name` and on active
 `contact_points.value`; `(search_name, id)` for keyset; `(date_of_birth)`; `(created_at_utc, id)`;
 `(updated_at_utc, id)`. Triggers: a demographic or record-status change commits only with the revision of its new
-version; a merged record's name and demographics are frozen; the canonical pointer moves only for a merge member; no
+version; a merged record's name and demographics are frozen; the canonical pointer moves only to the target of an unreversed merge listing the record, or back to the source of a
+reversed one; no
 contact, grant or relationship is inserted under a merged record (share lock on the record row); revisions, merge
 members and registration keys are append-only (also `TRUNCATE`); merges change only by their one reversal;
 relationships only end or move their primary flag. `pg_trgm` needs `CREATE EXTENSION` rights. `Down` (one

@@ -102,8 +102,18 @@ internal sealed partial class PatientAdminCommands
                 await PatientChannelLock.AcquireAsync(db, phone, cancellationToken);
             }
 
-            // Concurrent registrations of the same normalized name see each other's commit (similar names are not locked).
-            await AdvisoryLockAsync(db, "patients.registration-name:" + PatientNameNormalizer.Normalize(command.FullName).ToLowerInvariant(), cancellationToken);
+            // Every candidate rule needs a shared key besides a SIMILAR name: the phone (locked above), its last digits, or
+            // the date of birth. Locking those keys (always in this order) makes concurrent registrations that could match
+            // each other, even under different spellings, run one after the other and see each other's commit.
+            if (command.Phone is { } suffixed)
+            {
+                await AdvisoryLockAsync(db, "patients.registration-suffix:" + suffixed[^PhoneSuffixDigits..], cancellationToken);
+            }
+
+            if (command.DateOfBirth is { } born)
+            {
+                await AdvisoryLockAsync(db, "patients.registration-dob:" + born.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), cancellationToken);
+            }
 
             if (command.Phone is { } held && !await IsActivatedAsync(db, cancellationToken) && await PhoneHeldAsync(db, held, null, cancellationToken))
             {
@@ -111,8 +121,10 @@ internal sealed partial class PatientAdminCommands
             }
 
             // Evaluated inside the transaction, after the locks: a candidate that appeared since is returned again.
+            // The acknowledgement must name exactly the current candidates: none missing, none extra or stale. With no
+            // candidate left there is nothing to acknowledge.
             var candidates = await CandidatesAsync(db, command.FullName, command.Phone, command.DateOfBirth, cancellationToken);
-            if (candidates.Any(c => !command.AcknowledgedCandidateIds.Contains(c.Id)))
+            if (candidates.Count > 0 && !candidates.Select(c => c.Id).ToHashSet().SetEquals(command.AcknowledgedCandidateIds))
             {
                 outcome.Candidates = candidates;
                 return PatientCommandFailure.DuplicateCandidates;

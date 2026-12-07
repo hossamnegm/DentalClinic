@@ -22,6 +22,9 @@ import {
 } from './directory-api';
 import { IDENTITY_STATUS_LABEL, PATIENTS_URL, isVersionConflict, patientProblemText } from './patients-api';
 
+/** Booking's per-call limit for patient summaries. */
+const SUMMARY_BATCH = 50;
+
 type Action = 'demographics' | 'contact' | 'end-contact' | 'relationship' | 'end-relationship' | 'archive' | 'reactivate' | 'reverse';
 
 /**
@@ -444,10 +447,15 @@ export class AdminPatientProfilePage {
     if (!this.auth.can('appointments.read')) return;
     this.summaryState.set('loading');
     try {
-      const ids = [profile.patient.id, ...profile.clusterMembers.map((m) => m.id)].slice(0, 50);
-      const response = await firstValueFrom(this.http.post<{ items: AppointmentSummary[] }>(PATIENT_SUMMARIES_URL, { patientIds: ids }));
+      // Every record of the cluster, in batches of Booking's per-call limit; one failed batch makes it all unavailable.
+      const ids = [profile.patient.id, ...profile.clusterMembers.map((m) => m.id)];
+      const batches: string[][] = [];
+      for (let i = 0; i < ids.length; i += SUMMARY_BATCH) batches.push(ids.slice(i, i + SUMMARY_BATCH));
+      const responses = await Promise.all(
+        batches.map((patientIds) => firstValueFrom(this.http.post<{ items: AppointmentSummary[] }>(PATIENT_SUMMARIES_URL, { patientIds }))),
+      );
       if (request !== this.request) return;
-      const items = response.items;
+      const items = responses.flatMap((r) => r.items);
       const latest = (values: (string | null)[], pick: (a: string, b: string) => string) =>
         values.filter((v): v is string => v !== null).reduce<string | null>((acc, v) => (acc === null ? v : pick(acc, v)), null);
       this.summary.set({
