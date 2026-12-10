@@ -140,8 +140,15 @@ public sealed class IdentityRuleTests
             Assert.All(added, permission => Assert.Contains(permission, RolePermissions.For(role)));
         }
 
-        Assert.DoesNotContain(StaffPermissions.All, p => p.StartsWith("clinical", StringComparison.Ordinal)
-                                                         || p is "patients.write" or "patients.archive" or "patients.merge");
+        Assert.DoesNotContain(StaffPermissions.All, p => p.StartsWith("clinical", StringComparison.Ordinal));
+
+        // EDHR-002C (OD-AUTH-05): the owner alone gets none of the directory permissions; merge is doctor-only.
+        string[] directory = [StaffPermissions.PatientsWrite, StaffPermissions.PatientsArchive, StaffPermissions.PatientsMerge];
+        Assert.Empty(RolePermissions.For(StaffRoles.Owner).Intersect(directory));
+        Assert.Equal([StaffRoles.Doctor], StaffRoles.All.Where(r => RolePermissions.For(r).Contains(StaffPermissions.PatientsMerge)));
+        Assert.Equal([StaffRoles.ClinicAdmin, StaffRoles.Doctor],
+            StaffRoles.All.Where(r => RolePermissions.For(r).Contains(StaffPermissions.PatientsArchive)).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(StaffPermissions.PatientsArchive, RolePermissions.For(StaffRoles.Receptionist));
         Assert.DoesNotContain(StaffPermissions.AppointmentsManage, RolePermissions.For(StaffRoles.Doctor)); // lookup grants no booking
     }
 

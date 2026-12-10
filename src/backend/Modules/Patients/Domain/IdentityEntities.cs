@@ -58,6 +58,12 @@ internal static class ReviewSignals
 
     /// <summary>A first online booking of a phone that other records hold as a contact only.</summary>
     public const string ContactOnlyRecord = "contact_only_record";
+
+    /// <summary>EDHR-002C: the phone's only granted record was merged (no new booking is filed under it).</summary>
+    public const string MergedRecord = "merged_record";
+
+    /// <summary>EDHR-002C: after activation, every granted record of the phone is merged or quarantined.</summary>
+    public const string MergedOnly = "merged_only";
 }
 
 internal static class ReviewStatuses

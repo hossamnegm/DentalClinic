@@ -211,6 +211,11 @@ internal sealed class ApplicationRollbackCheck(NpgsqlDataSource dataSource, Time
         ("every_proof_expired", "Every verification and management proof has expired (an older build checks no grant)",
             "SELECT (SELECT count(*) FROM patients.verification_proofs WHERE expires_at_utc > @now) " +
             "+ (SELECT count(*) FROM patients.management_proofs WHERE expires_at_utc > @now)"),
+        // EDHR-002C: an older build ignores record status, merges and the directory history.
+        ("no_directory_write", "No EDHR-002C registration, revision, relationship, archive or merge exists (an older build ignores them)",
+            "SELECT (SELECT count(*) FROM patients.patient_revisions) + (SELECT count(*) FROM patients.patient_relationships) " +
+            "+ (SELECT count(*) FROM patients.patient_merges) + (SELECT count(*) FROM patients.patient_registration_keys) " +
+            "+ (SELECT count(*) FROM patients.patients WHERE record_status <> 'active')"),
     ];
 
     public async Task<IReadOnlyList<RollbackCondition>> CheckAsync(CancellationToken cancellationToken)

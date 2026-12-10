@@ -57,7 +57,12 @@ internal sealed class PublicIdentityResolver(PatientsDbContext db, IOptions<Iden
         {
             // A second record is not allowed yet (the database enforces one active grant per phone).
             var sole = granted[0].Patient;
-            if (sole.IdentityStatus == IdentityStatuses.Quarantined)
+            if (sole.IsMerged)
+            {
+                // EDHR-002C: booking under a merged record is refused (PatientChannelAuthority); staff are told why.
+                await FlagAsync(sole.Id, ReviewKinds.LegacyAmbiguous, ReviewSignals.MergedRecord, phoneE164, fullName, normalized, nowUtc, cancellationToken);
+            }
+            else if (sole.IdentityStatus == IdentityStatuses.Quarantined)
             {
                 await FlagAsync(sole.Id, ReviewKinds.LegacyAmbiguous, ReviewSignals.QuarantinedRecord, phoneE164, fullName, normalized, nowUtc, cancellationToken);
             }
@@ -70,7 +75,7 @@ internal sealed class PublicIdentityResolver(PatientsDbContext db, IOptions<Iden
             return sole.Id;
         }
 
-        var eligible = granted.Where(g => g.Patient.IdentityStatus != IdentityStatuses.Quarantined).ToList();
+        var eligible = granted.Where(g => g.Patient.IdentityStatus != IdentityStatuses.Quarantined && !g.Patient.IsMerged).ToList();
         var matches = eligible.Where(Matches).ToList();
         if (matches.Count == 1)
         {
@@ -99,7 +104,8 @@ internal sealed class PublicIdentityResolver(PatientsDbContext db, IOptions<Iden
         }
         else
         {
-            signal = eligible.Count == 0 ? ReviewSignals.QuarantinedOnly : ReviewSignals.NoMatch;
+            signal = eligible.Count > 0 ? ReviewSignals.NoMatch
+                : granted.Any(g => g.Patient.IsMerged) ? ReviewSignals.MergedOnly : ReviewSignals.QuarantinedOnly;
         }
 
         var created = await CreateAsync(phoneE164, fullName, IdentityStatuses.Provisional, nowUtc, cancellationToken);

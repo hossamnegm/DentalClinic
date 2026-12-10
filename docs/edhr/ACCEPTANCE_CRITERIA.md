@@ -48,9 +48,24 @@ matches `FR-<area>-<n>`. Every API criterion also asserts the stable status + `c
 | AC-PAT-09 | Merge moves no row; canonical cluster reads both; new records and demographic edits on the source refused, amendments keep the origin id; grants not widened (negative self-service test); concurrent opposite merges: one wins, no cycle; reversal restores clustering and lists later records; non-doctor → 403 | I, A, C |
 | AC-PAT-10 | Every change appends a revision with actor; reason required for verified identity fields; history immutable | I, A |
 
+**EDHR-002C status (Issue #47, DEC-033): nonclinical part implemented, awaiting independent review.** Tests:
+`DirectoryApiTests`, `DirectoryMergeTests`, `DirectoryConcurrencyTests`, `DirectoryRemediationTests`, `DirectoryMigrationTests` (real PostgreSQL), `StaffAuthorizationTests`
+(route × permission), `directory-pages.spec.ts` (Angular). Deferred and **not passed**:
+
+- To 002C-V (OD-PAT-02, OD-LEG-02): AC-PAT-03 "verified record cannot drop DOB/sex", AC-PAT-10 "reason required for
+  verified identity fields" (no record can be verified; a reason is optional on demographics and required for ending a
+  contact or relationship, archive, reactivate, merge and reversal), AC-PAT-04 guardian legal authority, AC-IDN-05
+  verification.
+- To 003: AC-PAT-06 "doctor-only encounter date"; AC-PAT-09 "amendments keep the origin id" (no clinical rows exist).
+- AC-PAT-06 "estimated flagged": the age is returned with `dobPrecision`; the UI labels an estimated age.
+- Not built: sex and occupation fields (OD-PAT-02, OD-PAT-03), browser end-to-end journeys (no browser test tooling in
+  the repository; route guards and pages are covered by Angular unit tests only).
+
+Merge-dependent no-widening (AC-IDN-06 "merge widens nothing") is covered by `DirectoryMergeTests`.
+
 ## 4. Identity (EDHR-002B)
 
-Merge-dependent parts (AC-IDN-06 "merge widens nothing") are **deferred to 002C** with merging.
+Merge-dependent parts (AC-IDN-06 "merge widens nothing") were deferred to 002C and are covered there (Issue #47).
 
 | Id | Criteria | Level |
 |---|---|---|
@@ -59,7 +74,7 @@ Merge-dependent parts (AC-IDN-06 "merge widens nothing") are **deferred to 002C*
 | AC-IDN-03 | Matrix of IDENTITY §3 before and after activation; no rename in any case; responses identical (shape, status) across cases; 20 concurrent verifications of one phone+name create one record; quarantined case behaves as specified | A, I, C |
 | AC-IDN-04 | ≤ 1 holder without `patientId` behaves as today; ≥ 2 → `409 patients.selection_required` without names; historic fingerprint vectors unchanged; selected record gets no grant unless requested with permission | A, I |
 | AC-IDN-05 (002B) | Subject assignment only while `confirmed`/`checked_in`, reason when it differs, append-only, record not quarantined; booking `patient_id`, reference, proof and status history never change; concurrent status change vs subject change serializes; legacy bookings show "subject unconfirmed"; administrative name correction (versioned, in-person confirmation, protected evidence), quarantine and review queue; **no** `verified` status can be set | A, I, C |
-| AC-IDN-05 (**deferred to 002C**, not passed) | Verification records method, DOB, sex and actor | A, I |
+| AC-IDN-05 (**deferred to 002C-V**, not passed) | Verification records method, DOB, sex and actor | A, I |
 | AC-IDN-05 (**deferred to 003**, not passed) | Clinical write on an unverified record → 409 | A, I |
 | AC-IDN-06 | R5–R9, R18, R19: legacy booking and pre-migration proof work; proof older than a grant gains nothing; revoked grant → 404 / cannot book; committed replays still answer the committing proof, even expired or revoked; another proof gets a cancellation receipt only with a current grant (proposed, Issue #41); A cannot see B's booking with shared phone but wrong reference; merge widens nothing | A, I, C |
 | AC-IDN-07 | Phone change is atomic; old phone loses access immediately; new phone manages old bookings; recycled-number holder gets a new record and sees nothing; revoke vs cancel race is deterministic | I, A, C |

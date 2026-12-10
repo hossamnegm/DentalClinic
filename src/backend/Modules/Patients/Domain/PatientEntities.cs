@@ -10,6 +10,20 @@ internal enum PatientRegistrationSource
     Staff = 2,
 }
 
+/// <summary>EDHR-002C record lifecycle. Archive hides from default search only; merged points at a canonical record.</summary>
+internal static class RecordStatuses
+{
+    public const string Active = "active";
+    public const string Archived = "archived";
+    public const string Merged = "merged";
+}
+
+internal static class DobPrecisions
+{
+    public const string Exact = "exact";
+    public const string Estimated = "estimated";
+}
+
 /// <summary>
 /// One person's record (EDHR-002B). The id and record number are immutable. A phone does not identify a person:
 /// self-service rights come from <see cref="ChannelGrant"/> rows, reachability from <see cref="ContactPoint"/> rows.
@@ -62,12 +76,43 @@ internal sealed class Patient
     /// <summary>One of <see cref="IdentityStatuses"/>.</summary>
     public string IdentityStatus { get; private set; } = IdentityStatuses.Unverified;
 
-    /// <summary>Always the record itself in EDHR-002B (merging is a later slice).</summary>
+    /// <summary>The record itself, unless merged (EDHR-002C): then the root of the cluster it was merged into.</summary>
     public Guid CanonicalPatientId { get; private set; }
 
     public int Version { get; private set; } = 1;
 
+    // ---- EDHR-002C nonclinical demographics (OD-PAT-03). All optional; unknown stays unknown. ----
+
+    /// <summary>Date of birth when known. Never invented; no age, sex or legal status is derived from it for access.</summary>
+    public DateOnly? DateOfBirth { get; private set; }
+
+    /// <summary><see cref="DobPrecisions"/>; set exactly when <see cref="DateOfBirth"/> is.</summary>
+    public string? DobPrecision { get; private set; }
+
+    /// <summary>Syntax-checked only; never used to send anything.</summary>
+    public string? Email { get; private set; }
+
+    public string? Address { get; private set; }
+
+    /// <summary>One of <see cref="RecordStatuses"/>.</summary>
+    public string RecordStatus { get; private set; } = RecordStatuses.Active;
+
+    public bool IsMerged => RecordStatus == RecordStatuses.Merged;
+
     public void MoveAnchor(string? phoneE164) => PhoneE164 = phoneE164;
+
+    public void SetDemographics(DateOnly? dateOfBirth, string? dobPrecision, string? email, string? address)
+    {
+        DateOfBirth = dateOfBirth;
+        DobPrecision = dateOfBirth is null ? null : dobPrecision;
+        Email = email;
+        Address = address;
+    }
+
+    public void SetRecordStatus(string status) => RecordStatus = status;
+
+    /// <summary>Merge bookkeeping only (the database checks merged ⇔ canonical ≠ id).</summary>
+    public void PointCanonicalAt(Guid canonicalPatientId) => CanonicalPatientId = canonicalPatientId;
 
     /// <summary>Marks one administrative change: the version that stale checks compare.</summary>
     public void Touch(DateTime nowUtc)

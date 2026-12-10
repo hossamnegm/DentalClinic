@@ -31,10 +31,12 @@ internal sealed class PatientChannelAuthority(IServiceProvider services) : IPati
 
     /// <summary>
     /// After phone-sharing activation no new booking attaches to a quarantined record (before it, the sole record still
-    /// books, as approved). The row lock re-reads a concurrent quarantine and makes a later one wait for this commit.
+    /// books, as approved). EDHR-002C: no new booking ever attaches to a merged record (its grants are neither copied nor
+    /// widened to the canonical record; staff use the explicit grant workflow). An archived record books as before. The
+    /// row lock re-reads a concurrent quarantine or merge and makes a later one wait for this commit.
     /// </summary>
     private const string BookableRecordSql =
-        "SELECT p.id FROM patients.patients p WHERE p.id = @patient AND (p.identity_status <> 'quarantined' " +
+        "SELECT p.id FROM patients.patients p WHERE p.id = @patient AND p.record_status <> 'merged' AND (p.identity_status <> 'quarantined' " +
         "OR NOT EXISTS (SELECT 1 FROM patients.identity_markers WHERE marker = 'phone_sharing_activation')) FOR SHARE OF p";
 
     public async Task<bool> MayBookAsync(Guid verificationProofId, Guid patientId, DbTransaction transaction, CancellationToken cancellationToken)

@@ -75,6 +75,10 @@ internal static class BookingProblems
         DentalClinic.Modules.Patients.Contracts.StaffPatientOutcome.RecordQuarantined =>
             Problem(StatusCodes.Status409Conflict, "patients.record_quarantined", "Record is quarantined.",
                 "No new phone access can be granted to a quarantined record."),
+        // EDHR-002C: nothing new is filed under a merged record; staff book its canonical record instead.
+        DentalClinic.Modules.Patients.Contracts.StaffPatientOutcome.RecordMerged =>
+            Problem(StatusCodes.Status409Conflict, "patients.record_merged", "Record was merged.",
+                "This record was merged into another record. Look up the phone or record number and choose the current record."),
         _ => throw new ArgumentOutOfRangeException(nameof(reason)),
     };
 

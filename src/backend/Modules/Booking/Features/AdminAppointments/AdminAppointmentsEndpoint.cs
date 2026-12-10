@@ -153,6 +153,7 @@ internal static class AdminAppointmentsEndpoint
             .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.AppointmentsRead));
         AppointmentCommandEndpoints.Map(admin); // MVP-006: status / cancel / reschedule (+ reschedule-options)
         AppointmentSubjectEndpoint.Map(admin);  // EDHR-002B: POST /appointments/{reference}/subject
+        PatientAppointmentSummaryEndpoint.Map(admin); // EDHR-002C: POST /appointments/patient-summaries
     }
 
     internal static async Task<Results<Ok<AdminAppointmentPage>, ProblemHttpResult>> ListAsync(

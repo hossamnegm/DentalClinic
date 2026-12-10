@@ -9,7 +9,8 @@ namespace DentalClinic.Api.Tests;
 /// Pins the API surface. There is no catalog write endpoint and no public patient search or booking lookup. The only
 /// public writes are the patient OTP endpoints and the verified, idempotent booking command (MVP-004). The admin API
 /// (MVP-005/006) is authentication, appointment reads and the staff status/cancel/reschedule commands (DEC-019): no
-/// catalog or schedule mutation, no registration, no role assignment.
+/// catalog or schedule mutation, no public registration, no role assignment. EDHR-002C (Issue #47) adds the staff patient
+/// directory (search by POST body, registration, profile, relationships, archive, merge) and batched patient summaries.
 /// Any new endpoint has to be added here deliberately.
 /// </summary>
 public sealed class ApiSurfaceTests
@@ -43,9 +44,12 @@ public sealed class ApiSurfaceTests
                 "GET /api/admin/calendar/blocks",
                 "GET /api/admin/doctors",
                 "GET /api/admin/doctors/{id}/schedule",
+                "GET /api/admin/patients/recent",
                 "GET /api/admin/patients/review-cases",
                 "GET /api/admin/patients/{patientId:guid}",
                 "GET /api/admin/patients/{patientId:guid}/name-revisions",
+                "GET /api/admin/patients/{patientId:guid}/profile",
+                "GET /api/admin/patients/{patientId:guid}/revisions",
                 "GET /api/admin/reports/appointments",
                 "GET /api/admin/services",
                 "GET /api/availability",
@@ -53,6 +57,7 @@ public sealed class ApiSurfaceTests
                 "GET /api/doctors",
                 "GET /api/services",
                 "POST /api/admin/appointments",
+                "POST /api/admin/appointments/patient-summaries",
                 "POST /api/admin/appointments/{reference}/cancel",
                 "POST /api/admin/appointments/{reference}/reschedule",
                 "POST /api/admin/appointments/{reference}/status",
@@ -66,13 +71,24 @@ public sealed class ApiSurfaceTests
                 "POST /api/admin/doctors/{id}/closures",
                 "POST /api/admin/doctors/{id}/deactivate",
                 "POST /api/admin/doctors/{id}/working-hours",
+                "POST /api/admin/patients/",
                 "POST /api/admin/patients/lookup",
+                "POST /api/admin/patients/merge-preview",
+                "POST /api/admin/patients/merges",
+                "POST /api/admin/patients/merges/{mergeId:guid}/reversal",
                 "POST /api/admin/patients/phone-reassignment",
                 "POST /api/admin/patients/review-cases/{caseId:guid}/resolution",
+                "POST /api/admin/patients/search",
+                "POST /api/admin/patients/{patientId:guid}/archive",
+                "POST /api/admin/patients/{patientId:guid}/contacts",
+                "POST /api/admin/patients/{patientId:guid}/contacts/{contactId:guid}/end",
                 "POST /api/admin/patients/{patientId:guid}/name-correction",
                 "POST /api/admin/patients/{patientId:guid}/phone-change",
                 "POST /api/admin/patients/{patientId:guid}/phone-revocation",
                 "POST /api/admin/patients/{patientId:guid}/quarantine",
+                "POST /api/admin/patients/{patientId:guid}/reactivate",
+                "POST /api/admin/patients/{patientId:guid}/relationships",
+                "POST /api/admin/patients/{patientId:guid}/relationships/{relationshipId:guid}/end",
                 "POST /api/admin/services",
                 "POST /api/admin/services/{id}/activate",
                 "POST /api/admin/services/{id}/deactivate",
@@ -87,6 +103,7 @@ public sealed class ApiSurfaceTests
                 "PUT /api/admin/doctors/{id}/closures/{closureId}",
                 "PUT /api/admin/doctors/{id}/services/{serviceId}",
                 "PUT /api/admin/doctors/{id}/working-hours/{hoursId}",
+                "PUT /api/admin/patients/{patientId:guid}/demographics",
                 "PUT /api/admin/services/{id}",
             ],
             apiEndpoints);

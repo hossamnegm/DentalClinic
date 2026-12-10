@@ -36,6 +36,20 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
 
     public DbSet<ChannelChange> ChannelChanges => Set<ChannelChange>();
 
+    // EDHR-002C (M4 PatientDirectoryFoundation).
+    public const int MaxEmailLength = 254;
+    public const int MaxAddressLength = 300;
+
+    public DbSet<PatientRevision> PatientRevisions => Set<PatientRevision>();
+
+    public DbSet<PatientRelationship> PatientRelationships => Set<PatientRelationship>();
+
+    public DbSet<PatientMerge> PatientMerges => Set<PatientMerge>();
+
+    public DbSet<PatientMergeMember> PatientMergeMembers => Set<PatientMergeMember>();
+
+    public DbSet<PatientRegistrationKey> PatientRegistrationKeys => Set<PatientRegistrationKey>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
@@ -50,11 +64,17 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
                 // MVP-010: a staff-entered patient names its staff account; an OTP-created one names none.
                 t.HasCheckConstraint("ck_patients_registration",
                     "(registered_via = 'otp' AND registered_by_staff_id IS NULL) OR (registered_via = 'staff' AND registered_by_staff_id IS NOT NULL)");
-                // EDHR-002B: no "verified" status exists before EDHR-002C, and every record is its own canonical record.
+                // No "verified" status: formal verification is a later, separately gated sub-slice (OD-PAT-02).
                 t.HasCheckConstraint("ck_patients_identity_status", $"identity_status IN ({InList(IdentityStatuses.Unverified, IdentityStatuses.Provisional, IdentityStatuses.Quarantined)})");
-                t.HasCheckConstraint("ck_patients_canonical_self", "canonical_patient_id = id");
+                // EDHR-002C: a record is its own canonical record unless it is merged.
+                t.HasCheckConstraint("ck_patients_canonical", "(record_status = 'merged') = (canonical_patient_id <> id)");
+                t.HasCheckConstraint("ck_patients_record_status", $"record_status IN ({InList(RecordStatuses.Active, RecordStatuses.Archived, RecordStatuses.Merged)})");
                 t.HasCheckConstraint("ck_patients_version", "version >= 1");
                 t.HasCheckConstraint("ck_patients_record_number", "record_number ~ '^P-[0-9]{7,}$'");
+                t.HasCheckConstraint("ck_patients_dob",
+                    $"(date_of_birth IS NULL AND dob_precision IS NULL) OR (date_of_birth >= DATE '1900-01-01' AND dob_precision IS NOT NULL AND dob_precision IN ({InList(DobPrecisions.Exact, DobPrecisions.Estimated)}))");
+                t.HasCheckConstraint("ck_patients_email", $"email IS NULL OR (char_length(email) BETWEEN 3 AND {MaxEmailLength} AND email ~ '^[^@\\s]+@[^@\\s]+$')");
+                t.HasCheckConstraint("ck_patients_address", $"address IS NULL OR char_length(btrim(address)) BETWEEN 1 AND {MaxAddressLength}");
             });
             patient.HasKey(p => p.Id);
             patient.Property(p => p.Id).ValueGeneratedNever();
@@ -71,6 +91,114 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
             patient.Property(p => p.UpdatedAtUtc).HasColumnType("timestamp with time zone");
             patient.Property(p => p.RegisteredVia).HasConversion(RegistrationConverter).HasMaxLength(16).IsRequired();
             patient.HasIndex(p => p.PhoneE164).IsUnique(); // legacy anchor: at most one record per phone
+            patient.Property(p => p.DobPrecision).HasMaxLength(16);
+            patient.Property(p => p.Email).HasMaxLength(MaxEmailLength);
+            patient.Property(p => p.Address).HasMaxLength(MaxAddressLength);
+            // The database default marks rows inserted by an earlier build as active.
+            patient.Property(p => p.RecordStatus).HasMaxLength(16).IsRequired().HasDefaultValue(RecordStatuses.Active);
+            patient.HasIndex(p => p.DateOfBirth).HasDatabaseName("ix_patients_date_of_birth");
+            patient.HasIndex(p => new { p.CreatedAtUtc, p.Id }).HasDatabaseName("ix_patients_created_at_utc_id");
+            patient.HasIndex(p => new { p.UpdatedAtUtc, p.Id }).HasDatabaseName("ix_patients_updated_at_utc_id");
+            // search_name (a stored generated column) and its pg_trgm index are created in raw SQL by
+            // PatientDirectoryFoundation; the application only reads them in raw SQL.
+        });
+
+        modelBuilder.Entity<PatientRevision>(revision =>
+        {
+            revision.ToTable("patient_revisions", t =>
+            {
+                t.HasCheckConstraint("ck_patient_revisions_action", $"action IN ({InList(RevisionActions.All)})");
+                t.HasCheckConstraint("ck_patient_revisions_reason", "reason IS NULL OR char_length(btrim(reason)) >= 1");
+                t.HasCheckConstraint("ck_patient_revisions_version", "version >= 1");
+                t.HasCheckConstraint("ck_patient_revisions_snapshot", "jsonb_typeof(snapshot) = 'object'");
+            });
+            revision.HasKey(r => new { r.PatientId, r.Version });
+            revision.Property(r => r.Action).HasMaxLength(32).IsRequired();
+            revision.Property(r => r.Snapshot).HasColumnType("jsonb").IsRequired();
+            revision.Property(r => r.Reason).HasMaxLength(500);
+            revision.Property(r => r.ChangedAtUtc).HasColumnType("timestamp with time zone");
+            revision.HasOne<Patient>().WithMany().HasForeignKey(r => r.PatientId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PatientRelationship>(relationship =>
+        {
+            relationship.ToTable("patient_relationships", t =>
+            {
+                t.HasCheckConstraint("ck_patient_relationships_kind", $"kind IN ({InList(RelationshipKinds.All)})");
+                t.HasCheckConstraint("ck_patient_relationships_party",
+                    "(related_patient_id IS NOT NULL AND related_name IS NULL AND related_phone_e164 IS NULL) OR " +
+                    $"(related_patient_id IS NULL AND related_name IS NOT NULL AND related_phone_e164 IS NOT NULL AND char_length(btrim(related_name)) BETWEEN {Patient.FullNameMinLength} AND {Patient.FullNameMaxLength} AND related_phone_e164 {E164Check})");
+                t.HasCheckConstraint("ck_patient_relationships_not_self", "related_patient_id IS NULL OR related_patient_id <> patient_id");
+                t.HasCheckConstraint("ck_patient_relationships_ended",
+                    "(ended_at_utc IS NULL AND ended_by_staff_id IS NULL AND end_reason IS NULL) OR " +
+                    "(ended_at_utc >= created_at_utc AND ended_by_staff_id IS NOT NULL AND end_reason IS NOT NULL AND NOT is_primary)");
+            });
+            relationship.HasKey(r => r.Id);
+            relationship.Property(r => r.Id).ValueGeneratedNever();
+            relationship.Property(r => r.Kind).HasMaxLength(16).IsRequired();
+            relationship.Property(r => r.RelatedName).HasMaxLength(Patient.FullNameMaxLength);
+            relationship.Property(r => r.RelatedPhoneE164).HasMaxLength(16);
+            relationship.Property(r => r.EndReason).HasMaxLength(500);
+            relationship.Property(r => r.CreatedAtUtc).HasColumnType("timestamp with time zone");
+            relationship.Property(r => r.EndedAtUtc).HasColumnType("timestamp with time zone");
+            relationship.HasIndex(r => r.PatientId).HasDatabaseName("ix_patient_relationships_patient_id");
+            relationship.HasIndex(r => r.RelatedPatientId).HasDatabaseName("ix_patient_relationships_related_patient_id");
+            relationship.HasIndex(r => new { r.PatientId, r.RelatedPatientId, r.Kind }).IsUnique()
+                .HasFilter("ended_at_utc IS NULL AND related_patient_id IS NOT NULL").HasDatabaseName("ux_patient_relationships_active_record");
+            relationship.HasIndex(r => new { r.PatientId, r.RelatedPhoneE164, r.RelatedName, r.Kind }).IsUnique()
+                .HasFilter("ended_at_utc IS NULL AND related_phone_e164 IS NOT NULL").HasDatabaseName("ux_patient_relationships_active_person");
+            relationship.HasIndex(r => new { r.PatientId, r.Kind }).IsUnique()
+                .HasFilter("is_primary AND ended_at_utc IS NULL").HasDatabaseName("ux_patient_relationships_primary");
+            relationship.HasOne<Patient>().WithMany().HasForeignKey(r => r.PatientId).OnDelete(DeleteBehavior.Restrict);
+            relationship.HasOne<Patient>().WithMany().HasForeignKey(r => r.RelatedPatientId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PatientMerge>(merge =>
+        {
+            merge.ToTable("patient_merges", t =>
+            {
+                t.HasCheckConstraint("ck_patient_merges_distinct", "source_patient_id <> target_patient_id");
+                t.HasCheckConstraint("ck_patient_merges_source_status", $"source_status_before IN ({InList(RecordStatuses.Active, RecordStatuses.Archived)})");
+                t.HasCheckConstraint("ck_patient_merges_reason", "char_length(btrim(reason)) >= 1");
+                t.HasCheckConstraint("ck_patient_merges_reversal",
+                    "(reversed_at_utc IS NULL AND reversed_by_staff_id IS NULL AND reversal_reason IS NULL) OR " +
+                    "(reversed_at_utc >= merged_at_utc AND reversed_by_staff_id IS NOT NULL AND reversal_reason IS NOT NULL AND char_length(btrim(reversal_reason)) >= 1)");
+            });
+            merge.HasKey(m => m.Id);
+            merge.Property(m => m.Id).ValueGeneratedNever();
+            merge.Property(m => m.SourceStatusBefore).HasMaxLength(16).IsRequired();
+            merge.Property(m => m.Reason).HasMaxLength(500).IsRequired();
+            merge.Property(m => m.ReversalReason).HasMaxLength(500);
+            merge.Property(m => m.MergedAtUtc).HasColumnType("timestamp with time zone");
+            merge.Property(m => m.ReversedAtUtc).HasColumnType("timestamp with time zone");
+            // A record is the source of at most one unreversed merge.
+            merge.HasIndex(m => m.SourcePatientId).IsUnique().HasFilter("reversed_at_utc IS NULL").HasDatabaseName("ux_patient_merges_active_source");
+            merge.HasIndex(m => new { m.TargetPatientId, m.MergedAtUtc }).HasDatabaseName("ix_patient_merges_target");
+            merge.HasOne<Patient>().WithMany().HasForeignKey(m => m.SourcePatientId).OnDelete(DeleteBehavior.Restrict);
+            merge.HasOne<Patient>().WithMany().HasForeignKey(m => m.TargetPatientId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PatientMergeMember>(member =>
+        {
+            member.ToTable("patient_merge_members");
+            member.HasKey(m => new { m.MergeId, m.PatientId });
+            member.HasIndex(m => m.PatientId).HasDatabaseName("ix_patient_merge_members_patient_id");
+            member.HasOne<PatientMerge>().WithMany().HasForeignKey(m => m.MergeId).OnDelete(DeleteBehavior.Restrict);
+            member.HasOne<Patient>().WithMany().HasForeignKey(m => m.PatientId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PatientRegistrationKey>(key =>
+        {
+            key.ToTable("patient_registration_keys", t =>
+            {
+                t.HasCheckConstraint("ck_patient_registration_keys_key", "char_length(key) BETWEEN 8 AND 128");
+                t.HasCheckConstraint("ck_patient_registration_keys_fingerprint", "octet_length(fingerprint) = 32");
+            });
+            key.HasKey(k => new { k.StaffAccountId, k.Key });
+            key.Property(k => k.Key).HasMaxLength(128);
+            key.Property(k => k.Fingerprint).IsRequired();
+            key.Property(k => k.CreatedAtUtc).HasColumnType("timestamp with time zone");
+            key.HasOne<Patient>().WithMany().HasForeignKey(k => k.PatientId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<OtpChallenge>(challenge =>

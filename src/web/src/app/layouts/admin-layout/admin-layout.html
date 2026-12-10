@@ -53,7 +53,19 @@
       }
       @if (auth.can('patients.read')) {
         <li>
-          <a class="sidebar__item" routerLink="/admin/patients" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+          <a class="sidebar__item" routerLink="/admin/patients/directory" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+            <dc-icon name="clipboard" [size]="20" />
+            دليل المرضى
+          </a>
+        </li>
+        <li>
+          <a
+            class="sidebar__item"
+            routerLink="/admin/patients"
+            routerLinkActive="is-active"
+            ariaCurrentWhenActive="page"
+            [routerLinkActiveOptions]="{ exact: true }"
+          >
             <dc-icon name="info" [size]="20" />
             سجلات المرضى
           </a>

@@ -96,7 +96,8 @@ public sealed class PatientSelfServiceMigrationTests(PostgresDatabaseFixture dat
         Assert.Equal(
             [
                 "channel_changes", "channel_grants", "contact_points", "identity_markers", "management_proofs", "otp_challenges",
-                "patient_name_revisions", "patients", "review_cases", "verification_proofs",
+                "patient_merge_members", "patient_merges", "patient_name_revisions", "patient_registration_keys", "patient_relationships",
+                "patient_revisions", "patients", "review_cases", "verification_proofs",
             ],
             await QueryStringsAsync(connection, "SELECT tablename FROM pg_tables WHERE schemaname = 'patients' AND tablename <> '__ef_migrations_history' ORDER BY tablename"));
         Assert.Equal(["YES"], await QueryStringsAsync(connection,

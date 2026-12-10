@@ -101,8 +101,12 @@ internal sealed partial class StaffPatientRegistry(IServiceProvider services, Ti
                 return await SelectAsync(session, holders[0], activated, request, reason, now);
             }
 
-            // Reused exactly as before: share-locked, never renamed, nothing granted.
-            await session.ExistsAsync("SELECT 1 FROM patients.patients WHERE id = @patient FOR SHARE", holders[0]);
+            // Reused exactly as before: share-locked, never renamed, nothing granted. EDHR-002C: never a merged record.
+            if (await session.ScalarAsync("SELECT record_status FROM patients.patients WHERE id = @patient FOR SHARE", holders[0]) is "merged")
+            {
+                return StaffPatientRegistration.Refused(StaffPatientOutcome.RecordMerged);
+            }
+
             return new StaffPatientRegistration(holders[0], StaffPatientOutcome.Reused);
         }
 
@@ -118,10 +122,17 @@ internal sealed partial class StaffPatientRegistry(IServiceProvider services, Ti
         Session session, Guid patientId, bool activated, StaffPatientRegistrationRequest request, string? reason, DateTime now)
     {
         var lockClause = request.AllowPhoneSelfService ? "FOR UPDATE" : "FOR SHARE";
-        var status = await session.ScalarAsync($"SELECT identity_status FROM patients.patients WHERE id = @patient {lockClause}", patientId) as string;
+        var status = await session.ScalarAsync(
+            $"SELECT CASE WHEN record_status = 'merged' THEN 'merged' ELSE identity_status END FROM patients.patients WHERE id = @patient {lockClause}",
+            patientId) as string;
         if (status is null)
         {
             return StaffPatientRegistration.Refused(StaffPatientOutcome.PatientNotFound);
+        }
+
+        if (status == "merged")
+        {
+            return StaffPatientRegistration.Refused(StaffPatientOutcome.RecordMerged);
         }
 
         if (!request.AllowPhoneSelfService

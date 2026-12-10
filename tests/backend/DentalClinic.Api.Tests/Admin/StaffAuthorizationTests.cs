@@ -48,6 +48,23 @@ public sealed class StaffAuthorizationTests(PostgresDatabaseFixture database) : 
         ["POST /api/admin/patients/phone-reassignment"] = "patients.channel.manage",
         ["GET /api/admin/patients/review-cases"] = "patients.identity.verify",
         ["POST /api/admin/patients/review-cases/{caseId:guid}/resolution"] = "patients.identity.verify",
+        // EDHR-002C (Issue #47)
+        ["POST /api/admin/patients/search"] = "patients.read",
+        ["GET /api/admin/patients/recent"] = "patients.read",
+        ["GET /api/admin/patients/{patientId:guid}/profile"] = "patients.read",
+        ["GET /api/admin/patients/{patientId:guid}/revisions"] = "patients.write",
+        ["POST /api/admin/patients/"] = "patients.write",
+        ["PUT /api/admin/patients/{patientId:guid}/demographics"] = "patients.write",
+        ["POST /api/admin/patients/{patientId:guid}/contacts"] = "patients.write",
+        ["POST /api/admin/patients/{patientId:guid}/contacts/{contactId:guid}/end"] = "patients.write",
+        ["POST /api/admin/patients/{patientId:guid}/relationships"] = "patients.write",
+        ["POST /api/admin/patients/{patientId:guid}/relationships/{relationshipId:guid}/end"] = "patients.write",
+        ["POST /api/admin/patients/{patientId:guid}/archive"] = "patients.archive",
+        ["POST /api/admin/patients/{patientId:guid}/reactivate"] = "patients.archive",
+        ["POST /api/admin/patients/merge-preview"] = "patients.merge",
+        ["POST /api/admin/patients/merges"] = "patients.merge",
+        ["POST /api/admin/patients/merges/{mergeId:guid}/reversal"] = "patients.merge",
+        ["POST /api/admin/appointments/patient-summaries"] = "appointments.read",
         ["GET /api/admin/calendar/blocks"] = "appointments.read",
         ["POST /api/admin/calendar/blocks"] = "calendar.blocks.manage",
         ["POST /api/admin/calendar/blocks/{id}/release"] = "calendar.blocks.manage",
@@ -82,18 +99,19 @@ public sealed class StaffAuthorizationTests(PostgresDatabaseFixture database) : 
         [
             "appointments.read", "appointments.manage", "appointments.progress", "calendar.blocks.manage", "clinic.configure",
             "booking.configure", "reports.read", "patients.read", "patients.channel.manage", "patients.identity.verify",
-            "appointments.subject.assign",
+            "appointments.subject.assign", "patients.write", "patients.archive",
         ],
         ["owner"] = ["clinic.configure", "booking.configure", "reports.read", "accounts.manage", "audit.read"],
         ["receptionist"] =
         [
             "appointments.read", "appointments.manage", "appointments.progress", "patients.read", "patients.channel.manage",
-            "patients.identity.verify", "appointments.subject.assign",
+            "patients.identity.verify", "appointments.subject.assign", "patients.write",
         ],
+        // OD-AUTH-05 (Issue #47): merge and reversal are doctor-only.
         ["doctor"] =
         [
             "appointments.read", "appointments.progress", "calendar.blocks.manage", "patients.read", "patients.channel.manage",
-            "patients.identity.verify", "appointments.subject.assign",
+            "patients.identity.verify", "appointments.subject.assign", "patients.write", "patients.archive", "patients.merge",
         ],
     };
 

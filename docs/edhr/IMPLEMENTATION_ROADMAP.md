@@ -1,4 +1,4 @@
-# Implementation roadmap (backlog; 002A and 002B merged, 002B review remediation pending, later items not started)
+# Implementation roadmap (backlog; 002A, 002B and its remediation merged; 002C nonclinical directory in Draft review; later items not started)
 
 Each item needs its own approved GitHub Issue, branch and Draft PR. Test ids refer to
 [ACCEPTANCE_CRITERIA](ACCEPTANCE_CRITERIA.md); decisions to [OPEN_DECISIONS](OPEN_DECISIONS.md).
@@ -9,7 +9,8 @@ Each item needs its own approved GitHub Issue, branch and Draft PR. Test ids ref
 flowchart TD
   A[002A Authorization foundation] --> B[002B Identity migration and booking compatibility]
   B --> C[002C Directory, demographics, family, merge]
-  C --> D[003 Medical history, alerts, encounters]
+  C --> CV[002C-V Formal verification, guardian authority - gated]
+  CV --> D[003 Medical history, alerts, encounters]
   D --> E[004 Odontogram and periodontal]
   D --> F[005A Private attachments]
   F --> G[005B Consents]
@@ -50,8 +51,8 @@ the timeline in 006B.
 ### EDHR-002B — Stable identity, channel grants, booking compatibility
 - **Status:** implemented under Issue #41 (DEC-031), merged in PR #43 (`56ddd9a`); not deployed; production migration
   and phone-sharing activation are not approved. A later source review (Issue #44 Phase A, DEC-032) confirmed four open
-  review notes; their remediation is under review. **Not independently approved** until the architect reviews it; EDHR-002C
-  directory work waits for that review and a human merge.
+  review notes; their remediation (Issue #45) was merged by the owner in PR #46. Production migration and activation
+  remain unapproved.
 - **FR:** PAT-01, IDN-01…IDN-08, **except** formal identity verification in IDN-05 (moved to 002C).
 - **Backend:** Patients identity model, resolution, grants, contracts (contact reader, proof authorization in the
   caller's transaction, staff registry, record guard); Booking subject, cancellation and commit checks; dry-run report,
@@ -64,23 +65,32 @@ the timeline in 006B.
 - **Migration:** [runbook](ROLLBACK_RUNBOOK.md); rehearse on a restored synthetic dataset.
 - **Acceptance/tests:** AC-PAT-01, AC-IDN-01…08 in the revised scope; R1–R20.
 
-### EDHR-002C — Directory, demographics, family and merge
-- **FR:** PAT-02…PAT-10 and the formal verification part of IDN-05. **Depends on:** 002B; OD-PAT-02 (dentist and
-  legal), OD-LEG-02, OD-AUTH-05.
+### EDHR-002C — Directory, demographics, family and merge (nonclinical part)
+- **Status:** implemented under Issue #47 (implements #44, DEC-033) in a Draft PR awaiting independent architect review
+  and the owner's merge decision. Synthetic data only; not deployed; no production migration.
+- **FR:** PAT-02…PAT-10 within the approved nonclinical scope (OD-PAT-03 technical part, OD-AUTH-05, OD-LEG-02 labels
+  only). **Depends on:** 002B.
 - **Backend:** search, registration, duplicates, relationships, archive, revisions, merge/reversal; Booking batched
-  patient appointment summaries.
-- **Frontend:** directory, register, profile, merge, review queue completion.
-- **DB:** Patients migration for search index and any remaining columns.
-- **Permissions:** `patients.read/write/archive/merge`.
-- **Migration:** search-name backfill; `pg_trgm`.
-- **Acceptance/tests:** AC-PAT-02…10; Arabic search cases; merge concurrency; no grant widening.
+  patient appointment summaries; booking refused under a merged record.
+- **Frontend:** directory, register, profile, merge pages.
+- **DB:** M4 `PatientDirectoryFoundation` (Patients schema; `pg_trgm`; generated `search_name`).
+- **Permissions:** `patients.write/archive/merge`; `patients.read` widened to the bounded directory and profile.
+- **Acceptance/tests:** AC-PAT-02…10 as applicable; Arabic search cases; merge concurrency; no grant widening.
+
+### EDHR-002C-V — Formal identity verification and guardian legal authority (gated, not started)
+- **FR:** the formal verification part of IDN-05 (verified transition, DOB/sex vocabulary, method and evidence) and the
+  legal-authority part of FR-PAT-04 (authority flag, evidence, age rules).
+- **Depends on:** 002C; OD-PAT-02 (dentist and legal), OD-LEG-02 (legal). Until then the database refuses `verified`
+  and no relationship carries authority.
+- **Acceptance/tests:** AC-IDN-05 (verification), the verified-record parts of AC-PAT-03 and AC-PAT-10, guardian
+  authority parts of AC-PAT-04 and AC-CON-02.
 
 ### EDHR-003 — Medical history, alerts, encounters
-- **FR:** MH-01…04, ENC-01…05. **Depends on:** 002C; OD-CL-03, OD-CL-04, OD-CL-05, OD-AUTH-03, OD-AUTH-06.
+- **FR:** MH-01…04, ENC-01…05. **Depends on:** 002C **and 002C-V** (blocked until both are approved and complete); OD-CL-03, OD-CL-04, OD-CL-05, OD-AUTH-03, OD-AUTH-06.
 - **Backend:** `ClinicalRecords` module and contracts; history, encounters, amendments; Patients gate and Booking link
   contracts; immutability triggers.
 - **Frontend:** header, alert banner, history, encounter editor, appointment-dialog link.
-- **DB:** M4 (`clinical` core).
+- **DB:** M5 (`clinical` core).
 - **Permissions:** `clinical.read/write/finalize/amend` + doctor link.
 - **Migration:** new schema only.
 - **Acceptance/tests:** AC-MH-*, AC-ENC-*; clinical authorization negatives; amendment tests; cancel-vs-finalize and

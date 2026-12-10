@@ -24,6 +24,23 @@ internal enum PatientCommandFailure
     CaseNotFound,
     CaseAlreadyResolved,
     TemporarilyUnavailable,
+
+    // EDHR-002C
+    RecordMerged,
+    DuplicateCandidates,
+    IdempotencyKeyReused,
+    Unchanged,
+    ContactExists,
+    ContactNotFound,
+    LastContact,
+    RelatedPatientNotFound,
+    RelationshipConflict,
+    RelationshipNotFound,
+    AlreadyArchived,
+    NotArchived,
+    MergeNotAllowed,
+    MergeNotFound,
+    MergeNotReversible,
 }
 
 /// <summary>The signed-in staff member and the route template, for revalidation and the access audit.</summary>
@@ -74,6 +91,11 @@ internal sealed partial class PatientAdminCommands(
             if (patient is null)
             {
                 return failure;
+            }
+
+            if (patient.IsMerged)
+            {
+                return PatientCommandFailure.RecordMerged;
             }
 
             if (string.Equals(patient.FullName, newName, StringComparison.Ordinal))
@@ -137,6 +159,11 @@ internal sealed partial class PatientAdminCommands(
             if (patient is null)
             {
                 return failure;
+            }
+
+            if (patient.IsMerged)
+            {
+                return PatientCommandFailure.RecordMerged; // no new contact or grant under a merged record
             }
 
             if (patient.IdentityStatus == IdentityStatuses.Quarantined)

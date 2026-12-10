@@ -29,7 +29,11 @@ export type AdminPermission =
   | 'patients.read'
   | 'patients.channel.manage'
   | 'patients.identity.verify'
-  | 'appointments.subject.assign';
+  | 'appointments.subject.assign'
+  // EDHR-002C (OD-AUTH-05): nonclinical directory writes, archive, doctor-only merge.
+  | 'patients.write'
+  | 'patients.archive'
+  | 'patients.merge';
 
 export const FORBIDDEN_URL = '/admin/forbidden';
 

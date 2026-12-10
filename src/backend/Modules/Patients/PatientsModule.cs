@@ -52,6 +52,13 @@ public static class PatientsModule
         services.AddScoped<PatientAdminCommands>();
         services.TryAddSingleton<IPatientCommandObserver, NoOpPatientCommandObserver>();
 
+        // EDHR-002C directory: per-staff search limit (technical safety default, configurable).
+        services.AddOptions<DirectoryOptions>()
+            .Bind(configuration.GetSection(DirectoryOptions.SectionName))
+            .Validate(o => o.SearchesPerMinutePerStaff is >= 1 and <= 600, "Patients:Directory:SearchesPerMinutePerStaff must be 1-600.")
+            .ValidateOnStart();
+        services.AddSingleton<DirectorySearchLimiter>();
+
         // EDHR-002B owner-run commands. The activation gate is closed in this release; no configuration opens it.
         services.AddScoped<IdentityReview>();
         services.AddScoped<PhoneSharingActivation>();

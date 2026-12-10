@@ -10,8 +10,13 @@ unless §0 says otherwise.
 
 ## 0. Implemented in EDHR-002B
 
-- **Not built here:** formal verification and the `verified` status (002C; the database refuses it), merge and
-  relationships (002C; `canonical_patient_id` is always the record itself), clinical enforcement (003).
+- **Not built here:** formal verification and the `verified` status (gated 002C-V; the database still refuses it),
+  merge and relationships (built in the 002C directory, Issue #47: `canonical_patient_id` moves only through a merge,
+  relationships are labels without authority), clinical enforcement (003).
+- **002C additions (Issue #47, DEC-033):** directory search uses `patients.search_normalize` — the same folding as below
+  plus lower case — for search only. A merged record accepts no new contact, grant, relationship, staff booking or
+  online booking; its existing grants answer for its own bookings only and are never copied to the canonical record.
+  Public resolution never picks a merged record among several holders; a sole merged holder is flagged for review.
 - **Name matching:** exact equality after NFC composition, collapsing white space, removing Arabic diacritics and
   tatweel, and folding أ إ آ ٱ → ا, ى → ي, ة → ه. Letter case, ؤ and ئ are not folded.
 - **Ambiguity after activation:** when several granted records match, none of them is chosen: a distinct provisional
