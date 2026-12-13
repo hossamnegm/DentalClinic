@@ -40,7 +40,7 @@ this change). A pre-002A build is never a target.
 | Code | Condition |
 |---|---|
 | `phone_sharing_not_activated` | Activation marker absent |
-| `no_irreversible_identity_write` | No name correction or formal verification, ever (durable marker; cannot be reset) |
+| `no_irreversible_identity_write` | No name correction or in-person patient confirmation (`first_formal_verification` marker), ever (durable marker; cannot be reset) |
 | `every_record_anchored` | No `NULL` phone anchor |
 | `one_grant_matching_anchor` | Each record: exactly one active grant, for its anchor |
 | `contact_matches_anchor` | Each record's only active contact is its anchor |

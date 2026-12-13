@@ -45,10 +45,12 @@ grants. No inheritance, no wildcard. An account with no active role cannot sign 
 | `patients.write` (002C: registration with duplicate candidates, demographics, contacts, relationship labels, revision history) | ✔ | — | ✔ | ✔ |
 | `patients.archive` (002C: archive, reactivate) | ✔ | — | — | ✔ |
 | `patients.merge` (002C: merge preview, merge, reversal) | — | — | — | ✔ |
+| `patients.identity.attest` (**planned, 002C-V V-1, not implemented**: in-person patient confirmation, confirmed correction, revocation, mismatch rejection; also required for 002B name correction and quarantine of a confirmed record) | ✔ | — | — | ✔ |
 
 `patients.read` is a bounded directory (no list-all, no total, at most 50 per page) and grants no booking. Staff booking still needs `appointments.manage`; choosing a
 record also needs `patients.read`, and allowing a phone also needs `patients.channel.manage`. No role changes
-automatically.
+automatically. The planned `patients.identity.attest` row records owner decision OD-VER-01 (DEC-034); it is granted to
+no role and has no endpoint until slice V-1 is approved and merged ([VERIFICATION_AND_GUARDIANSHIP §2.4](VERIFICATION_AND_GUARDIANSHIP.md#24-authorized-roles-od-ver-01-and-od-ver-t1-approved-by-the-owner)).
 
 Appointment progress is operational. It is **not** clinical encounter finalization. A pure doctor account cannot book,
 check in, mark no-show, cancel or reschedule; `doctor` + `receptionist` gains both roles' grants. Authorized staff keep

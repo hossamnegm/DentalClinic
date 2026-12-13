@@ -9,7 +9,7 @@ Each item needs its own approved GitHub Issue, branch and Draft PR. Test ids ref
 flowchart TD
   A[002A Authorization foundation] --> B[002B Identity migration and booking compatibility]
   B --> C[002C Directory, demographics, family, merge]
-  C --> CV[002C-V Formal verification, guardian authority - gated]
+  C --> CV[002C-V In-person patient confirmation, guardian authority - gated]
   CV --> D[003 Medical history, alerts, encounters]
   D --> E[004 Odontogram and periodontal]
   D --> F[005A Private attachments]
@@ -79,17 +79,20 @@ the timeline in 006B.
 - **Permissions:** `patients.write/archive/merge`; `patients.read` widened to the bounded directory and profile.
 - **Acceptance/tests:** AC-PAT-02…10 as applicable; Arabic search cases; merge concurrency; no grant widening.
 
-### EDHR-002C-V — Formal identity verification and guardian legal authority (gated, not started)
-- **Status:** **HOLD / BLOCKED.** Technical design proposed in [VERIFICATION_AND_GUARDIANSHIP](VERIFICATION_AND_GUARDIANSHIP.md)
-  (not approved); tracking Issue #49. Implementation starts only after the blocking decisions of its §8 are recorded.
-  Planned slices: V-1 verification backend, V-2 verification UI, G-1 guardian authority backend, G-2 guardian UI.
+### EDHR-002C-V — In-person patient confirmation and guardian legal authority (gated, not started)
+- **Status:** **HOLD / BLOCKED.** Design in [VERIFICATION_AND_GUARDIANSHIP](VERIFICATION_AND_GUARDIANSHIP.md); tracking
+  Issue #49. On 2026-12-13 the owner replaced document-based verification with in-person patient confirmation and
+  approved OD-VER-T1…T6 and OD-VER-01/02/06/07 (DEC-034). V-1 starts only after dentist and counsel approve
+  OD-PAT-02a, OD-PAT-02b and OD-VER-03 (its §8.6) and the owner lifts the hold.
+  Planned slices: V-1 confirmation backend, V-2 confirmation UI, G-1 guardian authority backend, G-2 guardian UI.
+  QR check-in is a separate backlog item (Issue #51), not part of 002C-V.
   EDHR-003 needs **all four** approved and complete (DEC-033); a narrower prerequisite needs owner decision OD-SCOPE-01.
-- **FR:** the formal verification part of IDN-05 (verified transition, DOB/sex vocabulary, method and evidence) and the
+- **FR:** the confirmation part of IDN-05 (`verified` transition, sex, exact DOB, method `in_person_patient_confirmation`) and the
   legal-authority part of FR-PAT-04 (authority flag, evidence, age rules).
-- **Depends on:** 002C; OD-PAT-02 (dentist and legal), OD-LEG-02 (legal). Until then the database refuses `verified`
+- **Depends on:** 002C; OD-PAT-02a/b and OD-VER-03 (dentist and legal) for V-1; OD-LEG-02 (legal) for G-1. Until then the database refuses `verified`
   and no relationship carries authority.
 - **Acceptance/tests:** AC-IDN-05 (verification), the verified-record parts of AC-PAT-03 and AC-PAT-10, guardian
-  authority parts of AC-PAT-04 and AC-CON-02; proposed AC-VER-*, AC-GRD-*, AC-VMIG-01, AC-VREG-01, AC-VE2E-01.
+  authority parts of AC-PAT-04 and AC-CON-02; AC-VER-01…16, AC-VMIG-01, AC-VREG-01 (V-1), AC-VE2E-01 (V-2), AC-GRD-* (G-1/G-2).
 
 ### EDHR-003 — Medical history, alerts, encounters
 - **FR:** MH-01…04, ENC-01…05. **Depends on:** 002C **and 002C-V** (blocked until both are approved and complete); OD-CL-03, OD-CL-04, OD-CL-05, OD-AUTH-03, OD-AUTH-06.

@@ -64,9 +64,10 @@ matches `FR-<area>-<n>`. Every API criterion also asserts the stable status + `c
 
 Merge-dependent no-widening (AC-IDN-06 "merge widens nothing") is covered by `DirectoryMergeTests`.
 
-The 002C-V criteria (AC-VER-*, AC-GRD-*, AC-VMIG-01, AC-VREG-01, AC-VE2E-01) are **proposed, not approved** in
-[VERIFICATION_AND_GUARDIANSHIP §5](VERIFICATION_AND_GUARDIANSHIP.md#5-acceptance-criteria-proposed-technical-acceptance-only)
-(Issue #49). A backup/restore drill on populated synthetic data was not separately evidenced in PR #48; it stays with
+The 002C-V criteria are in [VERIFICATION_AND_GUARDIANSHIP §5](VERIFICATION_AND_GUARDIANSHIP.md#5-acceptance-criteria-technical-acceptance-only)
+(Issue #49): AC-VER-01…16, AC-VMIG-01 and AC-VREG-01 define slice V-1 (in-person patient confirmation, revised
+2026-12-13, DEC-034) and are not executed; V-1 stays on hold until the dentist and counsel approvals of §8.6 there.
+AC-GRD-* and AC-VE2E-01 belong to later slices. A backup/restore drill on populated synthetic data was not separately evidenced in PR #48; it stays with
 AC-X-06 (007).
 
 ## 4. Identity (EDHR-002B)
@@ -80,8 +81,8 @@ Merge-dependent parts (AC-IDN-06 "merge widens nothing") were deferred to 002C a
 | AC-IDN-03 | Matrix of IDENTITY §3 before and after activation; no rename in any case; responses identical (shape, status) across cases; 20 concurrent verifications of one phone+name create one record; quarantined case behaves as specified | A, I, C |
 | AC-IDN-04 | ≤ 1 holder without `patientId` behaves as today; ≥ 2 → `409 patients.selection_required` without names; historic fingerprint vectors unchanged; selected record gets no grant unless requested with permission | A, I |
 | AC-IDN-05 (002B) | Subject assignment only while `confirmed`/`checked_in`, reason when it differs, append-only, record not quarantined; booking `patient_id`, reference, proof and status history never change; concurrent status change vs subject change serializes; legacy bookings show "subject unconfirmed"; administrative name correction (versioned, in-person confirmation, protected evidence), quarantine and review queue; **no** `verified` status can be set | A, I, C |
-| AC-IDN-05 (**deferred to 002C-V**, not passed) | Verification records method, DOB, sex and actor | A, I |
-| AC-IDN-05 (**deferred to 003**, not passed) | Clinical write on an unverified record → 409 | A, I |
+| AC-IDN-05 (**deferred to 002C-V**, not passed) | In-person patient confirmation records method `in_person_patient_confirmation`, confirmed name, exact DOB, sex, actor and time; no identity document data (revised 2026-12-13, DEC-034; detailed in AC-VER-01…16) | A, I |
+| AC-IDN-05 (**deferred to 003**, not passed) | Clinical write on a record not confirmed in person (not `verified`) → 409. Relying on in-person confirmation here needs OD-VER-08 (dentist) and counsel's answer under OD-LEG-01 | A, I |
 | AC-IDN-06 | R5–R9, R18, R19: legacy booking and pre-migration proof work; proof older than a grant gains nothing; revoked grant → 404 / cannot book; committed replays still answer the committing proof, even expired or revoked; another proof gets a cancellation receipt only with a current grant (proposed, Issue #41); A cannot see B's booking with shared phone but wrong reference; merge widens nothing | A, I, C |
 | AC-IDN-07 | Phone change is atomic; old phone loses access immediately; new phone manages old bookings; recycled-number holder gets a new record and sees nothing; revoke vs cancel race is deterministic | I, A, C |
 | AC-IDN-REV (Issue #44) | Before activation no staff path adds a phone held (grant or contact) by another record; a first online booking beside a contact-only record answers identically, grants it nothing and opens a review case; no other grant survives a phone change without a named granted old number unless explicitly kept with a reason; after activation a new booking refuses a quarantined record, race-safe, and committed replays are unchanged | I, C |
