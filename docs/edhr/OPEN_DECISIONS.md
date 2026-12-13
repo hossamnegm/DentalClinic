@@ -42,7 +42,7 @@ Still open:
 | Id | Question | Recommendation and trade-off | Who | Blocks | Until decided |
 |---|---|---|---|---|---|
 | OD-ID-05 | When to activate shared-phone records | After the gates above | O, D, L | Activation | Off |
-| OD-PAT-02 | Sex/gender values and whether required; formal verification method and evidence | `female`, `male`, `unspecified`; required to verify | D, L | **002C verification sub-slice** (split from the 002C directory, DEC-033) and therefore 003 | No verification; the database refuses `verified` |
+| OD-PAT-02 | Sex/gender values and whether required; formal verification method and evidence | `female`, `male`, `unspecified`; required to verify. Split into OD-PAT-02a (values, D+L) and OD-PAT-02b (methods/evidence, L) in [VERIFICATION_AND_GUARDIANSHIP §8](VERIFICATION_AND_GUARDIANSHIP.md#8-decision-register) | D, L | **002C-V** slice V-1 (Issue #49) and therefore 003 | No verification; the database refuses `verified` |
 | OD-PAT-03 (legal part) | Legal/privacy review of the collected demographics for real data | Collect only what is used (data minimization) | L | Go-live | Synthetic data only |
 
 ## Authorization
@@ -81,7 +81,7 @@ Still open (gated at the owning slice):
 | Id | Question | Recommendation | Who | Blocks | Until decided |
 |---|---|---|---|---|---|
 | OD-LEG-01 | Answers to the [privacy and healthcare questions](SECURITY_AND_PRIVACY.md#9-egyptian-privacy-and-healthcare-questions-for-qualified-review) | Engage counsel before 003 ships to real use | O, L | Go-live | No real clinical data |
-| OD-LEG-02 | Age of majority, guardian evidence and legal authority, mandatory guardian for minors | Counsel to define; no code default | L | 002C guardian-authority sub-slice, 005B | Guardian is a label only, no age rule, no authority |
+| OD-LEG-02 | Age of majority, guardian evidence and legal authority, mandatory guardian for minors | Counsel to define; no code default. Split into OD-LEG-02a…e in [VERIFICATION_AND_GUARDIANSHIP §8](VERIFICATION_AND_GUARDIANSHIP.md#8-decision-register) | L | 002C-V slice G-1 (Issue #49), 005B | Guardian is a label only, no age rule, no authority |
 | OD-LEG-03 | Consent texts, kinds, signature method | Approved paper forms, signed and scanned; e-signature deferred | O, L | 005B production | Disabled |
 | OD-LEG-04 | Prescription content, printing, signature, controlled drugs | Counsel + dentist approve layout and fields | D, L | 006B production | Disabled |
 | OD-LEG-05 | Retention, deletion, patient access and copy requests | Keep everything until approved | O, L | Go-live | No clinical deletion |
@@ -106,9 +106,19 @@ Still open (gated at the owning slice):
 | OD-NOT-01 | Follow-up reminder provider, content, timing, opt-in | After the booking messaging provider; no clinical content | O, L | FU-02 | No reminders |
 | OD-IMP-01 | Legacy sources, columns, who reconciles | Collect a **synthetic** sample layout first | O | 006C | No import |
 
+## EDHR-002C-V (proposed, none approved)
+
+The consolidated register for formal verification and guardian authority (technical OD-VER-T1…T7 and OD-GRD-T1…T3;
+owner OD-VER-01/02/06/07, OD-GRD-01, OD-GRD-M1 (with counsel) and OD-SCOPE-01; dentist OD-PAT-02a, OD-VER-03/05/08 and
+OD-GRD-05; legal OD-PAT-02b, OD-VER-04, OD-LEG-02a…e and OD-LEG-01 Q2) is in [VERIFICATION_AND_GUARDIANSHIP §8](VERIFICATION_AND_GUARDIANSHIP.md#8-decision-register),
+with the decisions that will block EDHR-003 in §8.5. Tracking: Issue #49 (HOLD). Every row there is a recommendation.
+EDHR-003 stays blocked until all four 002C-V slices are approved and complete (DEC-033); only an explicit owner decision
+(OD-SCOPE-01) could change that.
+
 ## Recommended first decisions
 
-OD-PAT-02 and OD-LEG-02 for the gated 002C verification and guardian-authority work, then OD-CL-04/05 and OD-AUTH-03/06; start OD-LEG-01 and OD-ST-01 early because of
+OD-PAT-02a/b, OD-VER-01/03 and OD-VER-T1…T3/T6 (verification, slice V-1), then OD-LEG-02b/d/e, OD-GRD-01, OD-GRD-M1 and
+OD-GRD-T1/T3 (guardian authority, slice G-1), then OD-CL-04/05 and OD-AUTH-03/06; start OD-LEG-01 and OD-ST-01 early because of
 lead time.
 
 ### Before phone sharing can be switched on (none of this is satisfied)

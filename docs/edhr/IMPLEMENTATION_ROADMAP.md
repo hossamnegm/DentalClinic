@@ -1,4 +1,4 @@
-# Implementation roadmap (backlog; 002A, 002B and its remediation merged; 002C nonclinical directory in Draft review; later items not started)
+# Implementation roadmap (backlog; 002A, 002B and its remediation, and the 002C nonclinical directory merged; 002C-V designed, on hold; later items not started)
 
 Each item needs its own approved GitHub Issue, branch and Draft PR. Test ids refer to
 [ACCEPTANCE_CRITERIA](ACCEPTANCE_CRITERIA.md); decisions to [OPEN_DECISIONS](OPEN_DECISIONS.md).
@@ -66,8 +66,10 @@ the timeline in 006B.
 - **Acceptance/tests:** AC-PAT-01, AC-IDN-01…08 in the revised scope; R1–R20.
 
 ### EDHR-002C — Directory, demographics, family and merge (nonclinical part)
-- **Status:** implemented under Issue #47 (implements #44, DEC-033) in a Draft PR awaiting independent architect review
-  and the owner's merge decision. Synthetic data only; not deployed; no production migration.
+- **Status:** complete for the approved nonclinical scope. Implemented under Issue #47 (implements #44, DEC-033);
+  reviewed head `69bbbca` merged by the owner in PR #48 (`f202ff3`). Evidence: backend 788/788, Angular 244/244, browser
+  checks 32/32; owner functional acceptance 7/7 scenarios. Issues #44 and #47 closed. CI not run (billing). Synthetic
+  data only; not deployed; no production migration. Deferred items moved to 002C-V and 003 (below).
 - **FR:** PAT-02…PAT-10 within the approved nonclinical scope (OD-PAT-03 technical part, OD-AUTH-05, OD-LEG-02 labels
   only). **Depends on:** 002B.
 - **Backend:** search, registration, duplicates, relationships, archive, revisions, merge/reversal; Booking batched
@@ -78,12 +80,16 @@ the timeline in 006B.
 - **Acceptance/tests:** AC-PAT-02…10 as applicable; Arabic search cases; merge concurrency; no grant widening.
 
 ### EDHR-002C-V — Formal identity verification and guardian legal authority (gated, not started)
+- **Status:** **HOLD / BLOCKED.** Technical design proposed in [VERIFICATION_AND_GUARDIANSHIP](VERIFICATION_AND_GUARDIANSHIP.md)
+  (not approved); tracking Issue #49. Implementation starts only after the blocking decisions of its §8 are recorded.
+  Planned slices: V-1 verification backend, V-2 verification UI, G-1 guardian authority backend, G-2 guardian UI.
+  EDHR-003 needs **all four** approved and complete (DEC-033); a narrower prerequisite needs owner decision OD-SCOPE-01.
 - **FR:** the formal verification part of IDN-05 (verified transition, DOB/sex vocabulary, method and evidence) and the
   legal-authority part of FR-PAT-04 (authority flag, evidence, age rules).
 - **Depends on:** 002C; OD-PAT-02 (dentist and legal), OD-LEG-02 (legal). Until then the database refuses `verified`
   and no relationship carries authority.
 - **Acceptance/tests:** AC-IDN-05 (verification), the verified-record parts of AC-PAT-03 and AC-PAT-10, guardian
-  authority parts of AC-PAT-04 and AC-CON-02.
+  authority parts of AC-PAT-04 and AC-CON-02; proposed AC-VER-*, AC-GRD-*, AC-VMIG-01, AC-VREG-01, AC-VE2E-01.
 
 ### EDHR-003 — Medical history, alerts, encounters
 - **FR:** MH-01…04, ENC-01…05. **Depends on:** 002C **and 002C-V** (blocked until both are approved and complete); OD-CL-03, OD-CL-04, OD-CL-05, OD-AUTH-03, OD-AUTH-06.

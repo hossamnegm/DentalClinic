@@ -1,7 +1,8 @@
 # EDHR acceptance criteria (proposed)
 
-For implementation items. Only the AUTH group (EDHR-002A, §2) has been implemented and tested; **no other criterion has
-been executed**. Levels: **U** unit, **I** real-PostgreSQL integration,
+For implementation items. Executed so far: AUTH (002A), the 002B identity criteria and the 002C nonclinical patient
+criteria, each within the scope and with the deferrals stated in its section; **no clinical criterion has been
+executed**. Levels: **U** unit, **I** real-PostgreSQL integration,
 **A** API/contract, **C** concurrency, **W** web unit, **E** end to end, **M** manual/professional review. `AC-<area>-<n>`
 matches `FR-<area>-<n>`. Every API criterion also asserts the stable status + `code` pair.
 
@@ -48,7 +49,7 @@ matches `FR-<area>-<n>`. Every API criterion also asserts the stable status + `c
 | AC-PAT-09 | Merge moves no row; canonical cluster reads both; new records and demographic edits on the source refused, amendments keep the origin id; grants not widened (negative self-service test); concurrent opposite merges: one wins, no cycle; reversal restores clustering and lists later records; non-doctor → 403 | I, A, C |
 | AC-PAT-10 | Every change appends a revision with actor; reason required for verified identity fields; history immutable | I, A |
 
-**EDHR-002C status (Issue #47, DEC-033): nonclinical part implemented, awaiting independent review.** Tests:
+**EDHR-002C status (Issue #47, DEC-033): nonclinical part complete, merged in PR #48 (`f202ff3`); owner functional acceptance 7/7.** Tests:
 `DirectoryApiTests`, `DirectoryMergeTests`, `DirectoryConcurrencyTests`, `DirectoryRemediationTests`, `DirectoryMigrationTests` (real PostgreSQL), `StaffAuthorizationTests`
 (route × permission), `directory-pages.spec.ts` (Angular). Deferred and **not passed**:
 
@@ -62,6 +63,11 @@ matches `FR-<area>-<n>`. Every API criterion also asserts the stable status + `c
   the repository; route guards and pages are covered by Angular unit tests only).
 
 Merge-dependent no-widening (AC-IDN-06 "merge widens nothing") is covered by `DirectoryMergeTests`.
+
+The 002C-V criteria (AC-VER-*, AC-GRD-*, AC-VMIG-01, AC-VREG-01, AC-VE2E-01) are **proposed, not approved** in
+[VERIFICATION_AND_GUARDIANSHIP §5](VERIFICATION_AND_GUARDIANSHIP.md#5-acceptance-criteria-proposed-technical-acceptance-only)
+(Issue #49). A backup/restore drill on populated synthetic data was not separately evidenced in PR #48; it stays with
+AC-X-06 (007).
 
 ## 4. Identity (EDHR-002B)
 

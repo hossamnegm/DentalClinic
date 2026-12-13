@@ -37,7 +37,7 @@ unless §0 says otherwise.
   → appointment → patient row. Public verification: challenge → phone → review-case key. Opening a review case is
   serialized per case key, because one record can be reached through two phones.
 
-### Review remediation (Issue #44 Phase A, under review)
+### Review remediation (Issue #44 Phase A, merged in PR #46)
 
 Found by a source review of the merged EDHR-002B (PR #43, `56ddd9a`). That review is not an independent one; these
 changes need the architect's independent review before merge.
