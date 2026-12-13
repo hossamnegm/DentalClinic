@@ -74,6 +74,13 @@ verified record (AC-PAT-03). Address, email and contacts stay ordinary edits.
 | Full name | Required | Required, confirmed as on the evidence |
 | Date of birth | Optional; unknown stays unknown | Required. Precision `exact` required unless dentist + counsel allow `estimated` (OD-VER-03). No "year only" precision is added unless decided |
 | Sex | Not collected | Proposed column `sex` with values `female`, `male`, `unspecified`; `NULL` = not recorded. Purpose: identification and clinical relevance as decided by the dentist; it drives **no** automatic rule, dose, alert or access decision. Whether `unspecified` may be verified is OD-PAT-02a |
+
+**Recording sex before the first verification.** Once OD-PAT-02a is approved, `sex` becomes an optional field of
+registration and of the ordinary demographics edit (`patients.write`, revision `demographics`, same version rules as
+DOB). Recording it is **not** verification. The verify dialog then shows the stored name, DOB, precision and sex
+read-only; if any is missing or wrong, staff fix it through the demographics edit (or the 002B name correction) first and
+then verify, which is why the API refuses confirmed values that differ from the record (OD-VER-T4). The M4 directory
+guard is extended so that `sex` is part of the "change needs its revision" and "merged record is frozen" column sets.
 | National id, occupation | Not collected | Not collected (OD-PAT-03 legal part) |
 
 No DOB, age or sex value drives any authorization, booking or guardian rule in this slice.
@@ -98,7 +105,10 @@ new permission to a role is an explicit owner decision; nothing is inherited. Re
 **Merge.** Verification never transfers through a merge: the target keeps its own status; a verified source stays
 `verified` but frozen while merged. The merge preview shows each side's status and flags differing verified DOB or sex.
 Whether a merge involving conflicting verified identities must be refused or must revoke the target's verification is
-OD-VER-05 (recommendation: refuse while both sides are verified with different DOB or sex). Reversal restores the
+OD-VER-05: a dentist and owner decision (clinical safety of clustered reads and staff workflow); counsel is consulted
+only if OD-PAT-02b makes one kind of evidence legally prevail over another. Recommendation and fail-closed default
+until decided: refuse while both sides are verified with different name, DOB, precision or sex
+(`409 patients.merge_identity_conflict`); staff revoke one side's verification first, with a reason. Reversal restores the
 source unchanged. Merge and verification serialize on the patient row lock (merge already locks rows `FOR UPDATE` in
 ascending id order under its global lock).
 
@@ -131,8 +141,17 @@ staff permission or portal access; a guardian's phone still needs the explicit 0
 | Evidence of authority | Document type (counsel list) + optional note; no scan before 005A and OD-VER-04 |
 | Actor, time, version, idempotency key | Derived |
 
-Events (append-only): `created`, `revoked` (reason), `disputed` (reason), `dispute_resolved` (reason), `superseded`.
-Expiry is derived from `effective_to`, never a background job that rewrites rows.
+Events (append-only): `created`, `revoked` (reason), `disputed` (reason), `dispute_resolved` (reason), `superseded`,
+`review_required` (system reason: `merge`, `merge_reversal`, `guardian_identity_changed`, `dependent_identity_changed`),
+`reconfirmed` (reason). Expiry is derived from `effective_to`, never a background job that rewrites rows. The
+authority row itself (dependent, guardian, basis, scopes, dates, evidence) is immutable; a change is a revocation or
+supersession plus a new authority.
+
+**Reliance is computed, never stored.** An authority is *relied upon* only when all hold at the moment of use: not
+revoked or superseded; the date is within `effective_from`…`effective_to`; basis and scope are on the approved lists; the
+dependent record is not merged; a linked guardian record is not merged; no `review_required` event is open (not
+followed by `reconfirmed`); and no dispute is open on **any** authority whose dependent is a record of the dependent's
+current cluster (§3.4). Anything else is "not relied upon" and every consumer fails closed.
 
 ### 3.3 Rules
 
@@ -148,11 +167,38 @@ Expiry is derived from `effective_to`, never a background job that rewrites rows
 - **Authorization boundary**: managing authorities needs a new permission `patients.guardianship.manage` (owner
   decision OD-GRD-01). Reading the active-authority summary needs `patients.read`; evidence needs `patients.write`.
 
-### 3.4 Impact on later work
+### 3.4 Merge, reversal and identity changes
 
-005B consent: a guardian signer needs an active, undisputed authority whose scope includes `consent` on the signed date
-(extends AC-CON-02). EDHR-003: whether clinical writes for a minor need a recorded authority is a dentist + legal
-question (OD-GRD-05); the proposal does not add that rule.
+Principle: **legal authority never transfers, is never inherited and never widens through a canonical pointer or a
+merge.** Each authority stays owned by the dependent and guardian record ids it was created with; its rows and events are
+never moved or rewritten. Where the legally correct outcome is unknown, the authority is suspended (not relied upon)
+until staff explicitly reconfirm it, and what a reconfirmation must contain is a pending legal decision (OD-LEG-02e).
+
+| Situation | Proposed behaviour (fail closed) |
+|---|---|
+| **Dependent record merged** (it is the source) | Its authorities stay on the source id. The merged source makes them "not relied upon" (§3.2). They are not copied to the target. The merge appends `review_required` (`merge`) to every unrevoked authority whose dependent or linked guardian is any record of the source cluster **or the target cluster**, because the merged information may conflict. Whether such a merge is allowed at all is OD-GRD-M1 (recommended: allowed; the preview lists every affected authority and dispute; default until decided: **refused** with `409 patients.merge_guardian_authority_present`) |
+| **Guardian's patient record merged** | Authorities naming it keep the original guardian id; the merged guardian record makes them "not relied upon". Nothing is re-pointed to the canonical guardian record. Staff record a new authority on the canonical guardian with fresh evidence, or reconfirm per OD-LEG-02e |
+| **Authorities on source and target** | Never combined, ranked or deduplicated. The target's profile lists each cluster member's authorities labelled with the owning record number; only the target's own authorities can become relied upon again, after reconfirmation |
+| **Disputes within a cluster** | A dispute open on any authority of any cluster member suspends reliance on every authority of every dependent in that cluster. Raising a dispute is allowed on a merged member (it only reduces trust); resolving one needs the owning dependent to be unmerged |
+| **Merge reversal** | No authority or event moves. The reversal appends `review_required` (`merge_reversal`) to every unrevoked authority involving any record of the reversed merge (source cluster and target). After the reversal the restored source's authorities are computed again but stay suspended until reconfirmed |
+| **Revoking an authority linked to a merged record** | Allowed (removing trust is always possible) with reason; the event stays with the authority. Creating, reconfirming or resolving a dispute on an authority whose dependent or linked guardian is merged: `409 patients.record_merged` with the canonical id |
+| **Identity change of a guardian with a patient record** | In the same transaction, a revocation, verified correction or quarantine of the guardian record's identity appends `review_required` (`guardian_identity_changed`) to every unrevoked authority naming it. A name + phone guardian is immutable: a change is supersession plus a new authority with fresh evidence |
+| **Identity change of the dependent** | Revocation, verified correction or quarantine of the dependent appends `review_required` (`dependent_identity_changed`) to its unrevoked authorities |
+| **Concurrent merge and authority change** | Authority commands take the existing `patients.merge` advisory lock in **shared** mode, then lock the dependent and linked guardian rows `FOR UPDATE` in ascending id order. Merge and reversal take it exclusively (as today), so each authority command sees the merge either fully before or fully after; authority commands on different dependents do not block each other. Inserts are also refused by a trigger when the dependent or guardian row (share-locked) is merged |
+
+Pending decisions raised here: OD-GRD-M1 (owner and counsel: may a record with authorities be merged), OD-LEG-02e
+(counsel: what reconfirmation after a merge, reversal or identity change requires). Until both are approved, the
+defaults above apply: merges of records with unrevoked authorities are refused, and suspended authorities stay
+suspended.
+
+### 3.5 Impact on later work
+
+005B consent: a guardian signer needs an authority that is relied upon (§3.2) and whose scope includes `consent` on the
+signed date (extends AC-CON-02). EDHR-003: whether clinical writes for a minor need a recorded authority is a dentist +
+legal question (OD-GRD-05); the proposal does not add that rule. **EDHR-003 stays blocked until the whole of 002C-V
+(V-1, V-2, G-1 and G-2) is approved and complete** (DEC-033). Starting 003 earlier, or with a narrower guardian
+prerequisite, needs an explicit owner-approved scope decision (OD-SCOPE-01) with dentist and legal input; none is
+proposed as approved here.
 
 ## 4. Architecture and persistence
 
@@ -169,19 +215,34 @@ no new dependency; IdentityAccess only gets the two permission constants and the
 | Object | Definition |
 |---|---|
 | `patients.sex` | `text NULL`, CHECK in the approved list (OD-PAT-02a) |
-| `patients.current_verification_id` | `uuid NULL` FK → `patient_identity_verifications`; CHECK `(identity_status = 'verified') = (current_verification_id IS NOT NULL)` |
+| `patients.current_verification_id` | `uuid NULL`; composite FK `(current_verification_id, id)` → `patient_identity_verifications (id, patient_id)`, so the referenced event always belongs to the same patient; CHECK `(identity_status = 'verified') = (current_verification_id IS NOT NULL)` |
 | `ck_patients_identity_status` | Widened to include `verified`; plus CHECK `identity_status <> 'verified' OR (date_of_birth IS NOT NULL AND sex IS NOT NULL [AND dob_precision = 'exact' per OD-VER-03])` |
-| `patient_identity_verifications` | `id`, `patient_id`, `patient_version`, `action` (`verified`,`revoked`,`rejected`), `method`, `document_type`, `note`, attested `full_name`/`date_of_birth`/`dob_precision`/`sex`, `reason_code`, `reason`, `actor_staff_id`, `created_at_utc`, `(actor, idempotency_key)` unique. Append-only trigger (UPDATE/DELETE refused). CHECKs: method/document pairing; reason for `revoked`/`rejected`; attested values for `verified` |
-| Status trigger | `identity_status` may become `verified` only when (a) the `verification_enabled` gate marker exists, (b) a `verified` event for the same patient and new version was inserted in the same transaction and its attested values equal the row. Leaving `verified` needs a `revoked` event of the same version. Writes the `first_formal_verification` marker on first use |
-| Gate marker | New one-way marker `formal_verification_enabled` (owner CLI, previewed, audited; refused outside synthetic databases until a later release opens it, like phone sharing) |
-| `guardian_authorities` | `id`, `dependent_patient_id`, `guardian_patient_id NULL`, `guardian_name NULL`, `guardian_phone NULL` (exactly one of record or name+phone; not self), `basis`, `scopes text[]`, `effective_from`, `effective_to NULL` (≥ from), guardian identity method/document type, evidence document type/note, `created_by`, `created_at_utc`, `version`. Insert refused while the `guardian_authority_enabled` marker is absent or the dependent is merged |
-| `guardian_authority_events` | Append-only: `authority_id`, `action`, `reason`, actor, time |
-| `patient_revisions.action` | Adds `identity_verified`, `identity_revoked`, `identity_corrected`, `guardian_authority_added`, `guardian_authority_ended` |
+| `patient_identity_verifications` | `id`, `patient_id`, `patient_version`, `action` (`verified`, `corrected`, `revoked`, `rejected`), `method`, `document_type`, `note`, attested `full_name`/`date_of_birth`/`dob_precision`/`sex`, `reason_code`, `reason`, `actor_staff_id`, `idempotency_key`, `request_fingerprint` (32 bytes), `created_at_utc`. Unique `(id, patient_id)` (FK target); unique `(patient_id, patient_version)` (one event per record version); unique `(actor_staff_id, idempotency_key)`. Append-only (UPDATE, DELETE, TRUNCATE refused). CHECKs: method/document pairing; attested values present exactly for `verified`/`corrected`; reason required for `corrected`/`revoked`/`rejected`. Insert refused while the `formal_verification_enabled` marker is absent |
+| `patients_identity_guard` (BEFORE UPDATE on `patients`) | See §4.2.1. Writes the reserved `first_formal_verification` marker on first use |
+| Gate markers | Two new one-way markers in the existing `identity_markers` table: `formal_verification_enabled` and `guardian_authority_enabled` (owner CLI, previewed, audited; refused outside synthetic databases until a later release opens them, like phone sharing). These are the only gate names; `first_formal_verification` (already reserved) records first use and is not a gate |
+| `guardian_authorities` | `id`, `dependent_patient_id`, `guardian_patient_id NULL`, `guardian_name NULL`, `guardian_phone NULL` (exactly one of record or name+phone; not self), `basis`, `scopes text[]`, `effective_from`, `effective_to NULL` (≥ from), guardian identity method/document type, evidence document type/note, `created_by`, `created_at_utc`, `idempotency_key`, `request_fingerprint`. Immutable after insert. Insert refused while `guardian_authority_enabled` is absent or the dependent or linked guardian is merged (share-locked check, as `refuse_merged_record`) |
+| `guardian_authority_events` | Append-only: `authority_id`, `sequence` (per authority, unique), `action`, `reason`, actor, time, idempotency key |
+| `patient_revisions.action` | Adds `identity_verified`, `identity_corrected`, `identity_revoked`, `identity_rejected`, `guardian_authority_added`, `guardian_authority_changed` (revoked, superseded, disputed, resolved, reconfirmed). A staff authority command revises the dependent record; `review_required` events appended as a consequence of a merge or identity change of another record add no revision to third records (the event row is the evidence) |
 
-Indexes: `(patient_id, created_at_utc, id)` on events; `(dependent_patient_id) WHERE` not revoked; `(guardian_patient_id)`.
+Indexes: `(patient_id, created_at_utc DESC, id DESC)` on verification events; `(dependent_patient_id)` and
+`(guardian_patient_id)` on authorities; `(authority_id, sequence)` on authority events.
 
-**Migration and rollback.** No backfill: every record stays `unverified`; 002B name corrections are **not** treated as
-verification. `Down` refuses once any verification event, authority row or gate marker exists. The first attestation
+#### 4.2.1 Verification evidence integrity
+
+| Guarantee | Enforcement |
+|---|---|
+| The current event belongs to the same patient | Composite FK above (database) |
+| The current event is a valid attestation | `patients_identity_guard`: when `current_verification_id` is set or changed, the referenced event has `action IN ('verified','corrected')` and `patient_version = NEW.version` |
+| Attested values equal the verified fields | Same trigger, on **every** update of a `verified` row: `(full_name, date_of_birth, dob_precision, sex)` must equal the current event's attested values, so no later edit can drift from the evidence without a new attestation |
+| Revoked or superseded evidence cannot become current again | Versions only increase (`tr_patients_guard`) and the current event must carry the row's new version; an older event (any `patient_version < NEW.version`) can therefore never be referenced again. Leaving `verified` requires a `revoked` event with `patient_version = NEW.version` and sets `current_verification_id` to `NULL` in the same update |
+| A verified correction appends new evidence atomically | Changing any of the four fields of a `verified` row is accepted only together with a new `corrected` event of the new version as the current event, in the same statement's transaction; otherwise the trigger refuses |
+| Idempotent retries do not duplicate evidence | Unique `(actor_staff_id, idempotency_key)` plus `request_fingerprint`: a replay with the same body returns the stored result; a different body under the same key answers `409 patients.idempotency_conflict`. Two different keys racing are serialized by the row lock and `expectedVersion` (one wins), and `(patient_id, patient_version)` uniqueness makes a second event for the same version impossible |
+| Status leaves `verified` only through evidence | `verified → unverified` needs the `revoked` event of the new version; `verified → quarantined` needs the same, appended by the quarantine command |
+| Nothing reaches `verified` with the gate off | Event insert and the status change both check `formal_verification_enabled` |
+
+**Migration and rollback.** No backfill and no status change: every existing record keeps its current
+`identity_status` (`unverified`, `provisional` or `quarantined`) and its current version; none becomes `verified`, and
+`sex` and `current_verification_id` start `NULL`. 002B name corrections are **not** treated as verification. `Down` refuses once any verification event, authority row or gate marker exists. The first attestation
 writes `first_formal_verification`, which permanently closes application rollback (OD-ID-08; the runbook already
 lists it as `no_irreversible_identity_write`). Rehearsal on a restored populated synthetic database before merge.
 
@@ -189,24 +250,43 @@ lists it as `no_irreversible_identity_write`). Rehearsal on a restored populated
 
 | Route | Permission | Body / result | Errors |
 |---|---|---|---|
-| `POST /api/admin/patients/{id}/identity-verification` | `patients.identity.attest` | `expectedVersion`, `method`, `documentType?`, `note?`, `inPersonConfirmed`, confirmed `fullName`, `dateOfBirth`, `dobPrecision`, `sex` → `{ version, identityStatus }` | `400 patients.invalid_request`, `409 patients.version_mismatch`, `409 patients.identity_values_changed` (confirmed values differ from the record), `422 patients.verification_evidence_required`, `409 patients.identity_already_verified`, `409 patients.record_merged/_archived/_quarantined`, `409 patients.verification_disabled` |
+| `POST /api/admin/patients/{id}/identity-verification` | `patients.identity.attest` | `expectedVersion`, `method`, `documentType?`, `note?`, `inPersonConfirmed`, confirmed `fullName`, `dateOfBirth`, `dobPrecision`, `sex` → `{ version, identityStatus }` | `400 patients.invalid_request`, `409 patients.version_mismatch`, `409 patients.identity_values_changed` (confirmed values differ from the record), `422 patients.verification_evidence_required`, `409 patients.identity_already_verified`, `409 patients.record_merged/_archived/_quarantined`, `409 patients.verification_disabled`, `409 patients.idempotency_conflict` |
 | `POST …/identity-verification/correction` | same | values + `reason` + method | as above, `422 patients.reason_required` |
 | `POST …/identity-verification/revocation` | same | `expectedVersion`, `reason` | `409 patients.identity_not_verified` |
 | `POST …/identity-verification/rejection` | same | `expectedVersion`, `reasonCode`, `note?` | — |
-| `GET …/identity-verifications` | `patients.write` | history (no paging needed: small, bounded at 200) | — |
+| `GET …/identity-verifications?limit=&cursor=` | `patients.write` | One page of the history, newest first, ordered by `(created_at_utc DESC, id DESC)`; `limit` 1–50 (default 20); opaque `nextCursor` encoding only the last `(created_at_utc, id)`, no personal data; no total. Every event stays readable through paging; nothing caps how many events a record may have | `400 patients.invalid_cursor` (malformed or for another record) |
 | `POST /api/admin/patients/{id}/guardian-authorities` | `patients.guardianship.manage` | fields of §3.2 + `expectedVersion` | `409 patients.guardian_authority_disabled`, `409 patients.guardian_authority_conflict` (identical active authority), `422 patients.guardian_basis_not_approved` |
 | `POST …/guardian-authorities/{aid}/revocation` · `/dispute` · `/dispute-resolution` | same | `expectedVersion`, `reason` | `409 patients.version_mismatch` |
-| `GET …/guardian-authorities` | `patients.read` (summary) / `patients.write` (evidence) | — | — |
+| `POST …/guardian-authorities/{aid}/reconfirmation` | same | `expectedVersion`, `reason` (contents per OD-LEG-02e) | `409 patients.record_merged`, `409 patients.guardian_authority_not_suspended` |
+| `GET …/guardian-authorities?limit=&cursor=` | `patients.read` (summary) / `patients.write` (evidence and events) | Same keyset paging as the verification history, ordered `(created_at_utc DESC, id DESC)`; events of one authority paged by `sequence` | `400 patients.invalid_cursor` |
 
 Profile `GET` adds `identityStatus`, `sex` and a guardian-authority summary (count, any dispute) for holders of
 `patients.read`. Nothing is added to public endpoints.
 
 ### 4.4 Transactions, concurrency and audit
 
-One transaction per command: staff account share lock (session revalidation, DEC-030) → dependent/patient row `FOR
-UPDATE` with `expectedVersion` → event insert → patient update → revision → access audit row (fail closed, `503
-audit.unavailable`). Merge already takes its global advisory lock and rows in ascending id order; verification and
-authority commands lock one patient row only, so no new lock cycle. Concurrent attest + attest: one commits, the other
+The order follows the existing M4 invariants, verified in source: `tr_patients_directory_guard` refuses a
+demographic or status change unless `version` increases **and** the revision of the new version already exists, and
+`ReviseAsync` therefore inserts the revision first and then updates the row (`Touch` increments the version). One
+transaction per command (the existing `RunAsync` wrapper, deadlock retry included):
+
+1. Revalidate the staff account and session in the transaction (account share-locked, DEC-030); check the permission.
+2. Idempotency: look up `(actor, key)`; same fingerprint → return the stored result; different → `409`.
+3. Locks: authority commands take the `patients.merge` advisory lock in shared mode; then the patient row (and, for
+   authorities, the linked guardian row) `FOR UPDATE` in ascending id order; check `expectedVersion`, record status
+   and identity status. Let *v* be the locked version.
+4. Insert the evidence row with `patient_version = v + 1` (verification event, or authority + its first event).
+5. Insert the `patient_revisions` row of version *v + 1* (snapshot now including `sex` and `identityStatus`).
+6. Update the patient row to version *v + 1* (status, `sex`, `current_verification_id`). The BEFORE UPDATE triggers
+   check the revision (step 5) and the evidence (step 4) of that same version.
+7. Append any consequential `review_required` authority events (§3.4).
+8. Insert the access audit row (fail closed, `503 audit.unavailable`).
+9. Commit. Any failure rolls back evidence, revision, version change and audit together.
+
+Revocation, rejection and quarantine follow the same steps (a rejection changes no status but still appends its event
+and a revision, so the history and the version stay in step). Merge already takes the exclusive advisory lock and
+rows in ascending id order; verification commands lock one row, authority commands at most two in ascending order
+after the shared advisory lock, so no new lock cycle is introduced. Concurrent attest + attest: one commits, the other
 gets `409 patients.version_mismatch`; attest vs merge, revoke vs correction, two authority changes on one dependent:
 same. Access audit kinds: `identity_attest`, `identity_correct`, `identity_revoke`, `identity_reject`,
 `guardian_authority_change`, and `read` for evidence reads — no names, values, notes or reasons.
@@ -215,7 +295,9 @@ same. Access audit kinds: `identity_attest`, `identity_correct`, `identity_revok
 
 - **Profile → "الهوية" panel:** status badge (غير موثّق / مؤقت / موثّق / معزول), last verification (method, date, staff),
   actions by permission: "توثيق الهوية", "تصحيح بيانات موثّقة", "إلغاء التوثيق", "تسجيل رفض".
-- **Verify dialog:** read-only current name / DOB / sex with "these match the original document" confirmation, method,
+- **Demographics edit:** gains the optional sex selector after OD-PAT-02a (Arabic labels from the approved list).
+- **Verify dialog:** read-only current name / DOB / sex (a missing value shows a link to the demographics edit and
+  blocks submission) with "these match the original document" confirmation, method,
   document type, note with the no-numbers warning, explicit in-person checkbox; submit disabled until complete; a stale
   version shows a reload prompt.
 - **Guardian authority panel** separate from "صلات العائلة" with the caption "سلطة قانونية — منفصلة عن صلة القرابة",
@@ -247,12 +329,22 @@ Technical acceptance does **not** imply legal, clinical or production approval; 
 | AC-VER-08 | Revoke and reject require reason; revoke returns status to `unverified`; quarantine of a verified record appends a revocation; history immutable (UPDATE/DELETE refused) | A, I |
 | AC-VER-09 | Archived, merged and quarantined records refused per §2.5; merge preview shows both statuses; a merge never changes either side's status; reversal restores the source unchanged; OD-VER-05 rule enforced | A, I, C |
 | AC-VER-10 | Verification changes no contact, grant, proof, receipt, appointment, subject or booking reference (row-count and checksum assertions); public responses byte-identical in shape before and after | I, A |
+| AC-VER-11 | Direct SQL is refused when it: points `current_verification_id` at another patient's event, at a `revoked`/`rejected` event or at an older attestation; changes a verified field without a new `corrected` event of the new version; sets `verified` without evidence or with the gate off; inserts a second event for one `(patient_id, patient_version)` | I |
+| AC-VER-12 | Idempotent replay returns the same event and no second row; same key with a different body → `409 patients.idempotency_conflict`; two keys racing → one event | A, C |
+| AC-VER-13 | History of a record with more than 50 events pages newest first by `(created_at_utc, id)`, ties broken by id, with no gap or duplicate while new events are appended concurrently; `limit` > 50 or a foreign cursor → `400`; no event is ever hidden or capped | A, I |
+| AC-VER-14 | A merge of two verified records with differing name, DOB, precision or sex → `409 patients.merge_identity_conflict` (default until OD-VER-05) | A, I |
 | AC-GRD-01 | With the authority gate on, an authority with approved basis, scope and evidence is created; relationship rows unchanged; no grant/contact/permission created | A, I |
 | AC-GRD-02 | Gate off or unapproved basis → refused by API and database; self-authority, guardian-and-name both or neither, `to < from`, merged dependent refused | A, I |
 | AC-GRD-03 | Revocation and dispute require reason, append events, keep the original; a dispute marks every authority of the dependent unreliable until resolved; expiry by date without row rewrite | A, I |
 | AC-GRD-04 | Unauthorized roles `403`; `owner` none; adding a `guardian` relationship never creates an authority (AC-PAT-04) | A |
 | AC-GRD-05 | Concurrent create/revoke on one dependent serialize; idempotent replay returns the same authority | C |
-| AC-VMIG-01 | Migration on a populated synthetic database: counts, ids, record numbers, appointments, proofs, grants, subjects unchanged; every record `unverified`; `Down` allowed when empty and refused after any event, authority or gate marker; rollback check reports `no_irreversible_identity_write` after the first attestation | I |
+| AC-GRD-06 | Until OD-GRD-M1: merging when either side's cluster has an unrevoked authority (as dependent or linked guardian) → `409 patients.merge_guardian_authority_present`, nothing changes. Only if OD-GRD-M1 is approved as "allowed" (criterion then replaces the refusal): no authority or event row moves; source authorities and authorities naming a merged guardian are not relied upon; `review_required` appended to every affected authority of both clusters; the target profile lists each member's authorities by owning record | A, I |
+| AC-GRD-07 | Reversal moves no row, appends `review_required` to every authority involving the reversed merge's records, and nothing is relied upon again until `reconfirmed` | A, I |
+| AC-GRD-08 | A dispute on any cluster member suspends reliance for every dependent in the cluster; raising it on a merged member works; resolving it there → `409 patients.record_merged`; revoking an authority of a merged record works; creating or reconfirming one → `409 patients.record_merged` | A, I |
+| AC-GRD-09 | Revocation, verified correction or quarantine of a linked guardian's or dependent's identity appends `review_required` in the same transaction (rollback test: failure leaves neither) | I |
+| AC-GRD-10 | Deterministic races: merge × authority create, merge × reconfirm, reversal × dispute, guardian identity revoke × authority create: each ends either before or after the merge, never partly; no deadlock surfaced as 5xx; no authority relied upon across a canonical pointer | C |
+| AC-GRD-11 | Authority list and events page deterministically (same rules as AC-VER-13) | A |
+| AC-VMIG-01 | Migration on a populated synthetic database containing `unverified`, `provisional` and `quarantined` records: counts, ids, record numbers, versions, identity statuses, appointments, proofs, grants, subjects unchanged; no record `verified`; `Down` allowed when empty and refused after any event, authority or gate marker; rollback check reports `no_irreversible_identity_write` after the first attestation | I |
 | AC-VREG-01 | Full existing backend and web suites, R1–R20, AC-IDN-06/07/REV, DirectoryMerge/Concurrency tests pass unchanged | I, A, W |
 | AC-VE2E-01 | Browser journeys per role: receptionist / doctor / clinic_admin per OD-VER-01; owner sees no panel and direct URLs and APIs answer 403; gate-off state; no PII in URLs or storage | E |
 
@@ -264,7 +356,9 @@ Technical acceptance does **not** imply legal, clinical or production approval; 
 | Database invariants | `IdentityVerificationMigrationTests`: CHECKs, triggers, gate markers, append-only, Down refusal, direct-SQL bypass attempts |
 | API | `IdentityVerificationApiTests`, `GuardianAuthorityApiTests`: every error code, idempotency replay, audit row content-free, fail-closed audit |
 | Authorization | `StaffAuthorizationTests` route × permission table extended; role × route matrix; CSRF-valid 403 |
-| Concurrency | Deterministic barrier tests: attest × attest, attest × merge, attest × quarantine, correction × revoke, authority create × revoke |
+| Concurrency | Deterministic barrier tests: attest × attest, attest × merge, attest × quarantine, correction × revoke, authority create × revoke, merge × authority create, merge × reconfirm, reversal × dispute, guardian identity revoke × authority create |
+| Evidence integrity | `IdentityEvidenceIntegrityTests`: the direct-SQL refusals of AC-VER-11, replay/fingerprint cases, history and authority paging with concurrent inserts |
+| Merge compatibility | `GuardianAuthorityMergeTests`: AC-GRD-06…09 with multi-member clusters, both-sides authorities, merged guardian records |
 | Booking regression | Existing Booking/Identity suites; added assertion that no booking table changes during verification |
 | Web | Panel visibility per permission, dialogs, stale-version handling, gate-off text, RTL snapshot checks (W) |
 | Browser | Out-of-repo CDP journeys as in PR #48 until repository tooling exists (E) |
@@ -280,6 +374,14 @@ Technical acceptance does **not** imply legal, clinical or production approval; 
 | Roles for attest and guardianship | Owner | V-1 / G-1 |
 | Turning the verification or authority gate on (even on synthetic data) | Owner, separate authorization | Use |
 | Production migration and real data | Owner + counsel (go-live) | Production |
+
+### 7.1 Three distinct levels
+
+| Level | What it is | Who authorizes | What it does **not** imply |
+|---|---|---|---|
+| 1. Synthetic technical testing | Automated tests and local journeys create disposable synthetic databases (`dc_test_…` / `dc_synthetic_…`), write the gate markers inside them and exercise the full behaviour. Merging an implementation PR is technical acceptance of the code | Owner approval of the slice's decisions (§8) and the owner's merge of its Draft PR | That any gate may be switched on in a shared or persistent environment; any legal, clinical or production approval |
+| 2. Gate activation | The owner runs the one-way CLI (`formal_verification_enabled`, `guardian_authority_enabled`) on a named database: previewed, confirmed, audited, irreversible. In the 002C-V release the CLI refuses any database outside the synthetic naming, as the phone-sharing activation does | Separate explicit owner authorization (OD-VER-02), recorded after the decision rows it depends on and staff training | Production use or real patient data |
+| 3. Production authorization | A later release opens the gates for a production database, migrates it and allows real data | Owner + dentist + counsel, go-live prerequisites ([SECURITY §10](SECURITY_AND_PRIVACY.md#10-go-live-prerequisites-all-must-be-evidenced)) | — |
 
 ## 8. Decision register
 
@@ -297,6 +399,9 @@ owner, **D** dentist, **L** qualified legal/privacy counsel. **Every row is a re
 | OD-VER-T5 | Verification on archived/merged/quarantined | Consistency with 002B/002C | per §2.5 | §2.5 | Staff reactivate first | A → O | No | Refused | AC-VER-09 |
 | OD-GRD-T1 | Guardian must be a patient record? | Avoid records for non-patients | (a) record or name+phone (b) record only | (a) | (a) weaker identity link for non-patient guardians | A → O | Yes (G-1) | No authority | AC-GRD-02 |
 | OD-GRD-T2 | Authority effects | No implicit access | No grant, contact, permission or portal | as stated | Guardians' phones need the 002B grant step | A → O | No | — | AC-GRD-01/04 |
+| OD-GRD-T3 | How merge, reversal and identity changes affect authority | No transfer through canonical pointers | (a) computed reliance + `review_required` suspension + shared merge lock (§3.4) (b) copy authorities to the target (c) ignore merges | (a) | (a) staff must reconfirm after merges; (b) transfers legal authority implicitly; (c) relies on authority for the wrong person | A → O | Yes (G-1) | Authority disabled | AC-GRD-06…10 |
+| OD-VER-T6 | Evidence integrity enforcement | Evidence cannot drift or be reused | composite FK + version-bound current event + field equality trigger + idempotency fingerprint (§4.2.1) | as stated | More trigger logic to test | A → O | Yes (V-1) | — | AC-VER-11/12 |
+| OD-VER-T7 | History size | Evidence must never be capped | keyset paging ≤ 50, newest first, no total | as stated | — | A → O | No | — | AC-VER-13, AC-GRD-11 |
 
 ### 8.2 Clinic-owner decisions
 
@@ -306,6 +411,8 @@ owner, **D** dentist, **L** qualified legal/privacy counsel. **Every row is a re
 | OD-GRD-01 | Which roles manage guardian authority? | Least privilege | same options | (b) doctor + clinic_admin | (a) faster intake; (b) fewer people handle legal documents | O | Yes (G-1) | Nobody | AC-GRD-04 |
 | OD-VER-02 | When is the verification gate turned on (synthetic, later real)? | Separate from release | owner CLI after approvals and staff training | After §7 rows are recorded | — | O | No (use only) | Off | AC-VER-02 |
 | OD-VER-06 | Should a rejection open a `verification_mismatch` review case? | Surface identity doubts | yes / no | Yes | More queue work | O | No | Event only | AC-VER-08 |
+| OD-GRD-M1 | May a record be merged while it, its cluster, or a guardian record it names has unrevoked authorities? | Merges must not move legal authority | (a) allowed, preview lists authorities, all affected suspended until reconfirmed (b) refused until staff revoke them | (a) once OD-LEG-02e defines reconfirmation | (a) keeps deduplication possible; (b) simpler but forces revocation of valid authority | O, L | Yes (G-1, merge rule) | (b) refused | AC-GRD-06 |
+| OD-SCOPE-01 | May EDHR-003 start before the whole of 002C-V (e.g. after V-1/V-2 only)? | DEC-033 requires 002C-V approved and complete | (a) no: all four slices (b) yes, with a separately approved scope excluding minors | (a) unless the owner approves (b) with dentist and counsel input | (b) earlier clinical work but a minors gap | O (D, L input) | Blocks 003 | 003 blocked | — |
 | OD-VER-07 | May quarantine ever be lifted (then verified)? | Recovery of mixed records | stays permanent / doctor-only lift with reason | Stays permanent in 002C-V; revisit later | Permanent means a new record for the real person | O, D | No | Permanent | AC-VER-09 |
 
 ### 8.3 Dentist decisions
@@ -314,7 +421,7 @@ owner, **D** dentist, **L** qualified legal/privacy counsel. **Every row is a re
 |---|---|---|---|---|---|---|---|---|---|
 | OD-PAT-02a | Sex values, meaning and whether required to verify | Identification and clinical relevance | `female`/`male`/`unspecified`; required or optional | Those three; required (value `unspecified` allowed) | Required improves identification; `unspecified` avoids forcing a value | D, L | Yes (V-1) | No sex field, no verification | AC-VER-04 |
 | OD-VER-03 | Must DOB be `exact` to verify? | Patients without documents | exact only / estimated allowed with method note | Exact only, estimated with `other` method + note if counsel agrees | Excluding undocumented patients vs weaker identity | D, L | Yes (V-1) | No verification | AC-VER-04 |
-| OD-VER-05 | Merge with conflicting verified identities | Safety of clustered clinical reads in 003 | refuse / revoke target / allow with warning | Refuse while both verified with different DOB or sex | Staff must revoke one side first | D, O | No (default refuse) | Refuse | AC-VER-09 |
+| OD-VER-05 | Merge with conflicting verified identities | Safety of clustered clinical reads in 003 | refuse / revoke target / allow with warning | Refuse while both verified with different name, DOB, precision or sex | Staff must revoke one side first | D, O (L consulted only if OD-PAT-02b ranks evidence) | No (default refuse) | Refuse (`409 patients.merge_identity_conflict`) | AC-VER-09, AC-VER-14 |
 | OD-VER-08 | Confirm "clinical write requires `verified`" for 003 | Core 003 gate | confirm / alternative | Confirm | Front desk must verify before the dentist writes | D | Blocks 003 | — | AC-IDN-05 (003) |
 | OD-GRD-05 | Do clinical writes for a minor need a recorded authority? | Clinical workflow for children | yes / no / consent only (005B) | Decide with counsel; no rule until then | — | D, L | Blocks 003 for minors only if "yes" | No rule | — |
 
@@ -328,13 +435,15 @@ owner, **D** dentist, **L** qualified legal/privacy counsel. **Every row is a re
 | OD-LEG-02b | Who may hold authority (bases), required evidence, guardian identity check | Authority vocabulary | counsel list | Counsel's list | — | L | Yes (G-1) | Authority disabled | AC-GRD-01/02 |
 | OD-LEG-02c | Is a guardian mandatory for minors (registration, booking, treatment)? | Possible blocking rule | yes / no / per activity | Counsel decides; no blocking rule in 002C-V | — | L, O | No | Not mandatory | — |
 | OD-LEG-02d | Authority scope codes, multiple guardians, disputes, adults lacking capacity | Conflict handling | per §3.3 | Dispute blocks reliance | — | L | Yes (G-1) | Authority disabled | AC-GRD-03 |
+| OD-LEG-02e | What must a reconfirmation contain after a merge, reversal or identity change (fresh evidence, guardian present, document re-check)? | §3.4 suspends authority until reconfirmed | counsel defines | Fresh evidence check of the guardian's identity and basis | More staff work vs authority relied on for the wrong person | L | Yes (G-1 reconfirmation) | Stays suspended | AC-GRD-07/08 |
 | OD-LEG-01 (Q2) | Lawful basis and consent for collecting sex, DOB and guardian data | Real data use | — | Engage counsel now | Lead time | L, O | Go-live only | Synthetic only | — |
 
 ### 8.5 Decisions that will block EDHR-003 (collect early; 003 is not started)
 
 | Id | Question | Decider |
 |---|---|---|
-| 002C-V complete | Verification implemented, approved and gate policy decided (DEC-033) | O, D, L |
+| 002C-V complete | All four slices (V-1, V-2, G-1, G-2) implemented, approved and complete (DEC-033); only OD-SCOPE-01 could narrow this | O, D, L |
+| OD-SCOPE-01 | Any earlier or narrower start of 003 | O (D, L input) |
 | OD-VER-08 | Clinical write requires `verified` | D |
 | OD-CL-03 | Medical history categories, pregnancy relevance, review frequency | D |
 | OD-CL-04 | Minimum content to finalize an encounter | D |
@@ -350,12 +459,14 @@ owner, **D** dentist, **L** qualified legal/privacy counsel. **Every row is a re
 Each step is one Draft PR under the single tracking issue, synthetic data only, owner merges.
 
 1. **V-1 Verification backend**: M4b verification part (sex, status CHECK, events, gate marker, triggers), commands,
-   API, `patients.identity.attest`, audit, tests AC-VER-01…10, AC-VMIG-01, AC-VREG-01. Needs OD-PAT-02a/b, OD-VER-01,
-   OD-VER-03, OD-VER-T1…T3.
+   API, `patients.identity.attest`, audit, sex in registration and demographics, tests AC-VER-01…14, AC-VMIG-01,
+   AC-VREG-01. Needs OD-PAT-02a/b, OD-VER-01,
+   OD-VER-03, OD-VER-T1…T3, OD-VER-T6.
 2. **V-2 Verification UI**: identity panel and dialogs, merge-preview status, browser journeys AC-VE2E-01.
-3. **G-1 Guardian authority backend**: tables, gate, permission, API, AC-GRD-01…05. Needs OD-LEG-02b/d, OD-GRD-01,
-   OD-GRD-T1.
+3. **G-1 Guardian authority backend**: tables, gate, permission, API, merge/reversal integration, AC-GRD-01…11.
+   Needs OD-LEG-02b/d/e, OD-GRD-01, OD-GRD-M1, OD-GRD-T1, OD-GRD-T3.
 4. **G-2 Guardian UI**: panel, dialogs, journeys.
 
-V-1/V-2 can proceed when their decisions are recorded even if the guardian decisions are not; EDHR-003 needs at least
-V-1 and V-2 (DEC-033).
+V-1/V-2 can proceed when their decisions are recorded even if the guardian decisions are not. EDHR-003 stays blocked
+until **all four** slices are approved and complete (DEC-033); a narrower prerequisite needs OD-SCOPE-01, which is not
+proposed as approved.

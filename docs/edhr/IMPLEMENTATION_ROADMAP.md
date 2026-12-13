@@ -83,6 +83,7 @@ the timeline in 006B.
 - **Status:** **HOLD / BLOCKED.** Technical design proposed in [VERIFICATION_AND_GUARDIANSHIP](VERIFICATION_AND_GUARDIANSHIP.md)
   (not approved); tracking Issue #49. Implementation starts only after the blocking decisions of its §8 are recorded.
   Planned slices: V-1 verification backend, V-2 verification UI, G-1 guardian authority backend, G-2 guardian UI.
+  EDHR-003 needs **all four** approved and complete (DEC-033); a narrower prerequisite needs owner decision OD-SCOPE-01.
 - **FR:** the formal verification part of IDN-05 (verified transition, DOB/sex vocabulary, method and evidence) and the
   legal-authority part of FR-PAT-04 (authority flag, evidence, age rules).
 - **Depends on:** 002C; OD-PAT-02 (dentist and legal), OD-LEG-02 (legal). Until then the database refuses `verified`
