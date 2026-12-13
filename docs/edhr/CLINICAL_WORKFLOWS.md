@@ -8,8 +8,9 @@ diagnose, recommend, select drugs or calculate doses.
 1. Search by name, phone or record number; or register (duplicate check, explicit decision).
 2. Book through the existing staff booking flow with the **selected** record; or the patient books online (no change
    for the patient).
-3. At check-in: confirm who the visit is for; set the appointment subject if it differs; verify identity (name, DOB,
-   sex) for `unverified`/`provisional` records; work any review case shown.
+3. At check-in: confirm who the visit is for; set the appointment subject if it differs; for `unverified`/`provisional`
+   records a doctor or clinic_admin confirms the patient's details in person (name, exact DOB, sex; no identity
+   document, 002C-V, not built); work any review case shown. Check-in itself never confirms a patient.
 4. Record check-in (existing status). No clinical screen is available to reception.
 
 ## 2. Doctor: the visit

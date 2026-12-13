@@ -42,7 +42,7 @@ Still open:
 | Id | Question | Recommendation and trade-off | Who | Blocks | Until decided |
 |---|---|---|---|---|---|
 | OD-ID-05 | When to activate shared-phone records | After the gates above | O, D, L | Activation | Off |
-| OD-PAT-02 | Sex/gender values and whether required; formal verification method and evidence | `female`, `male`, `unspecified`; required to verify. Split into OD-PAT-02a (values, D+L) and OD-PAT-02b (methods/evidence, L) in [VERIFICATION_AND_GUARDIANSHIP §8](VERIFICATION_AND_GUARDIANSHIP.md#8-decision-register) | D, L | **002C-V** slice V-1 (Issue #49) and therefore 003 | No verification; the database refuses `verified` |
+| OD-PAT-02 | Sex values and whether required; confirmation method | Split into OD-PAT-02a (sex) and OD-PAT-02b (in-person patient confirmation without identity documents). **Owner preferences recorded 2026-12-13 (DEC-034):** sex `male`/`female`, optional at registration, required to confirm; routine in-person confirmation, no documents. Dentist and counsel approval pending; see [VERIFICATION_AND_GUARDIANSHIP §8](VERIFICATION_AND_GUARDIANSHIP.md#8-decision-register) §8.0 and §8.6 | D, L | **002C-V** slice V-1 (Issue #49) and therefore 003 | No verification; the database refuses `verified` |
 | OD-PAT-03 (legal part) | Legal/privacy review of the collected demographics for real data | Collect only what is used (data minimization) | L | Go-live | Synthetic data only |
 
 ## Authorization
@@ -106,18 +106,28 @@ Still open (gated at the owning slice):
 | OD-NOT-01 | Follow-up reminder provider, content, timing, opt-in | After the booking messaging provider; no clinical content | O, L | FU-02 | No reminders |
 | OD-IMP-01 | Legacy sources, columns, who reconciles | Collect a **synthetic** sample layout first | O | 006C | No import |
 
-## EDHR-002C-V (proposed, none approved)
+## EDHR-002C-V (in-person patient confirmation and guardian authority; HOLD)
 
-The consolidated register for formal verification and guardian authority (technical OD-VER-T1…T7 and OD-GRD-T1…T3;
-owner OD-VER-01/02/06/07, OD-GRD-01, OD-GRD-M1 (with counsel) and OD-SCOPE-01; dentist OD-PAT-02a, OD-VER-03/05/08 and
-OD-GRD-05; legal OD-PAT-02b, OD-VER-04, OD-LEG-02a…e and OD-LEG-01 Q2) is in [VERIFICATION_AND_GUARDIANSHIP §8](VERIFICATION_AND_GUARDIANSHIP.md#8-decision-register),
-with the decisions that will block EDHR-003 in §8.5. Tracking: Issue #49 (HOLD). Every row there is a recommendation.
+The register is in [VERIFICATION_AND_GUARDIANSHIP §8](VERIFICATION_AND_GUARDIANSHIP.md#8-decision-register) (status in §8.0, the consolidated
+professional questions in §8.6, the decisions that will block EDHR-003 in §8.5). Tracking: Issue #49 (HOLD).
+
+**Approved by the owner on 2026-12-13 (DEC-034):** technical OD-VER-T1…T6 (T7 kept as a required safeguard); operational
+OD-VER-01 (only `doctor` and `clinic_admin` confirm, correct, reject and revoke), OD-VER-02 (activation needs its own
+authorization; none given), OD-VER-06 (mismatch opens a review case), OD-VER-07 (quarantine not lifted in this
+milestone).
+
+**Owner business preferences, not professional approvals:** OD-PAT-02a (sex), OD-PAT-02b (in-person confirmation
+without identity documents), OD-VER-03 (exact DOB to confirm). These three still need dentist and counsel approval and
+**block slice V-1**.
+
+**Still pending, not blocking V-1:** OD-VER-04 (counsel check; default no document data), OD-VER-05 (default refuse
+conflicting merges), OD-VER-08, OD-GRD-*, OD-LEG-01, OD-LEG-02a…e, OD-SCOPE-01.
 EDHR-003 stays blocked until all four 002C-V slices are approved and complete (DEC-033); only an explicit owner decision
 (OD-SCOPE-01) could change that.
 
 ## Recommended first decisions
 
-OD-PAT-02a/b, OD-VER-01/03 and OD-VER-T1…T3/T6 (verification, slice V-1), then OD-LEG-02b/d/e, OD-GRD-01, OD-GRD-M1 and
+Dentist and counsel answers to OD-PAT-02a, OD-PAT-02b and OD-VER-03 (slice V-1; the owner's decisions are recorded), then OD-LEG-02b/d/e, OD-GRD-01, OD-GRD-M1 and
 OD-GRD-T1/T3 (guardian authority, slice G-1), then OD-CL-04/05 and OD-AUTH-03/06; start OD-LEG-01 and OD-ST-01 early because of
 lead time.
 

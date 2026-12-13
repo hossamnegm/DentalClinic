@@ -709,3 +709,36 @@ DEC-033 — EDHR-002C nonclinical patient directory (Issue #47, implements #44).
   the approved nonclinical scope. Still pending and **not passed**: formal verification and guardian legal authority
   (002C-V, Issue #49, design proposed in [edhr/VERIFICATION_AND_GUARDIANSHIP.md](edhr/VERIFICATION_AND_GUARDIANSHIP.md),
   not approved), clinical parts (003), and every legal, clinical and production approval.
+
+DEC-034 — EDHR-002C-V: in-person patient confirmation replaces document-based verification (Issue #49; design only).
+- **Owner business clarification (2026-12-13):** DentalClinic is a private dental clinic system. Routine intake must not
+  require identity documents. The proposed document-based "formal identity verification" is replaced by **in-person
+  patient confirmation**: the patient states full name, exact date of birth and sex; a doctor or clinic_admin confirms
+  they match the selected record; the system records the event, actor, time, confirmed values and method
+  `in_person_patient_confirmation`. This is operational confirmation, not legally certified identity verification. The
+  internal status `verified` keeps its name and means exactly this. No national id or passport number, document type,
+  photograph or upload is collected. Phone, OTP, booking reference, check-in, relationships, merges and a future QR
+  code (backlog Issue #51) never confirm a patient.
+- **Owner-approved technical decisions:** OD-VER-T1 independent permission `patients.identity.attest`; T2 append-only
+  event table + status projection; T3 one-way activation gate (`patient_confirmation_enabled`, off); T4 demographic
+  editing separate from confirmation; T5 no confirmation of archived, merged or quarantined records; T6
+  database-enforced evidence integrity. T7 (keyset history paging ≤ 50, no cap) is kept as a required safeguard.
+  Rejected technical decisions: none.
+- **Owner-approved operational decisions:** OD-VER-01 only `doctor` and `clinic_admin` confirm, correct confirmed
+  fields, reject and revoke (not the earlier recommendation that included `receptionist`); `receptionist` and `owner`
+  alone never. Consequence, resolved in the design: on a `verified` record the 002B name correction and quarantine also
+  need `patients.identity.attest`. OD-VER-02 activation needs its own explicit authorization (none given). OD-VER-06 an
+  identity mismatch found at confirmation opens a `verification_mismatch` review case. OD-VER-07 quarantine is not
+  lifted in this milestone.
+- **Owner business preferences (not dentist or legal approvals):** OD-PAT-02a sex `male`/`female`, `NULL` = not
+  recorded, optional at registration, required to confirm, no default, no inference, no `unspecified`, never used for
+  access. OD-PAT-02b the routine in-person workflow above, any legally required exception subject to qualified
+  approval. OD-VER-03 exact DOB required to confirm; unknown or estimated allowed before; never invented or silently
+  converted; future dates refused by the clinic-local date; age never negative.
+- **Still pending:** dentist and counsel approval of OD-PAT-02a, OD-PAT-02b and OD-VER-03, which keeps slice V-1 on
+  HOLD; OD-VER-04 (counsel check, default no document data), OD-VER-05 (fail-closed merge refusal stays), OD-VER-08
+  (whether clinical writes in 003 rely on this confirmation), guardian authority (OD-GRD-*, OD-LEG-02a…e), OD-LEG-01,
+  OD-SCOPE-01. EDHR-003 stays blocked (DEC-033). Downstream workflows must not treat `verified` as legal identity
+  ([edhr/VERIFICATION_AND_GUARDIANSHIP.md §2.7](edhr/VERIFICATION_AND_GUARDIANSHIP.md#27-downstream-use-what-verified-may-and-may-not-prove)).
+- **Not approved:** implementation, migrations, any activation, real data, real SMS, production, QR, guardian
+  authority, shared-phone activation.

@@ -10,7 +10,7 @@ unless §0 says otherwise.
 
 ## 0. Implemented in EDHR-002B
 
-- **Not built here:** formal verification and the `verified` status (gated 002C-V; the database still refuses it),
+- **Not built here:** in-person patient confirmation and the `verified` status (gated 002C-V, DEC-034; the database still refuses it),
   merge and relationships (built in the 002C directory, Issue #47: `canonical_patient_id` moves only through a merge,
   relationships are labels without authority), clinical enforcement (003).
 - **002C additions (Issue #47, DEC-033):** directory search uses `patients.search_normalize` — the same folding as below
@@ -205,8 +205,10 @@ Booking creation already requires the same proof for a replay and is unchanged.
 - **Minors / dependents:** own record; relationship to the guardian; a guardian phone as contact and grant. At majority
   or custody change staff review grants (no automatic age rule until OD-LEG-02).
 - **Explicit selection:** staff always choose the record; the UI shows record number, name and age to disambiguate.
-- **Verification (FR-IDN-05):** `unverified`/`provisional` → `verified` by staff in person (name, DOB, sex; method
-  recorded). Required before any clinical write.
+- **In-person confirmation (FR-IDN-05, 002C-V, not built):** `unverified`/`provisional` → `verified` when a doctor or
+  clinic_admin confirms in person the name, exact DOB and sex the patient states (method
+  `in_person_patient_confirmation`; no identity document). `verified` is operational confirmation, not legal identity.
+  Whether it is required before any clinical write is OD-VER-08 ([VERIFICATION_AND_GUARDIANSHIP §2.7](VERIFICATION_AND_GUARDIANSHIP.md#27-downstream-use-what-verified-may-and-may-not-prove)).
 
 ## 7. Migration and rollout
 

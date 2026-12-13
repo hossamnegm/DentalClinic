@@ -142,9 +142,9 @@ Control characters are refused (line breaks allowed in multi-line clinical field
 | Patient id | D | Existing `patients.patients.id` (UUID), immutable for life |
 | Record number | D | Unique, human-readable, never reused (format OD-PAT-01) |
 | Full name | M | 2–100 characters (existing rule) |
-| Date of birth | M to verify identity; O at registration | Not in the future; precision `exact` or `estimated` |
+| Date of birth | M (precision `exact`) to confirm the patient in person; O at registration | Not after the clinic-local date; precision `exact` or `estimated`; never invented |
 | Age | D | From DOB at the clinic-local date; flagged "approximate" when estimated; never stored |
-| Sex / gender | M to verify identity | Value list proposal `female`, `male`, `unspecified` (OD-PAT-02) |
+| Sex | M to confirm the patient in person; O at registration | `male` or `female`; `NULL` = not recorded; no default, never inferred (owner preference OD-PAT-02a, dentist and legal approval pending) |
 | Primary contact | M | An own phone, or a guardian/related contact |
 | Alternative contacts | O | Phones with relationship label |
 | Address | O, S | Free text lines and area |
@@ -274,7 +274,7 @@ Differences from the text below, as built:
 Full design: [IDENTITY_AND_MIGRATION](IDENTITY_AND_MIGRATION.md).
 
 **Status (Issue #41, DEC-031):** PAT-01 and IDN-01…08 are owner-approved for implementation in EDHR-002B, except the
-formal verification part of IDN-05 (EDHR-002C) and the clinical-write enforcement (EDHR-003). Dentist, legal and
+confirmation part of IDN-05 (now in-person patient confirmation, 002C-V, DEC-034) and the clinical-write enforcement (EDHR-003). Dentist, legal and
 production gates are not approved. Where this section and [IDENTITY §0](IDENTITY_AND_MIGRATION.md#0-implemented-in-edhr-002b)
 differ, §0 describes what was built.
 
@@ -313,14 +313,17 @@ differ, §0 describes what was built.
 - **Acceptance:** AC-IDN-04.
 
 ### FR-IDN-05 Identity verification and appointment subject
-- **Fields:** verification: method (M: `in_person_document`, `in_person_known`, other with note), actor/time (D).
+- **Fields:** in-person patient confirmation: method (D: `in_person_patient_confirmation`), confirmed name, exact DOB
+  and sex (M), note (O), actor/time (D); no identity document data (002C-V design, DEC-034).
   Appointment subject: subject patient id (M), reason (M when it differs from the booking record).
-- **Workflow:** (**002C**) staff verify name, DOB and sex in person; (**003**) clinical writes require `verified`.
+- **Workflow:** (**002C-V**) a doctor or clinic_admin confirms in person the name, exact DOB and sex the patient states;
+  `verified` means this operational confirmation, not legal identity; (**003**) clinical writes require `verified`
+  if the dentist approves that meaning (OD-VER-08).
   (**002B**) while confirmed or checked in, staff may record who the appointment is actually for; the booking record id
   never changes.
 - **Validation:** subject changes only while the appointment is `confirmed` or `checked_in`.
 - **Errors:** `409 patients.identity_not_verified`, `409 booking.subject_not_changeable`, `412`.
-- **Authorization:** `patients.identity.verify`; `appointments.subject.assign`.
+- **Authorization:** confirmation `patients.identity.attest` (doctor, clinic_admin; planned); `appointments.subject.assign`.
 - **Concurrency:** patient row, then appointment row `FOR UPDATE`; append-only history.
 - **Acceptance:** AC-IDN-05.
 
