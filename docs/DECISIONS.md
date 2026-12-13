@@ -701,3 +701,11 @@ DEC-033 — EDHR-002C nonclinical patient directory (Issue #47, implements #44).
   `no_directory_write`.
 - **Not approved:** dentist, legal, clinical or production approval; real data; phone-sharing activation; verification;
   guardian authority.
+- **Status (recorded 2026-12-13):** reviewed head `69bbbca` merged by the owner in PR #48 (`f202ff3`). Evidence:
+  backend 788/788 and Angular 244/244 on real PostgreSQL, browser checks 32/32, CI not run (billing). Owner functional
+  acceptance 7/7 scenarios: registration with future-DOB refusal; Arabic-normalized search; demographic update with
+  revision history; duplicate-candidate acknowledgement; doctor-only merge and reversal; receptionist refused merge,
+  including a direct API call with a valid CSRF token (403); archive and reactivation. Issues #44 and #47 closed for
+  the approved nonclinical scope. Still pending and **not passed**: formal verification and guardian legal authority
+  (002C-V, Issue #49, design proposed in [edhr/VERIFICATION_AND_GUARDIANSHIP.md](edhr/VERIFICATION_AND_GUARDIANSHIP.md),
+  not approved), clinical parts (003), and every legal, clinical and production approval.
