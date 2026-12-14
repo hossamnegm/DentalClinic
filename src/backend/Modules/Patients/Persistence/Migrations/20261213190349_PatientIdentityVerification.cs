@@ -64,6 +64,7 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                     sex = table.Column<string>(type: "character varying(8)", maxLength: 8, nullable: true),
                     reason_code = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: true),
                     reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                    review_case_id = table.Column<Guid>(type: "uuid", nullable: true),
                     actor_staff_id = table.Column<Guid>(type: "uuid", nullable: false),
                     idempotency_key = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: true),
                     request_fingerprint = table.Column<byte[]>(type: "bytea", nullable: true),
@@ -77,6 +78,7 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                     table.CheckConstraint("ck_identity_verifications_idempotency", "(idempotency_key IS NULL AND request_fingerprint IS NULL) OR (char_length(idempotency_key) BETWEEN 8 AND 128 AND octet_length(request_fingerprint) = 32)");
                     table.CheckConstraint("ck_identity_verifications_note", "note IS NULL OR char_length(btrim(note)) BETWEEN 1 AND 300");
                     table.CheckConstraint("ck_identity_verifications_reason", "(action = 'verified' AND reason_code IS NULL AND reason IS NULL) OR (action = 'corrected' AND reason_code IS NULL AND char_length(btrim(reason)) >= 1) OR (action = 'revoked' AND (reason_code IS NULL OR reason_code = 'quarantined') AND char_length(btrim(reason)) >= 1) OR (action = 'rejected' AND reason_code IN ('details_mismatch', 'different_person', 'other') AND reason IS NULL AND (reason_code <> 'other' OR char_length(btrim(note)) >= 1))");
+                    table.CheckConstraint("ck_identity_verifications_review_case", "(action = 'rejected') = (review_case_id IS NOT NULL)");
                     table.CheckConstraint("ck_identity_verifications_values", "(action IN ('verified', 'corrected') AND method = 'in_person_patient_confirmation' AND in_person_confirmed AND char_length(btrim(full_name)) BETWEEN 2 AND 100 AND date_of_birth >= DATE '1900-01-01' AND dob_precision = 'exact' AND sex IN ('male', 'female')) OR (action IN ('revoked', 'rejected') AND method IS NULL AND in_person_confirmed IS NULL AND full_name IS NULL AND date_of_birth IS NULL AND dob_precision IS NULL AND sex IS NULL)");
                     table.CheckConstraint("ck_identity_verifications_version", "patient_version >= 2");
                     table.ForeignKey(
@@ -84,6 +86,13 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         column: x => x.patient_id,
                         principalSchema: "patients",
                         principalTable: "patients",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Restrict);
+                    table.ForeignKey(
+                        name: "fk_patient_identity_verifications_review_cases_review_case_id",
+                        column: x => x.review_case_id,
+                        principalSchema: "patients",
+                        principalTable: "review_cases",
                         principalColumn: "id",
                         onDelete: ReferentialAction.Restrict);
                 });
@@ -142,6 +151,12 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                 table: "patient_identity_verifications",
                 columns: new[] { "patient_id", "created_at_utc", "id" },
                 descending: new[] { false, true, true });
+
+            migrationBuilder.CreateIndex(
+                name: "ix_patient_identity_verifications_review_case_id",
+                schema: "patients",
+                table: "patient_identity_verifications",
+                column: "review_case_id");
 
             migrationBuilder.CreateIndex(
                 name: "ux_identity_verifications_actor_key",
@@ -241,8 +256,13 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                 CREATE TRIGGER tr_identity_verifications_no_truncate BEFORE TRUNCATE ON patients.patient_identity_verifications
                     FOR EACH STATEMENT EXECUTE FUNCTION patients.directory_append_only();
 
+                -- A rejection names its review case before that case is written (step 7 of the same transaction).
+                ALTER TABLE patients.patient_identity_verifications
+                    ALTER CONSTRAINT fk_patient_identity_verifications_review_cases_review_case_id DEFERRABLE INITIALLY DEFERRED;
+
                 -- At commit: the event's record really reached that version, with the revision of the same action. Evidence
-                -- therefore never exists without the change (and revision) it records.
+                -- therefore never exists without the change (and revision) it records; a rejection names the mismatch case
+                -- of its own record, so its idempotent replay returns exactly that case.
                 CREATE FUNCTION patients.identity_verifications_settled() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN
                     IF NOT EXISTS (
@@ -253,6 +273,12 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                             WHERE r.patient_id = NEW.patient_id AND r.version = NEW.patient_version
                               AND r.action = 'identity_' || NEW.action) THEN
                         RAISE EXCEPTION 'confirmation evidence needs its record version and revision in the same transaction'
+                            USING ERRCODE = 'restrict_violation';
+                    END IF;
+                    IF NEW.action = 'rejected' AND NOT EXISTS (
+                           SELECT 1 FROM patients.review_cases c
+                            WHERE c.id = NEW.review_case_id AND c.patient_id = NEW.patient_id AND c.kind = 'verification_mismatch') THEN
+                        RAISE EXCEPTION 'a rejection names the mismatch case of its record'
                             USING ERRCODE = 'restrict_violation';
                     END IF;
                     RETURN NULL;

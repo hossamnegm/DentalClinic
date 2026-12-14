@@ -76,8 +76,12 @@ public abstract class ConfirmationTestBase(PostgresDatabaseFixture database) : I
     protected static Task<AdminResponse> RevokeConfirmationAsync(AdminBrowser staff, Guid patient, int version) =>
         WriteAsync(staff, $"{Patients}/{patient}/identity-verification/revocation", new { expectedVersion = version, reason = "Synthetic: entered on the wrong record" });
 
-    protected static Task<AdminResponse> RejectAsync(AdminBrowser staff, Guid patient, int version, string reasonCode = "details_mismatch", string? note = null) =>
-        WriteAsync(staff, $"{Patients}/{patient}/identity-verification/rejection", new { expectedVersion = version, reasonCode, note });
+    protected static Task<AdminResponse> RejectAsync(
+        AdminBrowser staff, Guid patient, int version, string reasonCode = "details_mismatch", string? note = null, string? key = null) =>
+        WriteAsync(staff, $"{Patients}/{patient}/identity-verification/rejection", new { expectedVersion = version, reasonCode, note }, key);
+
+    protected static Task<AdminResponse> ResolveCaseAsync(AdminBrowser staff, Guid caseId, int version) =>
+        WriteAsync(staff, $"{Patients}/review-cases/{caseId}/resolution", new { resolution = "reviewed", reason = "Synthetic: same person", expectedVersion = version });
 
     protected static Task<AdminResponse> DemographicsAsync(
         AdminBrowser staff, Guid patient, int version, string? dob = Dob, string? precision = "exact", string? sex = null, string? email = null, bool? clearSex = null) =>

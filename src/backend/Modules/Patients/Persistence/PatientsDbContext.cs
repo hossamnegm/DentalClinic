@@ -384,6 +384,8 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
                 t.HasCheckConstraint("ck_identity_verifications_idempotency",
                     "(idempotency_key IS NULL AND request_fingerprint IS NULL)"
                     + " OR (char_length(idempotency_key) BETWEEN 8 AND 128 AND octet_length(request_fingerprint) = 32)");
+                t.HasCheckConstraint("ck_identity_verifications_review_case",
+                    $"(action = '{VerificationActions.Rejected}') = (review_case_id IS NOT NULL)");
             });
             evidence.HasKey(v => v.Id);
             evidence.Property(v => v.Id).ValueGeneratedNever();
@@ -405,6 +407,8 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
             evidence.HasIndex(v => new { v.PatientId, v.CreatedAtUtc, v.Id }).IsDescending(false, true, true)
                 .HasDatabaseName("ix_identity_verifications_history");
             evidence.HasOne<Patient>().WithMany().HasForeignKey(v => v.PatientId).OnDelete(DeleteBehavior.Restrict);
+            // Deferred in the migration: the evidence (step 4) names a new case that is only written at step 7.
+            evidence.HasOne<ReviewCase>().WithMany().HasForeignKey(v => v.ReviewCaseId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<NameRevision>(revision =>

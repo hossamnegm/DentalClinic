@@ -654,6 +654,10 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("request_fingerprint");
 
+                    b.Property<Guid?>("ReviewCaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("review_case_id");
+
                     b.Property<string>("Sex")
                         .HasMaxLength(8)
                         .HasColumnType("character varying(8)")
@@ -664,6 +668,9 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
 
                     b.HasAlternateKey("Id", "PatientId")
                         .HasName("ak_patient_identity_verifications_id_patient_id");
+
+                    b.HasIndex("ReviewCaseId")
+                        .HasDatabaseName("ix_patient_identity_verifications_review_case_id");
 
                     b.HasIndex("ActorStaffId", "IdempotencyKey")
                         .IsUnique()
@@ -687,6 +694,8 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                             t.HasCheckConstraint("ck_identity_verifications_note", "note IS NULL OR char_length(btrim(note)) BETWEEN 1 AND 300");
 
                             t.HasCheckConstraint("ck_identity_verifications_reason", "(action = 'verified' AND reason_code IS NULL AND reason IS NULL) OR (action = 'corrected' AND reason_code IS NULL AND char_length(btrim(reason)) >= 1) OR (action = 'revoked' AND (reason_code IS NULL OR reason_code = 'quarantined') AND char_length(btrim(reason)) >= 1) OR (action = 'rejected' AND reason_code IN ('details_mismatch', 'different_person', 'other') AND reason IS NULL AND (reason_code <> 'other' OR char_length(btrim(note)) >= 1))");
+
+                            t.HasCheckConstraint("ck_identity_verifications_review_case", "(action = 'rejected') = (review_case_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_identity_verifications_values", "(action IN ('verified', 'corrected') AND method = 'in_person_patient_confirmation' AND in_person_confirmed AND char_length(btrim(full_name)) BETWEEN 2 AND 100 AND date_of_birth >= DATE '1900-01-01' AND dob_precision = 'exact' AND sex IN ('male', 'female')) OR (action IN ('revoked', 'rejected') AND method IS NULL AND in_person_confirmed IS NULL AND full_name IS NULL AND date_of_birth IS NULL AND dob_precision IS NULL AND sex IS NULL)");
 
@@ -1203,6 +1212,12 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_patient_identity_verifications_patients_patient_id");
+
+                    b.HasOne("DentalClinic.Modules.Patients.Domain.ReviewCase", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewCaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_patient_identity_verifications_review_cases_review_case_id");
                 });
 
             modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.PatientMerge", b =>
