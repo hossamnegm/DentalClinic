@@ -80,6 +80,9 @@ public sealed class DirectoryMigrationTests(PostgresDatabaseFixture database) : 
             "UPDATE patients.patients SET date_of_birth = DATE '1990-02-03', dob_precision = 'exact', version = 2 WHERE id = @id", ("id", id));
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => migrator.MigrateAsync(M2, cancellationToken: Ct));
         Assert.Contains("Cannot roll back PatientDirectoryFoundation", FindPostgresException(refused)?.MessageText, StringComparison.Ordinal);
+        // EF rolls back one migration per transaction: the (still empty) EDHR-002C-V migration was undone before M3 refused.
+        Assert.Equal(["20261213190349_PatientIdentityVerification"], await db.Database.GetPendingMigrationsAsync(Ct));
+        await db.Database.MigrateAsync(Ct);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync(Ct));
     }
 
@@ -97,14 +100,14 @@ public sealed class DirectoryMigrationTests(PostgresDatabaseFixture database) : 
         await ExecuteAsync(connection, OldInsert, ("id", source), ("name", "Source Synthetic"), ("phone", "+15550100901"), ("at", at));
         await ExecuteAsync(connection, OldInsert, ("id", target), ("name", "Target Synthetic"), ("phone", "+15550100902"), ("at", at));
 
-        // No demographic or status change without its revision; no canonical move outside a merge; no verified status.
+        // No demographic or status change without its revision; no canonical move outside a merge; no verified status without evidence.
         await AssertRejectedAsync("23001", null!, () => ExecuteAsync(connection,
             "UPDATE patients.patients SET email = 'a@example.invalid', version = version + 1 WHERE id = @id", ("id", source)));
         await AssertRejectedAsync("23001", null!, () => ExecuteAsync(connection,
             "UPDATE patients.patients SET record_status = 'archived', version = version + 1 WHERE id = @id", ("id", source)));
         await AssertRejectedAsync("23001", null!, () => ExecuteAsync(connection,
             "UPDATE patients.patients SET canonical_patient_id = @t WHERE id = @id", ("id", source), ("t", target)));
-        await AssertRejectedAsync("23514", "ck_patients_identity_status", () => ExecuteAsync(connection,
+        await AssertRejectedAsync("23514", "ck_patients_verification", () => ExecuteAsync(connection,
             "UPDATE patients.patients SET identity_status = 'verified' WHERE id = @id", ("id", source)));
         await AssertRejectedAsync("23514", "ck_patients_dob", () => ExecuteAsync(connection,
             "INSERT INTO patients.patients (id, full_name, created_at_utc, updated_at_utc, registered_via, date_of_birth, dob_precision) " +

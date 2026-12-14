@@ -216,7 +216,7 @@ public sealed class DirectoryApiTests(PostgresDatabaseFixture database) : Identi
         AssertCode(await owner.GetAsync($"{Patients}/{id}/revisions"), HttpStatusCode.Forbidden, "auth.forbidden");
         await AssertRejectedAsync("23001", null!, () => ExecuteAsync("UPDATE patients.patient_revisions SET reason = 'rewritten'"));
         // No verification path exists: the database still refuses the status, and no route offers it.
-        await AssertRejectedAsync("23514", "ck_patients_identity_status", () => ExecuteAsync("UPDATE patients.patients SET identity_status = 'verified'"));
+        await AssertRejectedAsync("23514", "ck_patients_verification", () => ExecuteAsync("UPDATE patients.patients SET identity_status = 'verified'"));
         Assert.Equal(0, await ScalarAsync("SELECT count(*) FROM patients.identity_markers WHERE marker = 'first_formal_verification'"));
     }
 

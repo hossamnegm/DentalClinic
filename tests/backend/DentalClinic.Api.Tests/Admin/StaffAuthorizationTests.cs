@@ -64,6 +64,12 @@ public sealed class StaffAuthorizationTests(PostgresDatabaseFixture database) : 
         ["POST /api/admin/patients/merge-preview"] = "patients.merge",
         ["POST /api/admin/patients/merges"] = "patients.merge",
         ["POST /api/admin/patients/merges/{mergeId:guid}/reversal"] = "patients.merge",
+        // EDHR-002C-V (OD-VER-01): in-person patient confirmation.
+        ["POST /api/admin/patients/{patientId:guid}/identity-verification"] = "patients.identity.attest",
+        ["POST /api/admin/patients/{patientId:guid}/identity-verification/correction"] = "patients.identity.attest",
+        ["POST /api/admin/patients/{patientId:guid}/identity-verification/revocation"] = "patients.identity.attest",
+        ["POST /api/admin/patients/{patientId:guid}/identity-verification/rejection"] = "patients.identity.attest",
+        ["GET /api/admin/patients/{patientId:guid}/identity-verifications"] = "patients.write",
         ["POST /api/admin/appointments/patient-summaries"] = "appointments.read",
         ["GET /api/admin/calendar/blocks"] = "appointments.read",
         ["POST /api/admin/calendar/blocks"] = "calendar.blocks.manage",
@@ -99,7 +105,7 @@ public sealed class StaffAuthorizationTests(PostgresDatabaseFixture database) : 
         [
             "appointments.read", "appointments.manage", "appointments.progress", "calendar.blocks.manage", "clinic.configure",
             "booking.configure", "reports.read", "patients.read", "patients.channel.manage", "patients.identity.verify",
-            "appointments.subject.assign", "patients.write", "patients.archive",
+            "appointments.subject.assign", "patients.write", "patients.archive", "patients.identity.attest",
         ],
         ["owner"] = ["clinic.configure", "booking.configure", "reports.read", "accounts.manage", "audit.read"],
         ["receptionist"] =
@@ -112,6 +118,7 @@ public sealed class StaffAuthorizationTests(PostgresDatabaseFixture database) : 
         [
             "appointments.read", "appointments.progress", "calendar.blocks.manage", "patients.read", "patients.channel.manage",
             "patients.identity.verify", "appointments.subject.assign", "patients.write", "patients.archive", "patients.merge",
+            "patients.identity.attest",
         ],
     };
 

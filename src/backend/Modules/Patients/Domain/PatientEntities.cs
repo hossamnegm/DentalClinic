@@ -94,6 +94,17 @@ internal sealed class Patient
 
     public string? Address { get; private set; }
 
+    /// <summary>EDHR-002C-V: <see cref="Sexes"/> or null (not recorded). Never defaulted or inferred.</summary>
+    public string? Sex { get; private set; }
+
+    /// <summary>
+    /// EDHR-002C-V projection: the confirmation event (of this record, of the version that made it current) behind a
+    /// <c>verified</c> status; null otherwise. The database enforces both.
+    /// </summary>
+    public Guid? CurrentVerificationId { get; private set; }
+
+    public bool IsVerified => IdentityStatus == IdentityStatuses.Verified;
+
     /// <summary>One of <see cref="RecordStatuses"/>.</summary>
     public string RecordStatus { get; private set; } = RecordStatuses.Active;
 
@@ -109,7 +120,27 @@ internal sealed class Patient
         Address = address;
     }
 
+    public void SetSex(string? sex) => Sex = sex;
+
     public void SetRecordStatus(string status) => RecordStatus = status;
+
+    /// <summary>A confirmation or confirmed correction: the values become those of the event, which becomes current.</summary>
+    public void ApplyConfirmation(PatientIdentityVerification evidence)
+    {
+        FullName = evidence.FullName!;
+        DateOfBirth = evidence.DateOfBirth;
+        DobPrecision = evidence.DobPrecision;
+        Sex = evidence.Sex;
+        IdentityStatus = IdentityStatuses.Verified;
+        CurrentVerificationId = evidence.Id;
+    }
+
+    /// <summary>Removes confirmation trust (revocation). Evidence stays.</summary>
+    public void RevokeConfirmation()
+    {
+        IdentityStatus = IdentityStatuses.Unverified;
+        CurrentVerificationId = null;
+    }
 
     /// <summary>Merge bookkeeping only (the database checks merged ⇔ canonical ≠ id).</summary>
     public void PointCanonicalAt(Guid canonicalPatientId) => CanonicalPatientId = canonicalPatientId;
@@ -123,7 +154,12 @@ internal sealed class Patient
 
     public void CorrectName(string newName) => FullName = newName;
 
-    public void Quarantine() => IdentityStatus = IdentityStatuses.Quarantined;
+    /// <summary>Quarantine also removes any current confirmation (its revocation event is written by the caller).</summary>
+    public void Quarantine()
+    {
+        IdentityStatus = IdentityStatuses.Quarantined;
+        CurrentVerificationId = null;
+    }
 }
 
 /// <summary>

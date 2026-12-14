@@ -94,6 +94,7 @@ internal static partial class PatientAdminEndpoints
         patients.MapPost("/review-cases/{caseId:guid}/resolution", ResolveCaseAsync)
             .WithMetadata(StaffEndpointAccess.Require(StaffPermissions.PatientsIdentityVerify));
         MapDirectory(patients); // EDHR-002C
+        MapConfirmation(patients); // EDHR-002C-V
     }
 
     // ---- reads ----
@@ -330,9 +331,9 @@ internal static partial class PatientAdminEndpoints
             return TypedResults.NoContent();
         }
 
-        if (failure == PatientCommandFailure.Forbidden)
+        if (failure is PatientCommandFailure.Forbidden or PatientCommandFailure.IdentityAttestRequired)
         {
-            // Access was removed while the request was in flight.
+            // Access was removed while the request was in flight, or the record is confirmed (patients.identity.attest).
             await audit.RecordCommittedAsync(
                 new AccessAuditEntry(access.StaffAccountId, access.SessionId, permission, AccessAuditActions.Request, resourceType, null,
                     AccessAuditOutcomes.Denied, Route(http)), cancellationToken);
@@ -368,6 +369,17 @@ internal static partial class PatientAdminEndpoints
         PatientCommandFailure.MergeNotAllowed => Problem(409, "patients.merge_not_allowed", "Merge not allowed.", "A record cannot be merged into itself."),
         PatientCommandFailure.MergeNotFound => Problem(404, "patients.merge_not_found", "Merge not found.", "No merge has this id."),
         PatientCommandFailure.MergeNotReversible => Problem(409, "patients.merge_not_reversible", "Merge cannot be reversed.", "Only the latest merge into a record that is still current can be reversed, once."),
+        PatientCommandFailure.VerificationDisabled => Problem(409, "patients.verification_disabled", "Patient confirmation is not enabled.", "In-person patient confirmation is not enabled on this system."),
+        PatientCommandFailure.IdentityValuesChanged => Problem(409, "patients.identity_values_changed", "Details differ from the record.", "The confirmed details differ from the stored record. Correct the record first, then confirm."),
+        PatientCommandFailure.IdentityFieldsIncomplete => Problem(422, "patients.identity_fields_incomplete", "Patient details incomplete.", "An exact date of birth and the sex must be recorded before confirmation."),
+        PatientCommandFailure.IdentityAlreadyVerified => Problem(409, "patients.identity_already_verified", "Already confirmed.", "The patient's details are already confirmed. Use a confirmed correction or revocation."),
+        PatientCommandFailure.IdentityNotVerified => Problem(409, "patients.identity_not_verified", "Not confirmed.", "The patient's details are not confirmed."),
+        PatientCommandFailure.IdentityFieldLocked => Problem(409, "patients.identity_field_locked", "Confirmed details are locked.", "Name, date of birth and sex of a confirmed record change only through a confirmed correction."),
+        PatientCommandFailure.IdentityAttestRequired => Problem(403, "patients.identity_attest_required", "Access denied.", "This record is confirmed; only a doctor or clinic administrator may change its confirmed details or quarantine it."),
+        PatientCommandFailure.IdentityMismatchOpen => Problem(409, "patients.identity_mismatch_open", "Identity mismatch under review.", "Resolve the open identity-mismatch review case before confirming this record."),
+        PatientCommandFailure.IdempotencyConflict => Problem(409, "patients.idempotency_conflict", "Key already used.", "This Idempotency-Key was used for a different request."),
+        PatientCommandFailure.RecordArchived => Problem(409, "patients.record_archived", "Record is archived.", "Reactivate the record first."),
+        PatientCommandFailure.MergeIdentityConflict => Problem(409, "patients.merge_identity_conflict", "Confirmed details conflict.", "Both records are confirmed with different details. Revoke one confirmation first, with a reason."),
         _ => Problem(503, "patients.temporarily_unavailable", "Temporarily unavailable.", "Please try again."),
     };
 

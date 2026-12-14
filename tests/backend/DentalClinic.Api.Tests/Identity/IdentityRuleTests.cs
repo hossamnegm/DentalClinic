@@ -146,6 +146,9 @@ public sealed class IdentityRuleTests
         string[] directory = [StaffPermissions.PatientsWrite, StaffPermissions.PatientsArchive, StaffPermissions.PatientsMerge];
         Assert.Empty(RolePermissions.For(StaffRoles.Owner).Intersect(directory));
         Assert.Equal([StaffRoles.Doctor], StaffRoles.All.Where(r => RolePermissions.For(r).Contains(StaffPermissions.PatientsMerge)));
+        // EDHR-002C-V (OD-VER-01): in-person confirmation is doctor and clinic_admin only; never receptionist or owner alone.
+        Assert.Equal([StaffRoles.ClinicAdmin, StaffRoles.Doctor],
+            StaffRoles.All.Where(r => RolePermissions.For(r).Contains(StaffPermissions.PatientsIdentityAttest)).Order(StringComparer.Ordinal));
         Assert.Equal([StaffRoles.ClinicAdmin, StaffRoles.Doctor],
             StaffRoles.All.Where(r => RolePermissions.For(r).Contains(StaffPermissions.PatientsArchive)).Order(StringComparer.Ordinal));
         Assert.DoesNotContain(StaffPermissions.PatientsArchive, RolePermissions.For(StaffRoles.Receptionist));
@@ -153,12 +156,14 @@ public sealed class IdentityRuleTests
     }
 
     [Fact]
-    public void No_verified_identity_status_exists()
+    public void Verified_status_exists_only_with_current_confirmation_evidence()
     {
         using var db = new PatientsDbContext(new DbContextOptionsBuilder<PatientsDbContext>().UseNpgsql("Host=127.0.0.1;Database=design_only").Options);
         var script = db.Database.GenerateCreateScript();
 
-        Assert.Contains("identity_status IN ('unverified', 'provisional', 'quarantined')", script, StringComparison.Ordinal);
+        // EDHR-002C-V (DEC-034): verified exists only with current in-person confirmation evidence and complete details.
+        Assert.Contains("identity_status IN ('unverified', 'provisional', 'quarantined', 'verified')", script, StringComparison.Ordinal);
+        Assert.Contains("(identity_status = 'verified') = (current_verification_id IS NOT NULL)", script, StringComparison.Ordinal);
         Assert.False(db.Database.HasPendingModelChanges());
         Assert.DoesNotContain(IdentityMarkerNames.All, name => name == "verified");
     }

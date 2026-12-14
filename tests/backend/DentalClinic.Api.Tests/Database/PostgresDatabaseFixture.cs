@@ -97,15 +97,16 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         // EDHR-002B: some identity tables refuse TRUNCATE (append-only / one-way). Only test cleanup disables those
         // triggers, on the throwaway database it created.
         // EDHR-002C adds the directory's append-only tables.
+        // EDHR-002C-V adds the append-only confirmation evidence.
         const string guarded = "channel_grants,patient_name_revisions,channel_changes,identity_markers," +
-                               "patient_revisions,patient_relationships,patient_merges,patient_merge_members,patient_registration_keys";
+                               "patient_revisions,patient_relationships,patient_merges,patient_merge_members,patient_registration_keys,patient_identity_verifications";
         var disable = string.Concat(guarded.Split(',').Select(t => $"ALTER TABLE patients.{t} DISABLE TRIGGER USER; "));
         var enable = string.Concat(guarded.Split(',').Select(t => $"ALTER TABLE patients.{t} ENABLE TRIGGER USER; "));
         await using var command = new NpgsqlCommand(
             disable +
             "TRUNCATE booking.booking_policy_history, booking.booking_policy, booking.staff_bookings, booking.patient_operations, booking.calendar_block_history, booking.calendar_blocks, booking.admin_operations, booking.appointment_history, booking.appointment_subjects, booking.outbox_messages, booking.idempotency_records, booking.appointments, booking.calendar_entries, " +
             "patients.management_proofs, patients.verification_proofs, patients.otp_challenges, patients.channel_grants, patients.contact_points, patients.review_cases, patients.patient_name_revisions, patients.channel_changes, patients.identity_markers, " +
-            "patients.patient_registration_keys, patients.patient_merge_members, patients.patient_merges, patients.patient_relationships, patients.patient_revisions, patients.patients, " +
+            "patients.patient_registration_keys, patients.patient_merge_members, patients.patient_merges, patients.patient_relationships, patients.patient_revisions, patients.patient_identity_verifications, patients.patients, " +
             "clinic.configuration_audit, clinic.admin_operations, clinic.doctor_schedule_exceptions, clinic.doctor_working_hours, clinic.doctor_services, clinic.services, clinic.doctors, " +
             "identity_access.security_audit_events, identity_access.access_audit, identity_access.staff_role_assignments, identity_access.staff_doctor_links, identity_access.staff_sessions, identity_access.staff_accounts; " +
             // MVP-012: back to the migration baseline (Africa/Cairo / 15 / 60 / 30, version 1).

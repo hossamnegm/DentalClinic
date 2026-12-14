@@ -16,10 +16,17 @@ internal static class RevisionActions
     public const string RelationshipAdded = "relationship_added";
     public const string RelationshipEnded = "relationship_ended";
 
+    // EDHR-002C-V: each in-person confirmation event has the revision of the same record version.
+    public const string IdentityVerified = "identity_verified";
+    public const string IdentityCorrected = "identity_corrected";
+    public const string IdentityRevoked = "identity_revoked";
+    public const string IdentityRejected = "identity_rejected";
+
     public static readonly string[] All =
     [
         Registered, Demographics, Archived, Reactivated, MergedAway, MergeTarget, MergeReversed, MergeTargetReversed,
         ContactAdded, ContactEnded, RelationshipAdded, RelationshipEnded,
+        IdentityVerified, IdentityCorrected, IdentityRevoked, IdentityRejected,
     ];
 }
 

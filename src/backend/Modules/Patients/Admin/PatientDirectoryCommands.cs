@@ -15,13 +15,15 @@ internal sealed record DuplicateCandidate(
 
 internal sealed record RegistrationCommand(
     string IdempotencyKey, string FullName, string? Phone, string? Email, DateOnly? DateOfBirth, string? DobPrecision, string? Address,
-    IReadOnlyCollection<Guid> AcknowledgedCandidateIds)
+    IReadOnlyCollection<Guid> AcknowledgedCandidateIds, string? Sex = null)
 {
     public override string ToString() => "RegistrationCommand { }";
 }
 
+/// <param name="Sex">EDHR-002C-V: null keeps the recorded value; <paramref name="ClearSex"/> removes it (unconfirmed records only).</param>
 internal sealed record DemographicsCommand(
-    Guid PatientId, int ExpectedVersion, DateOnly? DateOfBirth, string? DobPrecision, string? Email, string? Address, string? Reason)
+    Guid PatientId, int ExpectedVersion, DateOnly? DateOfBirth, string? DobPrecision, string? Email, string? Address, string? Reason,
+    string? Sex = null, bool ClearSex = false)
 {
     public override string ToString() => $"DemographicsCommand {{ PatientId = {PatientId} }}";
 }
@@ -133,6 +135,7 @@ internal sealed partial class PatientAdminCommands
             var now = clock.GetUtcNow().UtcDateTime;
             var patient = new Patient(command.FullName, null, PatientRegistrationSource.Staff, actor.StaffAccountId, IdentityStatuses.Unverified, now);
             patient.SetDemographics(command.DateOfBirth, command.DobPrecision, command.Email, command.Address);
+            patient.SetSex(command.Sex); // optional; never defaulted or inferred (OD-PAT-02a)
             db.Patients.Add(patient);
             if (command.Phone is { } contactPhone)
             {
@@ -168,10 +171,18 @@ internal sealed partial class PatientAdminCommands
             }
 
             var precision = command.DateOfBirth is null ? null : command.DobPrecision;
+            var sex = command.ClearSex ? null : command.Sex ?? patient.Sex;
             if (patient.DateOfBirth == command.DateOfBirth && patient.DobPrecision == precision
-                && patient.Email == command.Email && patient.Address == command.Address)
+                && patient.Email == command.Email && patient.Address == command.Address && patient.Sex == sex)
             {
                 return PatientCommandFailure.Unchanged;
+            }
+
+            // A confirmed record's identity details change only through a confirmed correction (DEC-034); its address
+            // and email stay ordinary edits.
+            if (patient.IsVerified && (patient.DateOfBirth != command.DateOfBirth || patient.DobPrecision != precision || patient.Sex != sex))
+            {
+                return PatientCommandFailure.IdentityFieldLocked;
             }
 
             // FR-PAT-02: removing the email must not leave the record with no way to reach the patient.
@@ -183,6 +194,7 @@ internal sealed partial class PatientAdminCommands
 
             var now = clock.GetUtcNow().UtcDateTime;
             patient.SetDemographics(command.DateOfBirth, command.DobPrecision, command.Email, command.Address);
+            patient.SetSex(sex);
             await ReviseAsync(db, patient, RevisionActions.Demographics, null, command.Reason, actor, now, cancellationToken);
             await context.AuditAsync(AccessAuditActions.StatusChange, AccessAuditResources.Patient, patient.Id, "demographics_update", cancellationToken);
             return null;
@@ -471,6 +483,15 @@ internal sealed partial class PatientAdminCommands
                 return PatientCommandFailure.VersionMismatch;
             }
 
+            // OD-VER-05 default (fail closed): two records confirmed in person as different details are not merged;
+            // staff revoke one side's confirmation first. A merge never moves or copies confirmation evidence.
+            if (source.IsVerified && target.IsVerified
+                && (!string.Equals(source.FullName, target.FullName, StringComparison.Ordinal) || source.DateOfBirth != target.DateOfBirth
+                    || source.DobPrecision != target.DobPrecision || source.Sex != target.Sex))
+            {
+                return PatientCommandFailure.MergeIdentityConflict;
+            }
+
             var now = clock.GetUtcNow().UtcDateTime;
             var merge = new PatientMerge(source.Id, target.Id, source.RecordStatus, command.Reason, actor.StaffAccountId, now);
             db.PatientMerges.Add(merge);
@@ -671,6 +692,7 @@ internal sealed partial class PatientAdminCommands
         fullName = patient.FullName,
         dateOfBirth = patient.DateOfBirth?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
         dobPrecision = patient.DobPrecision,
+        sex = patient.Sex,
         email = patient.Email,
         address = patient.Address,
         recordStatus = patient.RecordStatus,
@@ -682,13 +704,25 @@ internal sealed partial class PatientAdminCommands
     private static Task AdvisoryLockAsync(PatientsDbContext db, string key, CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
 
-    private static byte[] Fingerprint(RegistrationCommand command) => SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
-    {
-        command.FullName,
-        command.Phone,
-        command.Email,
-        dob = command.DateOfBirth?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-        command.DobPrecision,
-        command.Address,
-    })));
+    // A request without sex keeps the 002C fingerprint byte-identical (keys stored before V-1 still replay).
+    private static byte[] Fingerprint(RegistrationCommand command) => SHA256.HashData(Encoding.UTF8.GetBytes(command.Sex is null
+        ? JsonSerializer.Serialize(new
+        {
+            command.FullName,
+            command.Phone,
+            command.Email,
+            dob = command.DateOfBirth?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            command.DobPrecision,
+            command.Address,
+        })
+        : JsonSerializer.Serialize(new
+        {
+            command.FullName,
+            command.Phone,
+            command.Email,
+            dob = command.DateOfBirth?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            command.DobPrecision,
+            command.Address,
+            command.Sex,
+        })));
 }
