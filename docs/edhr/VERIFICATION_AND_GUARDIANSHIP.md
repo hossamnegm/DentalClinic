@@ -355,7 +355,9 @@ transaction per command (the existing `RunAsync` wrapper, deadlock retry include
 2. Idempotency: look up `(actor, key)`; same fingerprint → return the stored result; different → `409`.
 3. Locks: authority commands take the `patients.merge` advisory lock in shared mode; then the patient row (and, for
    authorities, the linked guardian row) `FOR UPDATE` in ascending id order; check `expectedVersion`, record status
-   and identity status. Let *v* be the locked version.
+   and identity status. Let *v* be the locked version. A rejection then takes the review-case key lock and row-locks the
+   open `verification_mismatch` case (if any), so its evidence row (step 4) names the case it opens or re-occurs on
+   (`review_case_id`, deferred foreign key; the case row is still written at step 7). A replay returns that case.
 4. Insert the evidence row with `patient_version = v + 1` (verification event, or authority + its first event).
 5. Insert the `patient_revisions` row of version *v + 1* (snapshot now including `sex` and `identityStatus`).
 6. Update the patient row to version *v + 1* (status, `sex`, `current_verification_id`). The BEFORE UPDATE triggers
@@ -484,7 +486,7 @@ the analysis. A row not listed as approved in §8.0 is a recommendation only.
 
 ### 8.0 Status of decisions (2026-12-13)
 
-Recorded from the owner's instruction on Issue #49 (DEC-034). No dentist or legal approval has been given.
+Recorded from the owner's instruction on Issue #49 (DEC-034). No documented dentist or legal approval exists: on 2026-12-14 the owner stated "both given", without name, date or written record (unresolved attribution, see DEC-034). V-1 is implemented as Draft PR #53, gate off, not approved.
 
 | Id | Decision or position | Status | Recorded as |
 |---|---|---|---|
