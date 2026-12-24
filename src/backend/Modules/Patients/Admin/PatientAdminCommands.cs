@@ -41,6 +41,19 @@ internal enum PatientCommandFailure
     MergeNotAllowed,
     MergeNotFound,
     MergeNotReversible,
+
+    // EDHR-002C-V (in-person patient confirmation)
+    VerificationDisabled,
+    IdentityValuesChanged,
+    IdentityFieldsIncomplete,
+    IdentityAlreadyVerified,
+    IdentityNotVerified,
+    IdentityFieldLocked,
+    IdentityAttestRequired,
+    IdentityMismatchOpen,
+    IdempotencyConflict,
+    RecordArchived,
+    MergeIdentityConflict,
 }
 
 /// <summary>The signed-in staff member and the route template, for revalidation and the access audit.</summary>
@@ -73,8 +86,15 @@ internal sealed partial class PatientAdminCommands(
 {
     private const int MaxAttempts = 3;
 
-    private sealed record Context(IServiceProvider Services, PatientsDbContext Db, IDbContextTransaction Transaction, StaffActor Actor, string Permission)
+    /// <param name="Has">The permissions revalidated in THIS transaction (for object-level checks such as a confirmed record).</param>
+    private sealed record Context(
+        IServiceProvider Services, PatientsDbContext Db, IDbContextTransaction Transaction, StaffActor Actor, string Permission, Func<string, bool> Has)
     {
+        /// <summary>EDHR-002C-V: the request's idempotency key and fingerprint, stored with the evidence (null for 002B routes).</summary>
+        public string? IdempotencyKey { get; init; }
+
+        public byte[]? Fingerprint { get; init; }
+
         public Task AuditAsync(string action, string resourceType, Guid resourceId, string detail, CancellationToken cancellationToken) =>
             Services.GetRequiredService<IAccessAudit>().RecordAsync(
                 new AccessAuditEntry(Actor.StaffAccountId, Actor.SessionId, Permission, action, resourceType, resourceId,
@@ -101,6 +121,12 @@ internal sealed partial class PatientAdminCommands(
             if (string.Equals(patient.FullName, newName, StringComparison.Ordinal))
             {
                 return PatientCommandFailure.NameUnchanged;
+            }
+
+            if (patient.IsVerified)
+            {
+                // A confirmed name changes only as a confirmed correction by a holder of patients.identity.attest (OD-VER-01).
+                return await CorrectConfirmedNameAsync(context, patient, newName, reason, cancellationToken);
             }
 
             var now = clock.GetUtcNow().UtcDateTime;
@@ -132,6 +158,12 @@ internal sealed partial class PatientAdminCommands(
             if (patient.IdentityStatus == IdentityStatuses.Quarantined)
             {
                 return PatientCommandFailure.AlreadyQuarantined;
+            }
+
+            if (patient.IsVerified)
+            {
+                // Quarantine removes confirmation trust: a revocation by a holder of patients.identity.attest (OD-VER-01).
+                return await QuarantineConfirmedAsync(context, patient, reason, cancellationToken);
             }
 
             var now = clock.GetUtcNow().UtcDateTime;
@@ -410,7 +442,7 @@ internal sealed partial class PatientAdminCommands(
                     return PatientCommandFailure.Forbidden;
                 }
 
-                var failure = await body(new Context(services, db, transaction, actor, permission));
+                var failure = await body(new Context(services, db, transaction, actor, permission, access.Has));
                 if (failure is not null)
                 {
                     return failure; // disposing the transaction rolls back

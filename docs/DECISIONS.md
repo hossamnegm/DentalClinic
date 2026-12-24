@@ -740,5 +740,9 @@ DEC-034 — EDHR-002C-V: in-person patient confirmation replaces document-based 
   (whether clinical writes in 003 rely on this confirmation), guardian authority (OD-GRD-*, OD-LEG-02a…e), OD-LEG-01,
   OD-SCOPE-01. EDHR-003 stays blocked (DEC-033). Downstream workflows must not treat `verified` as legal identity
   ([edhr/VERIFICATION_AND_GUARDIANSHIP.md §2.7](edhr/VERIFICATION_AND_GUARDIANSHIP.md#27-downstream-use-what-verified-may-and-may-not-prove)).
-- **Not approved:** implementation, migrations, any activation, real data, real SMS, production, QR, guardian
-  authority, shared-phone activation.
+- **V-1 backend drafted (2026-12-14):** branch `feature/issue-49-v1-in-person-patient-confirmation`, Draft PR
+  pending. The gate (`patient_confirmation_enabled`) is off by default; it can only be inserted in `dc_test_` or
+  `dc_synthetic_` databases. No activation is authorized. The owner stated "both given" for the dentist and counsel
+  approvals; no name, date or written record was provided to Claude. This keeps OD-PAT-02a, OD-PAT-02b and OD-VER-03
+  in "owner preference, professional approval source not documented." Issue #49 remains on HOLD.
+- **Not approved:** any activation, real data, real SMS, production, QR, guardian authority, shared-phone activation.

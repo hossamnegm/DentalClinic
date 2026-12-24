@@ -70,8 +70,8 @@ public sealed class IdentityMigrationTests(PostgresDatabaseFixture database) : D
             "SELECT g.source FROM patients.channel_grants g JOIN patients.patients p ON p.id = g.patient_id WHERE p.phone_e164 = '+15550100904'"));
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => migrator.MigrateAsync(Before, cancellationToken: Ct));
         Assert.Contains("Cannot roll back PatientIdentityFoundation", FindPostgresException(refused)?.MessageText, StringComparison.Ordinal);
-        // EF rolls back one migration per transaction: the (still empty) EDHR-002C migration was undone before M2 refused.
-        Assert.Equal(["20261206091858_PatientDirectoryFoundation"], await db.Database.GetPendingMigrationsAsync(Ct));
+        // EF rolls back one migration per transaction: the (still empty) EDHR-002C and 002C-V migrations were undone before M2 refused.
+        Assert.Equal(["20261206091858_PatientDirectoryFoundation", "20261213190349_PatientIdentityVerification"], await db.Database.GetPendingMigrationsAsync(Ct));
         await db.Database.MigrateAsync(Ct);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync(Ct));
     }

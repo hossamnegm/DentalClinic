@@ -130,6 +130,8 @@ internal static class RolePermissions
             StaffPermissions.ReportsRead, StaffPermissions.PatientsRead, StaffPermissions.PatientsChannelManage,
             StaffPermissions.PatientsIdentityVerify, StaffPermissions.AppointmentsSubjectAssign,
             StaffPermissions.PatientsWrite, StaffPermissions.PatientsArchive,
+            // OD-VER-01 (DEC-034): in-person patient confirmation is doctor and clinic_admin only.
+            StaffPermissions.PatientsIdentityAttest,
         ],
         // OD-AUTH-05: the owner alone has no patient data, archive or merge access.
         [StaffRoles.Owner] =
@@ -150,7 +152,7 @@ internal static class RolePermissions
             StaffPermissions.AppointmentsRead, StaffPermissions.AppointmentsProgress, StaffPermissions.CalendarBlocksManage,
             StaffPermissions.PatientsRead, StaffPermissions.PatientsChannelManage, StaffPermissions.PatientsIdentityVerify,
             StaffPermissions.AppointmentsSubjectAssign, StaffPermissions.PatientsWrite, StaffPermissions.PatientsArchive,
-            StaffPermissions.PatientsMerge,
+            StaffPermissions.PatientsMerge, StaffPermissions.PatientsIdentityAttest,
         ],
     };
 

@@ -15,7 +15,7 @@ internal static class ReviewQueue
     /// Adds the case, or records another occurrence of the same open one. Needs the caller's transaction; the caller
     /// saves.
     /// </summary>
-    public static async Task OpenAsync(PatientsDbContext db, ReviewCase candidate, CancellationToken cancellationToken)
+    public static async Task<ReviewCase> OpenAsync(PatientsDbContext db, ReviewCase candidate, CancellationToken cancellationToken)
     {
         var key = candidate.DedupeKey;
         // Serialized per key until commit. A phone lock is not enough: one record can hold two phones, so two first
@@ -29,11 +29,11 @@ internal static class ReviewQueue
         if (open is null)
         {
             db.ReviewCases.Add(candidate);
+            return candidate;
         }
-        else
-        {
-            open.SeenAgain(candidate.PatientId, candidate.LastSeenAtUtc);
-        }
+
+        open.SeenAgain(candidate.PatientId, candidate.LastSeenAtUtc);
+        return open;
     }
 
     /// <summary>One open case per (kind, record, normalized declared name).</summary>

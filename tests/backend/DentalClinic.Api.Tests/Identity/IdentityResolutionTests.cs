@@ -130,7 +130,7 @@ public sealed class IdentityResolutionTests(PostgresDatabaseFixture database) : 
         await AssertRejectedAsync("23001", null!, () => ExecuteAsync("UPDATE patients.channel_grants SET granted_at_utc = granted_at_utc - interval '1 day'"));
         await AssertRejectedAsync("23001", null!, () => ExecuteAsync("DELETE FROM patients.channel_grants"));
         await AssertRejectedAsync("23001", null!, () => ExecuteAsync("TRUNCATE patients.channel_grants"));
-        await AssertRejectedAsync("23514", "ck_patients_identity_status", () => ExecuteAsync("UPDATE patients.patients SET identity_status = 'verified'"));
+        await AssertRejectedAsync("23514", "ck_patients_verification", () => ExecuteAsync("UPDATE patients.patients SET identity_status = 'verified'"));
         await ActivateSharingAsync();
         await AssertRejectedAsync("23001", null!, () => ExecuteAsync("DELETE FROM patients.identity_markers"));
         await AssertRejectedAsync("23001", null!, () => ExecuteAsync("UPDATE patients.identity_markers SET recorded_at_utc = now()"));

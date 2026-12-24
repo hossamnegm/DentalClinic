@@ -30,15 +30,20 @@ public sealed record DirectoryItemDto(
 /// <param name="MatchedBy"><c>record_number</c>, <c>phone</c> or <c>name</c>. No total count is ever returned.</param>
 public sealed record DirectoryPage(IReadOnlyList<DirectoryItemDto> Items, string? NextCursor, string MatchedBy, bool AgeUnavailable);
 
+/// <param name="Sex">EDHR-002C-V: optional <c>male</c> or <c>female</c>; omitted means not recorded (never defaulted).</param>
 public sealed record RegistrationRequest(
-    string? FullName, string? Phone, string? Email, string? DateOfBirth, string? DobPrecision, string? Address, IReadOnlyList<Guid>? AcknowledgedCandidateIds);
+    string? FullName, string? Phone, string? Email, string? DateOfBirth, string? DobPrecision, string? Address, IReadOnlyList<Guid>? AcknowledgedCandidateIds,
+    string? Sex = null);
 
 public sealed record RegistrationResponse(Guid PatientId, bool Replayed);
 
 public sealed record DuplicateCandidateDto(
     Guid Id, string RecordNumber, string FullName, string RecordStatus, string IdentityStatus, string? DateOfBirth, IReadOnlyList<string> Rules);
 
-public sealed record DemographicsRequest(string? DateOfBirth, string? DobPrecision, string? Email, string? Address, string? Reason, int? ExpectedVersion);
+/// <param name="Sex">EDHR-002C-V: <c>male</c>/<c>female</c> sets it; omitted or null keeps the recorded value.</param>
+/// <param name="ClearSex">True removes a recorded sex (refused on a confirmed record).</param>
+public sealed record DemographicsRequest(
+    string? DateOfBirth, string? DobPrecision, string? Email, string? Address, string? Reason, int? ExpectedVersion, string? Sex = null, bool? ClearSex = null);
 
 public sealed record ContactRequest(string? Phone, bool? MakePrimary, string? Reason, int? ExpectedVersion);
 
@@ -88,7 +93,9 @@ public sealed record PatientProfileDto(
     IReadOnlyList<ProfileRelationshipDto> RelatedToThisRecord,
     IReadOnlyList<ClusterMemberDto> ClusterMembers,
     IReadOnlyList<MergeHistoryDto> Merges,
-    bool PhoneSharingEnabled);
+    bool PhoneSharingEnabled,
+    string? Sex = null,
+    bool PatientConfirmationEnabled = false);
 
 public sealed record RevisionDto(int Version, string Action, JsonElement Snapshot, string? Reason, Guid ChangedByStaffId, DateTime ChangedAtUtc);
 
@@ -409,6 +416,7 @@ internal static partial class PatientAdminEndpoints
         var (today, zoneKnown) = await ClinicTodayAsync(policy, clock, cancellationToken);
         var (dob, precision) = DateOfBirth(request?.DateOfBirth, request?.DobPrecision, today, zoneKnown, errors);
         var address = Address(request?.Address, errors);
+        var sex = OptionalSex(request?.Sex, errors);
         var acknowledged = request?.AcknowledgedCandidateIds ?? [];
         if (acknowledged.Count > PatientAdminCommands.MaxCandidates)
         {
@@ -422,7 +430,7 @@ internal static partial class PatientAdminEndpoints
 
         var access = Current(http);
         var (failure, outcome) = await commands.RegisterAsync(new StaffActor(access.StaffAccountId, access.SessionId, Route(http)),
-            new RegistrationCommand(key, name!, phone, email, dob, precision, address, [.. acknowledged.Distinct()]), cancellationToken);
+            new RegistrationCommand(key, name!, phone, email, dob, precision, address, [.. acknowledged.Distinct()], sex), cancellationToken);
         if (failure == PatientCommandFailure.DuplicateCandidates)
         {
             // Candidates are disclosed: one committed read row per record, before the answer.
@@ -458,8 +466,16 @@ internal static partial class PatientAdminEndpoints
         var address = Address(request?.Address, errors);
         var reason = OptionalReason(request?.Reason, errors);
         var version = Version(request?.ExpectedVersion, errors);
+        var sex = OptionalSex(request?.Sex, errors);
+        var clearSex = request?.ClearSex == true;
+        if (clearSex && sex is not null)
+        {
+            errors.Add(("clearSex", "Send either sex or clearSex, not both."));
+        }
+
         return await WriteAsync(errors, http, audit, StaffPermissions.PatientsWrite,
-            actor => commands.UpdateDemographicsAsync(actor, new DemographicsCommand(patientId, version, dob, precision, email, address, reason), cancellationToken),
+            actor => commands.UpdateDemographicsAsync(actor,
+                new DemographicsCommand(patientId, version, dob, precision, email, address, reason, sex, clearSex), cancellationToken),
             cancellationToken);
     }
 
@@ -820,7 +836,9 @@ internal static partial class PatientAdminEndpoints
             cluster,
             [.. merges.Select(m => new MergeHistoryDto(m.Id, m.SourcePatientId, m.Source, m.TargetPatientId, m.Target, m.MergedAtUtc, m.ReversedAtUtc,
                 !patient.IsMerged && latest is not null && m.Id == latest.Id))],
-            activated);
+            activated,
+            patient.Sex,
+            await db.IdentityMarkers.AnyAsync(m => m.Marker == IdentityMarkerNames.PatientConfirmationEnabled, cancellationToken));
     }
 
     private static async Task<List<ProfileRelationshipDto>> RelationshipsAsync(
@@ -962,6 +980,23 @@ internal static partial class PatientAdminEndpoints
         }
 
         return address;
+    }
+
+    /// <summary>Optional recorded sex (OD-PAT-02a): exactly <c>male</c> or <c>female</c>; nothing else, never inferred.</summary>
+    private static string? OptionalSex(string? value, List<(string, string)> errors)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        if (!Sexes.All.Contains(value, StringComparer.Ordinal))
+        {
+            errors.Add(("sex", "sex must be male or female, or omitted when not recorded."));
+            return null;
+        }
+
+        return value;
     }
 
     private static string? OptionalReason(string? value, List<(string, string)> errors) =>

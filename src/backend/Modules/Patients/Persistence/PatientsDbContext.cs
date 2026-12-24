@@ -50,6 +50,9 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
 
     public DbSet<PatientRegistrationKey> PatientRegistrationKeys => Set<PatientRegistrationKey>();
 
+    // EDHR-002C-V (M4b PatientIdentityVerification).
+    public DbSet<PatientIdentityVerification> IdentityVerifications => Set<PatientIdentityVerification>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
@@ -64,8 +67,13 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
                 // MVP-010: a staff-entered patient names its staff account; an OTP-created one names none.
                 t.HasCheckConstraint("ck_patients_registration",
                     "(registered_via = 'otp' AND registered_by_staff_id IS NULL) OR (registered_via = 'staff' AND registered_by_staff_id IS NOT NULL)");
-                // No "verified" status: formal verification is a later, separately gated sub-slice (OD-PAT-02).
-                t.HasCheckConstraint("ck_patients_identity_status", $"identity_status IN ({InList(IdentityStatuses.Unverified, IdentityStatuses.Provisional, IdentityStatuses.Quarantined)})");
+                // EDHR-002C-V: "verified" = confirmed in person (DEC-034); only with its current event, exact DOB and sex.
+                t.HasCheckConstraint("ck_patients_identity_status", $"identity_status IN ({InList(IdentityStatuses.Unverified, IdentityStatuses.Provisional, IdentityStatuses.Quarantined, IdentityStatuses.Verified)})");
+                t.HasCheckConstraint("ck_patients_sex", $"sex IS NULL OR sex IN ({InList(Sexes.All)})");
+                t.HasCheckConstraint("ck_patients_verification",
+                    "(identity_status = 'verified') = (current_verification_id IS NOT NULL)");
+                t.HasCheckConstraint("ck_patients_verified_fields",
+                    "identity_status <> 'verified' OR (date_of_birth IS NOT NULL AND dob_precision = 'exact' AND sex IS NOT NULL)");
                 // EDHR-002C: a record is its own canonical record unless it is merged.
                 t.HasCheckConstraint("ck_patients_canonical", "(record_status = 'merged') = (canonical_patient_id <> id)");
                 t.HasCheckConstraint("ck_patients_record_status", $"record_status IN ({InList(RecordStatuses.Active, RecordStatuses.Archived, RecordStatuses.Merged)})");
@@ -94,6 +102,14 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
             patient.Property(p => p.DobPrecision).HasMaxLength(16);
             patient.Property(p => p.Email).HasMaxLength(MaxEmailLength);
             patient.Property(p => p.Address).HasMaxLength(MaxAddressLength);
+            patient.Property(p => p.Sex).HasMaxLength(8);
+            // Composite key: the current event always belongs to THIS record (OD-VER-T6).
+            patient.HasOne<PatientIdentityVerification>().WithMany()
+                .HasForeignKey(p => new { p.CurrentVerificationId, p.Id })
+                .HasPrincipalKey(v => new { v.Id, v.PatientId })
+                .HasConstraintName("fk_patients_current_verification")
+                .OnDelete(DeleteBehavior.Restrict);
+            patient.Ignore(p => p.IsVerified);
             // The database default marks rows inserted by an earlier build as active.
             patient.Property(p => p.RecordStatus).HasMaxLength(16).IsRequired().HasDefaultValue(RecordStatuses.Active);
             patient.HasIndex(p => p.DateOfBirth).HasDatabaseName("ix_patients_date_of_birth");
@@ -343,6 +359,52 @@ internal sealed class PatientsDbContext(DbContextOptions<PatientsDbContext> opti
             review.HasIndex(r => new { r.Status, r.OpenedAtUtc, r.Id });
             review.HasIndex(r => r.PatientId).HasDatabaseName("ix_review_cases_patient_id");
             review.HasOne<Patient>().WithMany().HasForeignKey(r => r.PatientId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PatientIdentityVerification>(evidence =>
+        {
+            evidence.ToTable("patient_identity_verifications", t =>
+            {
+                t.HasCheckConstraint("ck_identity_verifications_action", $"action IN ({InList(VerificationActions.All)})");
+                t.HasCheckConstraint("ck_identity_verifications_version", "patient_version >= 2");
+                // Confirmations carry the one method, the in-person statement and complete confirmed values; others none.
+                t.HasCheckConstraint("ck_identity_verifications_values",
+                    "(action IN ('verified', 'corrected') AND method = 'in_person_patient_confirmation' AND in_person_confirmed"
+                    + " AND char_length(btrim(full_name)) BETWEEN 2 AND 100 AND date_of_birth >= DATE '1900-01-01'"
+                    + $" AND dob_precision = 'exact' AND sex IN ({InList(Sexes.All)}))"
+                    + " OR (action IN ('revoked', 'rejected') AND method IS NULL AND in_person_confirmed IS NULL"
+                    + " AND full_name IS NULL AND date_of_birth IS NULL AND dob_precision IS NULL AND sex IS NULL)");
+                t.HasCheckConstraint("ck_identity_verifications_reason",
+                    "(action = 'verified' AND reason_code IS NULL AND reason IS NULL)"
+                    + " OR (action = 'corrected' AND reason_code IS NULL AND char_length(btrim(reason)) >= 1)"
+                    + $" OR (action = 'revoked' AND (reason_code IS NULL OR reason_code = '{ConfirmationReasonCodes.Quarantined}') AND char_length(btrim(reason)) >= 1)"
+                    + $" OR (action = 'rejected' AND reason_code IN ({InList(ConfirmationReasonCodes.Rejection)}) AND reason IS NULL"
+                    + $" AND (reason_code <> '{ConfirmationReasonCodes.Other}' OR char_length(btrim(note)) >= 1))");
+                t.HasCheckConstraint("ck_identity_verifications_note", $"note IS NULL OR char_length(btrim(note)) BETWEEN 1 AND {PatientIdentityVerification.MaxNoteLength}");
+                t.HasCheckConstraint("ck_identity_verifications_idempotency",
+                    "(idempotency_key IS NULL AND request_fingerprint IS NULL)"
+                    + " OR (char_length(idempotency_key) BETWEEN 8 AND 128 AND octet_length(request_fingerprint) = 32)");
+            });
+            evidence.HasKey(v => v.Id);
+            evidence.Property(v => v.Id).ValueGeneratedNever();
+            evidence.HasAlternateKey(v => new { v.Id, v.PatientId }).HasName("ak_patient_identity_verifications_id_patient_id");
+            evidence.Property(v => v.Action).HasMaxLength(16).IsRequired();
+            evidence.Property(v => v.Method).HasMaxLength(40);
+            evidence.Property(v => v.Note).HasMaxLength(PatientIdentityVerification.MaxNoteLength);
+            evidence.Property(v => v.FullName).HasMaxLength(Patient.FullNameMaxLength);
+            evidence.Property(v => v.DobPrecision).HasMaxLength(16);
+            evidence.Property(v => v.Sex).HasMaxLength(8);
+            evidence.Property(v => v.ReasonCode).HasMaxLength(32);
+            evidence.Property(v => v.Reason).HasMaxLength(PatientIdentityVerification.MaxReasonLength);
+            evidence.Property(v => v.IdempotencyKey).HasMaxLength(128);
+            evidence.Property(v => v.CreatedAtUtc).HasColumnType("timestamp with time zone");
+            // One event per record version: a version's evidence is never duplicated or reused.
+            evidence.HasIndex(v => new { v.PatientId, v.PatientVersion }).IsUnique().HasDatabaseName("ux_identity_verifications_patient_version");
+            evidence.HasIndex(v => new { v.ActorStaffId, v.IdempotencyKey }).IsUnique().HasFilter("idempotency_key IS NOT NULL")
+                .HasDatabaseName("ux_identity_verifications_actor_key");
+            evidence.HasIndex(v => new { v.PatientId, v.CreatedAtUtc, v.Id }).IsDescending(false, true, true)
+                .HasDatabaseName("ix_identity_verifications_history");
+            evidence.HasOne<Patient>().WithMany().HasForeignKey(v => v.PatientId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<NameRevision>(revision =>

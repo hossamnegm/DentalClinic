@@ -9,6 +9,13 @@ internal static class IdentityStatuses
     public const string Unverified = "unverified";
     public const string Provisional = "provisional";
     public const string Quarantined = "quarantined";
+
+    /// <summary>
+    /// EDHR-002C-V (DEC-034): name, exact date of birth and sex confirmed IN PERSON by a doctor or clinic_admin
+    /// (operational patient confirmation). It never means that an identity document was inspected or that legal identity
+    /// was certified, and it grants no access.
+    /// </summary>
+    public const string Verified = "verified";
 }
 
 internal static class GrantSources
@@ -41,7 +48,10 @@ internal static class ReviewKinds
     public const string PhoneThreshold = "phone_threshold";
     public const string Quarantine = "quarantine";
 
-    public static readonly string[] All = [ProvisionalBooking, NameMismatch, LegacyAmbiguous, PhoneThreshold, Quarantine];
+    /// <summary>EDHR-002C-V (OD-VER-06): an in-person confirmation found that the person does not match the record.</summary>
+    public const string VerificationMismatch = "verification_mismatch";
+
+    public static readonly string[] All = [ProvisionalBooking, NameMismatch, LegacyAmbiguous, PhoneThreshold, Quarantine, VerificationMismatch];
 }
 
 /// <summary>Why a case was opened (a code, never free text).</summary>
@@ -64,6 +74,9 @@ internal static class ReviewSignals
 
     /// <summary>EDHR-002C: after activation, every granted record of the phone is merged or quarantined.</summary>
     public const string MergedOnly = "merged_only";
+
+    /// <summary>EDHR-002C-V: a doctor or clinic_admin recorded an identity mismatch at in-person confirmation.</summary>
+    public const string InPersonMismatch = "in_person_mismatch";
 }
 
 internal static class ReviewStatuses
@@ -95,10 +108,19 @@ internal static class IdentityMarkerNames
     /// <summary>The first administrative name correction: closes application rollback permanently.</summary>
     public const string FirstNameCorrection = "first_name_correction";
 
-    /// <summary>Reserved for EDHR-002C; nothing in this release writes it.</summary>
+    /// <summary>
+    /// The first in-person patient confirmation (EDHR-002C-V): written by the database on first use; closes application
+    /// rollback permanently. The name predates DEC-034 and is kept to avoid a rename.
+    /// </summary>
     public const string FirstFormalVerification = "first_formal_verification";
 
-    public static readonly string[] All = [PhoneSharingActivation, FirstNameCorrection, FirstFormalVerification];
+    /// <summary>
+    /// The one-way gate of in-person patient confirmation (OD-VER-T3), off by default. Refused by this release outside
+    /// synthetic test databases; turning it on anywhere else needs a separate authorization (OD-VER-02).
+    /// </summary>
+    public const string PatientConfirmationEnabled = "patient_confirmation_enabled";
+
+    public static readonly string[] All = [PhoneSharingActivation, FirstNameCorrection, FirstFormalVerification, PatientConfirmationEnabled];
 }
 
 /// <summary>How to reach a patient. Grants nothing. Ended, never deleted.</summary>

@@ -60,7 +60,7 @@ public static class StaffPermissions
     /// <summary>Grant, revoke and change the phone that may self-manage a record's bookings.</summary>
     public const string PatientsChannelManage = "patients.channel.manage";
 
-    /// <summary>In EDHR-002B only: administrative name correction, quarantine and the review queue. No verification.</summary>
+    /// <summary>Administrative name correction, quarantine and the review queue (002B). Never in-person confirmation.</summary>
     public const string PatientsIdentityVerify = "patients.identity.verify";
 
     /// <summary>Record whom a visit is actually for.</summary>
@@ -77,11 +77,19 @@ public static class StaffPermissions
     /// <summary>Controlled merge and reversal of two records (doctor only).</summary>
     public const string PatientsMerge = "patients.merge";
 
+    // EDHR-002C-V (OD-VER-01, OD-VER-T1, DEC-034). Nonclinical; never inherited from patients.identity.verify.
+
+    /// <summary>
+    /// In-person patient confirmation: confirm, confirmed correction, revocation and identity-mismatch rejection; also
+    /// required for the 002B name correction and quarantine of a confirmed record. Doctor and clinic_admin only.
+    /// </summary>
+    public const string PatientsIdentityAttest = "patients.identity.attest";
+
     public static readonly IReadOnlyList<string> All =
     [
         AppointmentsRead, AppointmentsManage, AppointmentsProgress, CalendarBlocksManage, ClinicConfigure, BookingConfigure,
         ReportsRead, AccountsManage, AuditRead, PatientsRead, PatientsChannelManage, PatientsIdentityVerify, AppointmentsSubjectAssign,
-        PatientsWrite, PatientsArchive, PatientsMerge,
+        PatientsWrite, PatientsArchive, PatientsMerge, PatientsIdentityAttest,
     ];
 }
 

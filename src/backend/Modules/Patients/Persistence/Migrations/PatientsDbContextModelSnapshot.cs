@@ -248,7 +248,7 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
 
                     b.ToTable("identity_markers", "patients", t =>
                         {
-                            t.HasCheckConstraint("ck_identity_markers_marker", "marker IN ('phone_sharing_activation', 'first_name_correction', 'first_formal_verification')");
+                            t.HasCheckConstraint("ck_identity_markers_marker", "marker IN ('phone_sharing_activation', 'first_name_correction', 'first_formal_verification', 'patient_confirmation_enabled')");
                         });
                 });
 
@@ -444,6 +444,10 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at_utc");
 
+                    b.Property<Guid?>("CurrentVerificationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("current_verification_id");
+
                     b.Property<DateOnly?>("DateOfBirth")
                         .HasColumnType("date")
                         .HasColumnName("date_of_birth");
@@ -500,6 +504,11 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("registered_via");
 
+                    b.Property<string>("Sex")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("sex");
+
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at_utc");
@@ -529,6 +538,9 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                     b.HasIndex("CreatedAtUtc", "Id")
                         .HasDatabaseName("ix_patients_created_at_utc_id");
 
+                    b.HasIndex("CurrentVerificationId", "Id")
+                        .HasDatabaseName("ix_patients_current_verification_id_id");
+
                     b.HasIndex("UpdatedAtUtc", "Id")
                         .HasDatabaseName("ix_patients_updated_at_utc_id");
 
@@ -544,7 +556,7 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_patients_full_name_length", "char_length(btrim(full_name)) BETWEEN 2 AND 100");
 
-                            t.HasCheckConstraint("ck_patients_identity_status", "identity_status IN ('unverified', 'provisional', 'quarantined')");
+                            t.HasCheckConstraint("ck_patients_identity_status", "identity_status IN ('unverified', 'provisional', 'quarantined', 'verified')");
 
                             t.HasCheckConstraint("ck_patients_phone_e164", "phone_e164 ~ '^\\+[1-9][0-9]{7,14}$'");
 
@@ -554,7 +566,128 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_patients_registration", "(registered_via = 'otp' AND registered_by_staff_id IS NULL) OR (registered_via = 'staff' AND registered_by_staff_id IS NOT NULL)");
 
+                            t.HasCheckConstraint("ck_patients_sex", "sex IS NULL OR sex IN ('male', 'female')");
+
+                            t.HasCheckConstraint("ck_patients_verification", "(identity_status = 'verified') = (current_verification_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_patients_verified_fields", "identity_status <> 'verified' OR (date_of_birth IS NOT NULL AND dob_precision = 'exact' AND sex IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_patients_version", "version >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.PatientIdentityVerification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_staff_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<DateOnly?>("DateOfBirth")
+                        .HasColumnType("date")
+                        .HasColumnName("date_of_birth");
+
+                    b.Property<string>("DobPrecision")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("dob_precision");
+
+                    b.Property<string>("FullName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("full_name");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<bool?>("InPersonConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("in_person_confirmed");
+
+                    b.Property<string>("Method")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("method");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<int>("PatientVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("patient_version");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<byte[]>("RequestFingerprint")
+                        .HasColumnType("bytea")
+                        .HasColumnName("request_fingerprint");
+
+                    b.Property<string>("Sex")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("sex");
+
+                    b.HasKey("Id")
+                        .HasName("pk_patient_identity_verifications");
+
+                    b.HasAlternateKey("Id", "PatientId")
+                        .HasName("ak_patient_identity_verifications_id_patient_id");
+
+                    b.HasIndex("ActorStaffId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_identity_verifications_actor_key")
+                        .HasFilter("idempotency_key IS NOT NULL");
+
+                    b.HasIndex("PatientId", "PatientVersion")
+                        .IsUnique()
+                        .HasDatabaseName("ux_identity_verifications_patient_version");
+
+                    b.HasIndex("PatientId", "CreatedAtUtc", "Id")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("ix_identity_verifications_history");
+
+                    b.ToTable("patient_identity_verifications", "patients", t =>
+                        {
+                            t.HasCheckConstraint("ck_identity_verifications_action", "action IN ('verified', 'corrected', 'revoked', 'rejected')");
+
+                            t.HasCheckConstraint("ck_identity_verifications_idempotency", "(idempotency_key IS NULL AND request_fingerprint IS NULL) OR (char_length(idempotency_key) BETWEEN 8 AND 128 AND octet_length(request_fingerprint) = 32)");
+
+                            t.HasCheckConstraint("ck_identity_verifications_note", "note IS NULL OR char_length(btrim(note)) BETWEEN 1 AND 300");
+
+                            t.HasCheckConstraint("ck_identity_verifications_reason", "(action = 'verified' AND reason_code IS NULL AND reason IS NULL) OR (action = 'corrected' AND reason_code IS NULL AND char_length(btrim(reason)) >= 1) OR (action = 'revoked' AND (reason_code IS NULL OR reason_code = 'quarantined') AND char_length(btrim(reason)) >= 1) OR (action = 'rejected' AND reason_code IN ('details_mismatch', 'different_person', 'other') AND reason IS NULL AND (reason_code <> 'other' OR char_length(btrim(note)) >= 1))");
+
+                            t.HasCheckConstraint("ck_identity_verifications_values", "(action IN ('verified', 'corrected') AND method = 'in_person_patient_confirmation' AND in_person_confirmed AND char_length(btrim(full_name)) BETWEEN 2 AND 100 AND date_of_birth >= DATE '1900-01-01' AND dob_precision = 'exact' AND sex IN ('male', 'female')) OR (action IN ('revoked', 'rejected') AND method IS NULL AND in_person_confirmed IS NULL AND full_name IS NULL AND date_of_birth IS NULL AND dob_precision IS NULL AND sex IS NULL)");
+
+                            t.HasCheckConstraint("ck_identity_verifications_version", "patient_version >= 2");
                         });
                 });
 
@@ -815,7 +948,7 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
 
                     b.ToTable("patient_revisions", "patients", t =>
                         {
-                            t.HasCheckConstraint("ck_patient_revisions_action", "action IN ('registered', 'demographics', 'archived', 'reactivated', 'merged_away', 'merge_target', 'merge_reversed', 'merge_target_reversed', 'contact_added', 'contact_ended', 'relationship_added', 'relationship_ended')");
+                            t.HasCheckConstraint("ck_patient_revisions_action", "action IN ('registered', 'demographics', 'archived', 'reactivated', 'merged_away', 'merge_target', 'merge_reversed', 'merge_target_reversed', 'contact_added', 'contact_ended', 'relationship_added', 'relationship_ended', 'identity_verified', 'identity_corrected', 'identity_revoked', 'identity_rejected')");
 
                             t.HasCheckConstraint("ck_patient_revisions_reason", "reason IS NULL OR char_length(btrim(reason)) >= 1");
 
@@ -927,7 +1060,7 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_review_cases_counts", "occurrences >= 1 AND version >= 1");
 
-                            t.HasCheckConstraint("ck_review_cases_kind", "kind IN ('provisional_booking', 'name_mismatch', 'legacy_ambiguous', 'phone_threshold', 'quarantine')");
+                            t.HasCheckConstraint("ck_review_cases_kind", "kind IN ('provisional_booking', 'name_mismatch', 'legacy_ambiguous', 'phone_threshold', 'quarantine', 'verification_mismatch')");
 
                             t.HasCheckConstraint("ck_review_cases_resolution", "(status = 'open' AND resolved_at_utc IS NULL AND resolved_by_staff_id IS NULL AND resolution IS NULL) OR (status = 'resolved' AND resolved_at_utc IS NOT NULL AND resolved_by_staff_id IS NOT NULL AND resolution IS NOT NULL)");
 
@@ -1050,6 +1183,23 @@ namespace DentalClinic.Modules.Patients.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_patients_patients_canonical_patient_id");
+
+                    b.HasOne("DentalClinic.Modules.Patients.Domain.PatientIdentityVerification", null)
+                        .WithMany()
+                        .HasForeignKey("CurrentVerificationId", "Id")
+                        .HasPrincipalKey("Id", "PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_patients_current_verification");
+                });
+
+            modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.PatientIdentityVerification", b =>
+                {
+                    b.HasOne("DentalClinic.Modules.Patients.Domain.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_patient_identity_verifications_patients_patient_id");
                 });
 
             modelBuilder.Entity("DentalClinic.Modules.Patients.Domain.PatientMerge", b =>
