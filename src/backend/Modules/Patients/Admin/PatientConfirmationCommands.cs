@@ -55,8 +55,8 @@ internal sealed class ConfirmationOutcome
 /// <summary>
 /// EDHR-002C-V in-person patient confirmation (DEC-034). One transaction per command, in the approved order:
 /// staff access revalidated (share-locked) → idempotency key (advisory lock, then the stored event) → gate → record row
-/// <c>FOR UPDATE</c> → state and expected version → evidence (version v+1) → revision (v+1) → record update (v+1) →
-/// review case → access audit (content-free) → commit. Nothing here touches a contact, grant, proof, receipt,
+/// <c>FOR UPDATE</c> → state and expected version (a rejection then locks its review-case key) → evidence (version v+1) →
+/// revision (v+1) → record update (v+1) → review case → access audit (content-free) → commit. Nothing here touches a contact, grant, proof, receipt,
 /// appointment, subject, reference or record number, and nothing confirms a patient implicitly.
 /// </summary>
 internal sealed partial class PatientAdminCommands
@@ -204,17 +204,19 @@ internal sealed partial class PatientAdminCommands
                     return PatientCommandFailure.IdentityAlreadyVerified; // a confirmed record is revoked, not rejected
                 }
 
+                // The evidence names the case this rejection opens or re-occurs on, so a replay returns exactly that case. The
+                // key stays locked until commit; the case row itself is still written at step 7 (deferred foreign key).
+                var candidate = new ReviewCase(patient.Id, ReviewKinds.VerificationMismatch, ReviewSignals.InPersonMismatch,
+                    ReviewQueue.RecordKey(ReviewKinds.VerificationMismatch, patient.Id), now, note: command.Note);
+                var open = await ReviewQueue.FindOpenAsync(context.Db, candidate.DedupeKey, cancellationToken);
                 var evidence = NewEvidence(context, patient, VerificationActions.Rejected, now)
-                    .WithReason(command.ReasonCode, null).WithNote(command.Note);
+                    .WithReason(command.ReasonCode, null).WithNote(command.Note).ForReviewCase((open ?? candidate).Id);
                 context.Db.IdentityVerifications.Add(evidence);
                 await context.Db.SaveChangesAsync(cancellationToken);
                 // No field and no status changes: the version advances so the event, revision and record stay in step.
                 await ReviseAsync(context.Db, patient, RevisionActions.IdentityRejected,
                     new { verificationId = evidence.Id, reasonCode = command.ReasonCode }, null, context.Actor, now, cancellationToken);
-                var review = await ReviewQueue.OpenAsync(context.Db,
-                    new ReviewCase(patient.Id, ReviewKinds.VerificationMismatch, ReviewSignals.InPersonMismatch,
-                        ReviewQueue.RecordKey(ReviewKinds.VerificationMismatch, patient.Id), now, note: command.Note),
-                    cancellationToken);
+                var review = await ReviewQueue.OpenAsync(context.Db, candidate, cancellationToken);
                 await context.Db.SaveChangesAsync(cancellationToken);
                 await context.AuditAsync(AccessAuditActions.StatusChange, AccessAuditResources.Patient, patient.Id, "identity_reject", cancellationToken);
                 outcome.EventId = evidence.Id;
@@ -331,13 +333,7 @@ internal sealed partial class PatientAdminCommands
                 outcome.IdentityStatus = await db.Database.SqlQuery<string>(
                         $"SELECT snapshot ->> 'identityStatus' AS \"Value\" FROM patients.patient_revisions WHERE patient_id = {existing.PatientId} AND version = {existing.PatientVersion}")
                     .SingleAsync(cancellationToken);
-                if (existing.Action == VerificationActions.Rejected)
-                {
-                    outcome.ReviewCaseId = await db.ReviewCases.AsNoTracking()
-                        .Where(c => c.PatientId == existing.PatientId && c.Kind == ReviewKinds.VerificationMismatch && c.OpenedAtUtc <= existing.CreatedAtUtc)
-                        .OrderByDescending(c => c.OpenedAtUtc).ThenByDescending(c => c.Id).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(cancellationToken);
-                }
-
+                outcome.ReviewCaseId = existing.ReviewCaseId;
                 return null;
             }
 

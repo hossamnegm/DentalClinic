@@ -108,6 +108,9 @@ internal sealed class PatientIdentityVerification
 
     public string? Reason { get; private set; }
 
+    /// <summary>Rejections only: the <c>verification_mismatch</c> case this rejection opened or re-occurred on.</summary>
+    public Guid? ReviewCaseId { get; private set; }
+
     public Guid ActorStaffId { get; private set; }
 
     public string? IdempotencyKey { get; private set; }
@@ -138,6 +141,12 @@ internal sealed class PatientIdentityVerification
     public PatientIdentityVerification WithNote(string? note)
     {
         Note = note;
+        return this;
+    }
+
+    public PatientIdentityVerification ForReviewCase(Guid reviewCaseId)
+    {
+        ReviewCaseId = reviewCaseId;
         return this;
     }
 }

@@ -740,9 +740,13 @@ DEC-034 — EDHR-002C-V: in-person patient confirmation replaces document-based 
   (whether clinical writes in 003 rely on this confirmation), guardian authority (OD-GRD-*, OD-LEG-02a…e), OD-LEG-01,
   OD-SCOPE-01. EDHR-003 stays blocked (DEC-033). Downstream workflows must not treat `verified` as legal identity
   ([edhr/VERIFICATION_AND_GUARDIANSHIP.md §2.7](edhr/VERIFICATION_AND_GUARDIANSHIP.md#27-downstream-use-what-verified-may-and-may-not-prove)).
-- **V-1 backend drafted (2026-12-14):** branch `feature/issue-49-v1-in-person-patient-confirmation`, Draft PR
-  pending. The gate (`patient_confirmation_enabled`) is off by default; it can only be inserted in `dc_test_` or
-  `dc_synthetic_` databases. No activation is authorized. The owner stated "both given" for the dentist and counsel
-  approvals; no name, date or written record was provided to Claude. This keeps OD-PAT-02a, OD-PAT-02b and OD-VER-03
-  in "owner preference, professional approval source not documented." Issue #49 remains on HOLD.
+- **V-1 backend implemented as a Draft, not approved (2026-12-15):** Draft PR #53 (branch
+  `feature/issue-49-v1-in-person-patient-confirmation`) implements V-1 although Issue #49 was still on HOLD; the owner
+  asked for the implementation, stating "both given" for the dentist and counsel approvals. No name, qualification,
+  date or written record of either approval was provided to Claude. **Unresolved attribution:** the dentist approval
+  and the legal/privacy counsel approval of OD-PAT-02a, OD-PAT-02b and OD-VER-03 are therefore recorded only as the
+  owner's statement, and those decisions stay "owner preference, professional approval source not documented." The
+  gate (`patient_confirmation_enabled`) is off; it can only be inserted in `dc_test_` or `dc_synthetic_` databases. No
+  activation is authorized. Issue #49 stays open; V-2, G-1, G-2 and EDHR-003 stay blocked. A merge of PR #53 needs the
+  owner, independent review, and the documented professional approvals.
 - **Not approved:** any activation, real data, real SMS, production, QR, guardian authority, shared-phone activation.
