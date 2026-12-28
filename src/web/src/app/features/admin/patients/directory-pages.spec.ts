@@ -368,6 +368,78 @@ describe('EDHR-002C directory pages', () => {
     expect(element(fixture).querySelector('.merge__confirm')).toBeNull(); // compare again before merging
   });
 
+  it('compares confirmation status and sex without suggesting a transfer of confirmation during merge', async () => {
+    configure({}, { source: 'p-2' }); await signIn(['patients.read', 'patients.merge']);
+    const fixture = TestBed.createComponent(AdminPatientMergePage); fixture.detectChanges();
+    type(fixture, '#merge-target', 'P-0000013');
+    element(fixture).querySelector('form')!.dispatchEvent(new Event('submit'));
+    http.expectOne('/api/admin/patients/search').flush({ items: [RECORD], matchedBy: 'record_number', nextCursor: null });
+    await settle();
+    http.expectOne('/api/admin/patients/merge-preview').flush({
+      source: { profile: { ...PROFILE, sex: 'male', patient: { ...RECORD, id: 'p-2', identityStatus: 'verified' } }, clusterIds: ['p-2'], appointments: null },
+      target: { profile: { ...PROFILE, sex: 'female' }, clusterIds: ['p-1'], appointments: null }, warnings: [],
+    });
+    await settle(); fixture.detectChanges();
+    const sides = element(fixture).querySelectorAll('.merge__compare section');
+    expect(sides[0].textContent).toContain('تم تأكيد بيانات المريض');
+    expect(sides[0].textContent).toContain('ذكر');
+    expect(sides[1].textContent).toContain('لم يتم تأكيد بيانات المريض');
+    expect(sides[1].textContent).toContain('أنثى');
+    expect(text(fixture)).toContain('الدمج لا يؤكد بيانات المريض ولا ينقل التأكيد');
+  });
+
+  it('records optional sex explicitly without a registration default or implicit confirmation', async () => {
+    configure(); await signIn(['patients.read', 'patients.write']);
+    const fixture = TestBed.createComponent(AdminPatientRegisterPage); fixture.detectChanges();
+    const sex = element(fixture).querySelector<HTMLSelectElement>('#reg-sex')!;
+    expect(sex.value).toBe('');
+    type(fixture, '#reg-name', 'Fictional Newcomer'); type(fixture, '#reg-phone', '+15550100009');
+    element(fixture).querySelector('form')!.dispatchEvent(new Event('submit'));
+    const first = http.expectOne('/api/admin/patients');
+    expect(first.request.body.sex).toBeNull();
+    expect(first.request.body.identityStatus).toBeUndefined();
+    const oldKey = first.request.headers.get('Idempotency-Key');
+    first.flush({ code: 'patients.invalid_request' }, { status: 400, statusText: 'Bad Request' });
+    await settle();
+    sex.value = 'female'; sex.dispatchEvent(new Event('change')); fixture.detectChanges();
+    element(fixture).querySelector('form')!.dispatchEvent(new Event('submit'));
+    const recorded = http.expectOne('/api/admin/patients');
+    expect(recorded.request.body.sex).toBe('female');
+    expect(recorded.request.headers.get('Idempotency-Key')).not.toBe(oldKey);
+    recorded.flush({ code: 'patients.invalid_request' }, { status: 400, statusText: 'Bad Request' }); await settle();
+  });
+
+  it('uses clearSex when removing a previously recorded sex from an unconfirmed profile', async () => {
+    configure({ id: 'p-1' }); await signIn(['patients.read', 'patients.write']);
+    const fixture = TestBed.createComponent(AdminPatientProfilePage); fixture.detectChanges();
+    http.expectOne('/api/admin/patients/p-1/profile').flush({ ...PROFILE, sex: 'male' });
+    await settle(); fixture.detectChanges();
+    button(fixture, 'تعديل البيانات')!.click(); fixture.detectChanges();
+    const sex = element(fixture).querySelector<HTMLSelectElement>('#edit-sex')!;
+    expect(sex.value).toBe('male'); sex.value = ''; sex.dispatchEvent(new Event('change')); fixture.detectChanges();
+    element(fixture).querySelector('.profile__form')!.dispatchEvent(new Event('submit'));
+    const request = http.expectOne('/api/admin/patients/p-1/demographics');
+    expect(request.request.body).toEqual(expect.objectContaining({ sex: null, clearSex: true, expectedVersion: 3 }));
+    request.flush({}); await settle();
+    http.expectOne('/api/admin/patients/p-1/profile').flush({ ...PROFILE, sex: null, patient: { ...RECORD, version: 4 } }); await settle();
+  });
+
+  it('locks confirmed DOB and sex while preserving ordinary email and address editing', async () => {
+    configure({ id: 'p-1' }); await signIn(['patients.read', 'patients.write']);
+    const fixture = TestBed.createComponent(AdminPatientProfilePage); fixture.detectChanges();
+    const confirmed = { ...PROFILE, dateOfBirth: '2000-02-03', dobPrecision: 'exact', sex: 'female', patient: { ...RECORD, identityStatus: 'verified' } };
+    http.expectOne('/api/admin/patients/p-1/profile').flush(confirmed);
+    await settle(); fixture.detectChanges(); button(fixture, 'تعديل البيانات')!.click(); fixture.detectChanges();
+    expect(element(fixture).querySelector<HTMLInputElement>('#edit-dob')!.disabled).toBe(true);
+    expect(element(fixture).querySelector<HTMLSelectElement>('#edit-sex')!.disabled).toBe(true);
+    type(fixture, '#edit-email', 'fictional@example.invalid');
+    element(fixture).querySelector('.profile__form')!.dispatchEvent(new Event('submit'));
+    const request = http.expectOne('/api/admin/patients/p-1/demographics');
+    expect(request.request.body).toEqual(expect.objectContaining({ dateOfBirth: '2000-02-03', dobPrecision: 'exact', sex: 'female', clearSex: false, email: 'fictional@example.invalid' }));
+    request.flush({}); await settle();
+    http.expectOne('/api/admin/patients/p-1/profile').flush({ ...confirmed, patient: { ...confirmed.patient, version: 4 } }); await settle();
+  });
+
   it('never guesses an age and flags an estimated one', () => {
     expect(profileAgeText({ ageStatus: 'unknown', dobPrecision: null, patient: RECORD })).toBe('العمر غير معروف');
     expect(profileAgeText({ ageStatus: 'unavailable', dobPrecision: 'exact', patient: RECORD })).toBe('العمر غير متاح الآن');

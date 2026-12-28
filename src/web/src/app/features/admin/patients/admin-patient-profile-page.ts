@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, ElementRef, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { normalizePhone } from '../../public/booking/booking-api';
@@ -13,14 +13,17 @@ import {
   MERGES_URL,
   PATIENT_SUMMARIES_URL,
   PatientProfile,
+  PatientSex,
   RECORD_STATUS_LABEL,
   RELATIONSHIP_LABEL,
   REVISION_ACTION_LABEL,
   RelationshipKind,
   Revision,
+  SEX_LABEL,
   profileAgeText,
 } from './directory-api';
 import { IDENTITY_STATUS_LABEL, PATIENTS_URL, isVersionConflict, patientProblemText } from './patients-api';
+import { PatientConfirmationPanel } from './patient-confirmation-panel';
 
 /** Booking's per-call limit for patient summaries. */
 const SUMMARY_BATCH = 50;
@@ -30,12 +33,12 @@ type Action = 'demographics' | 'contact' | 'end-contact' | 'relationship' | 'end
 /**
  * Patient profile (EDHR-002C, FR-PAT-03/04/06/07/10): nonclinical demographics, contacts, family/emergency links,
  * archive state, merge cluster and history. Every change sends the loaded version and reloads on a conflict. Booking
- * summaries come from one batched call and show "unavailable" (never "none") when it fails. No clinical data, no
- * verification and no guardian authority exist here.
+ * summaries come from one batched call and show "unavailable" (never "none") when it fails. V-2 confirmation is a
+ * separate permission-gated panel; this page contains no clinical data or guardian authority.
  */
 @Component({
   selector: 'dc-admin-patient-profile-page',
-  imports: [RouterLink, DatePipe],
+  imports: [RouterLink, DatePipe, PatientConfirmationPanel],
   template: `
     @if (profile(); as p) {
       <h1><bdi class="dc-ltr" dir="ltr">{{ p.patient.recordNumber }}</bdi> — {{ p.patient.fullName }}</h1>
@@ -49,12 +52,16 @@ type Action = 'demographics' | 'contact' | 'end-contact' | 'relationship' | 'end
       <p>{{ ageText(p) }} · {{ recordLabel[p.recordStatus] }} · {{ identityLabel[p.patient.identityStatus] }}</p>
       <dl class="profile__fields">
         <dt>تاريخ الميلاد</dt>
-        <dd>{{ p.dateOfBirth ? p.dateOfBirth + (p.dobPrecision === 'estimated' ? ' (تقريبي)' : '') : 'غير معروف' }}</dd>
+        <dd><bdi dir="ltr">{{ p.dateOfBirth ?? 'غير معروف' }}</bdi>{{ p.dobPrecision === 'estimated' ? ' (تقريبي)' : '' }}</dd>
+        <dt>الجنس</dt>
+        <dd>{{ p.sex ? sexLabel[p.sex] : 'غير مسجّل' }}</dd>
         <dt>البريد الإلكتروني</dt>
         <dd>@if (p.email) { <bdi class="dc-ltr" dir="ltr">{{ p.email }}</bdi> } @else { — }</dd>
         <dt>العنوان</dt>
         <dd>{{ p.address ?? '—' }}</dd>
       </dl>
+
+      <dc-patient-confirmation-panel [profile]="p" (updated)="refreshProfile()" (editDemographics)="editConfirmationDetails()" />
 
       <section aria-labelledby="visits-title">
         <h2 id="visits-title">المواعيد</h2>
@@ -178,13 +185,20 @@ type Action = 'demographics' | 'contact' | 'end-contact' | 'relationship' | 'end
         <form class="profile__form" novalidate (submit)="submit($event)">
           @if (a === 'demographics') {
             <label class="dc-label" for="edit-dob">تاريخ الميلاد (اتركه فارغًا إن لم يكن معروفًا)</label>
-            <input id="edit-dob" class="dc-input dc-ltr" type="date" [value]="dob()" (input)="dob.set($any($event.target).value)" />
+            <input id="edit-dob" class="dc-input dc-ltr" type="date" [disabled]="p.patient.identityStatus === 'verified'" [value]="dob()" (input)="dob.set($any($event.target).value)" />
             @if (dob()) {
               <label class="dc-label" for="edit-precision">الدقة</label>
-              <select id="edit-precision" class="dc-input" [value]="precision()" (change)="precision.set($any($event.target).value)">
+              <select id="edit-precision" class="dc-input" [disabled]="p.patient.identityStatus === 'verified'" [value]="precision()" (change)="precision.set($any($event.target).value)">
                 <option value="exact">دقيق</option>
                 <option value="estimated">تقريبي</option>
               </select>
+            }
+            <label class="dc-label" for="edit-sex">الجنس (اختياري)</label>
+            <select id="edit-sex" class="dc-input" [disabled]="p.patient.identityStatus === 'verified'" [value]="sex()" (change)="sex.set($any($event.target).value)">
+              <option value="">غير مسجّل</option><option value="male">ذكر</option><option value="female">أنثى</option>
+            </select>
+            @if (p.patient.identityStatus === 'verified') {
+              <p class="dc-hint">الاسم وتاريخ الميلاد والجنس مؤكدة؛ تصحيحها إجراء منفصل للطبيب أو مدير العيادة من لوحة تأكيد بيانات المريض.</p>
             }
             <label class="dc-label" for="edit-email">البريد الإلكتروني</label>
             <input id="edit-email" class="dc-input dc-ltr" type="email" maxlength="254" [value]="email()" (input)="email.set($any($event.target).value)" />
@@ -281,6 +295,7 @@ export class AdminPatientProfilePage {
   protected readonly action = signal<Action | null>(null);
   protected readonly dob = signal('');
   protected readonly precision = signal<DobPrecision>('exact');
+  protected readonly sex = signal<PatientSex | ''>('');
   protected readonly email = signal('');
   protected readonly address = signal('');
   protected readonly phone = signal('');
@@ -294,6 +309,7 @@ export class AdminPatientProfilePage {
   protected readonly notice = signal<string | null>(null);
   protected readonly recordLabel = RECORD_STATUS_LABEL;
   protected readonly identityLabel = IDENTITY_STATUS_LABEL;
+  protected readonly sexLabel = SEX_LABEL;
   protected readonly relationLabel = RELATIONSHIP_LABEL;
   protected readonly revisionLabel = REVISION_ACTION_LABEL;
   protected readonly kinds = Object.keys(RELATIONSHIP_LABEL) as RelationshipKind[];
@@ -303,12 +319,14 @@ export class AdminPatientProfilePage {
     const subscription = inject(ActivatedRoute).paramMap.subscribe((params) => {
       this.id = params.get('id') ?? '';
       // A different record: nothing of the previous one stays on screen.
+      this.profile.set(null);
+      this.summary.set(null);
       this.action.set(null);
       this.revisions.set(null);
       this.notice.set(null);
       void this.load();
     });
-    inject(DestroyRef).onDestroy(() => subscription.unsubscribe());
+    inject(DestroyRef).onDestroy(() => { ++this.request; subscription.unsubscribe(); });
   }
 
   protected canEdit(p: PatientProfile): boolean {
@@ -336,6 +354,7 @@ export class AdminPatientProfilePage {
     this.target = target;
     this.dob.set(p?.dateOfBirth ?? '');
     this.precision.set(p?.dobPrecision ?? 'exact');
+    this.sex.set(p?.sex ?? '');
     this.email.set(p?.email ?? '');
     this.address.set(p?.address ?? '');
     this.phone.set('');
@@ -370,8 +389,10 @@ export class AdminPatientProfilePage {
       switch (action) {
         case 'demographics':
           await firstValueFrom(this.http.put(`${base}/demographics`, {
-            dateOfBirth: this.dob() || null,
-            dobPrecision: this.dob() ? this.precision() : null,
+            dateOfBirth: p.patient.identityStatus === 'verified' ? p.dateOfBirth : this.dob() || null,
+            dobPrecision: p.patient.identityStatus === 'verified' ? p.dobPrecision : this.dob() ? this.precision() : null,
+            sex: p.patient.identityStatus === 'verified' ? p.sex : this.sex() || null,
+            clearSex: p.patient.identityStatus !== 'verified' && !this.sex(),
             email: this.email().trim() || null,
             address: this.address().trim() || null,
             reason,
@@ -424,6 +445,17 @@ export class AdminPatientProfilePage {
     const page = await firstValueFrom(this.http.post<DirectoryPage>(DIRECTORY_SEARCH_URL, { query: number, status: 'all' }));
     const found = page.matchedBy === 'record_number' ? page.items[0] : undefined;
     return found ? { relatedPatientId: found.id } : null;
+  }
+
+  protected refreshProfile(): void { void this.load(); }
+
+  private readonly cdr = inject(ChangeDetectorRef);
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  protected editConfirmationDetails(): void {
+    this.start('demographics');
+    this.cdr.detectChanges();
+    this.element.nativeElement.querySelector<HTMLInputElement>('#edit-dob')?.focus();
   }
 
   private async load(): Promise<void> {

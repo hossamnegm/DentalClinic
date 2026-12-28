@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { DIRECTORY_SEARCH_URL, DirectoryPage, MERGES_URL, MERGE_PREVIEW_URL, MergePreview, MergeSide, RECORD_STATUS_LABEL, profileAgeText } from './directory-api';
+import { DIRECTORY_SEARCH_URL, DirectoryPage, MERGES_URL, MERGE_PREVIEW_URL, MergePreview, MergeSide, RECORD_STATUS_LABEL, SEX_LABEL, profileAgeText } from './directory-api';
 import { IDENTITY_STATUS_LABEL, isVersionConflict, patientProblemText } from './patients-api';
 
 const WARNING_TEXT: Record<string, string> = {
@@ -38,7 +38,8 @@ const WARNING_TEXT: Record<string, string> = {
             <h2 [id]="'merge-side-' + $index">{{ first ? 'المصدر (سيُدمج)' : 'الهدف (يبقى)' }}</h2>
             <p><bdi class="dc-ltr" dir="ltr">{{ side.profile.patient.recordNumber }}</bdi> — {{ side.profile.patient.fullName }}</p>
             <p class="dc-hint">{{ ageText(side.profile) }} · {{ recordLabel[side.profile.recordStatus] }} · {{ identityLabel[side.profile.patient.identityStatus] }}</p>
-            <p class="dc-hint">تاريخ الميلاد: {{ side.profile.dateOfBirth ?? 'غير معروف' }}</p>
+            <p class="dc-hint">تاريخ الميلاد: <bdi dir="ltr">{{ side.profile.dateOfBirth ?? 'غير معروف' }}</bdi>{{ side.profile.dobPrecision === 'estimated' ? ' (تقريبي)' : '' }}</p>
+            <p class="dc-hint">الجنس: {{ side.profile.sex ? sexLabel[side.profile.sex] : 'غير مسجّل' }}</p>
             <p class="dc-hint">
               الأرقام:
               @for (c of activeContacts(side); track c) {
@@ -50,6 +51,7 @@ const WARNING_TEXT: Record<string, string> = {
           </section>
         }
       </div>
+      <p class="dc-notice">الدمج لا يؤكد بيانات المريض ولا ينقل التأكيد من سجل إلى آخر. اختلاف البيانات المؤكدة قد يمنع الدمج.</p>
       @for (w of d.warnings; track w) {
         <p class="dc-notice">{{ warningText[w] ?? w }}</p>
       }
@@ -86,6 +88,7 @@ export class AdminPatientMergePage {
   protected readonly error = signal<string | null>(null);
   protected readonly recordLabel = RECORD_STATUS_LABEL;
   protected readonly identityLabel = IDENTITY_STATUS_LABEL;
+  protected readonly sexLabel = SEX_LABEL;
   protected readonly warningText = WARNING_TEXT;
   protected readonly ageText = profileAgeText;
 

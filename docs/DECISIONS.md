@@ -750,3 +750,24 @@ DEC-034 — EDHR-002C-V: in-person patient confirmation replaces document-based 
   activation is authorized. Issue #49 stays open; V-2, G-1, G-2 and EDHR-003 stay blocked. A merge of PR #53 needs the
   owner, independent review, and the documented professional approvals.
 - **Not approved:** any activation, real data, real SMS, production, QR, guardian authority, shared-phone activation.
+
+DEC-035 — V-1 merge reconciliation and V-2 confirmation UI implementation (Issue #49, 2026-12-28).
+- **Owner instruction:** after merging #54, the owner instructed merged-version testing, an Issue #49 status update,
+  and V-2 confirmation UI implementation with a Draft PR. This authorizes the implementation scope on synthetic data.
+- **Starting state:** #53 merged on 2026-12-24; #54 merged on 2026-12-28. Starting `main` is
+  `c0334bc0adca8a95c6d34cc84f74a8ef2f661b50`. The 2026-12-15 Draft/HOLD status in DEC-034 is historical.
+- **Implementation:** the profile has a confirmation panel and native dialogs for confirmation, confirmed correction,
+  revocation and mismatch reporting; registration/demographics have optional sex selectors; merge preview shows each
+  record's confirmation status and sex. Controls use `patients.identity.attest`; the server remains the authority.
+  An archived confirmed record can be revoked; other archived/merged/quarantined confirmation writes are unavailable.
+- **Request handling:** stored values are read-only on confirmation; exact DOB and sex must exist; presence is explicit.
+  Each request binds the loaded version and an in-memory idempotency key. Explicit retries of an unchanged uncertain
+  request reuse that key. Stale state requires reload and fresh review. No private data enters URLs or browser storage;
+  form/history state is cleared on record changes, permission loss and logout.
+- **Authorization record:** the owner previously stated dentist and counsel approvals were both given. Their
+  professional identities and written records are not supplied here; the implementation does not independently
+  certify them. The current owner instruction is retained without requesting the same authorization again.
+- **Validation and readiness:** see [edhr/V2_VALIDATION.md](edhr/V2_VALIDATION.md). Draft review remains necessary;
+  database integration and browser acceptance are not claimed from unit tests.
+- **Separate gates:** confirmation activation remains off; G-1/G-2 guardian authority, EDHR-003, real patient data,
+  shared-phone activation, QR, real messaging and production deployment remain outside this slice.

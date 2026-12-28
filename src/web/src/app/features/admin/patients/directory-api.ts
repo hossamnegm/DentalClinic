@@ -10,6 +10,9 @@ export const PATIENT_SUMMARIES_URL = '/api/admin/appointments/patient-summaries'
 
 export type RecordStatus = 'active' | 'archived' | 'merged';
 export type DobPrecision = 'exact' | 'estimated';
+export type PatientSex = 'male' | 'female';
+
+export const SEX_LABEL: Record<PatientSex, string> = { male: 'ذكر', female: 'أنثى' };
 export type RelationshipKind = 'parent' | 'guardian' | 'spouse' | 'child' | 'sibling' | 'emergency' | 'other';
 
 export interface DirectoryItem {
@@ -85,6 +88,8 @@ export interface PatientProfile {
   readonly clusterMembers: readonly { readonly id: string; readonly recordNumber: string; readonly fullName: string }[];
   readonly merges: readonly MergeHistoryItem[];
   readonly phoneSharingEnabled: boolean;
+  readonly sex?: PatientSex | null;
+  readonly patientConfirmationEnabled?: boolean;
 }
 
 export interface AppointmentSummary {
@@ -150,6 +155,10 @@ export const CANDIDATE_RULE_LABEL: Record<DuplicateCandidate['rules'][number], s
 };
 
 export const REVISION_ACTION_LABEL: Record<string, string> = {
+  identity_verified: 'تأكيد بيانات المريض',
+  identity_corrected: 'تصحيح بيانات مؤكَّدة',
+  identity_revoked: 'إلغاء التأكيد',
+  identity_rejected: 'تسجيل عدم تطابق',
   registered: 'تسجيل',
   demographics: 'تعديل البيانات',
   archived: 'أرشفة',

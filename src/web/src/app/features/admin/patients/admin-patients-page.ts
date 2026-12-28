@@ -46,7 +46,7 @@ type Action = 'name' | 'quarantine' | 'change' | 'revoke' | 'reassign';
             <li class="dc-hint">لا يوجد رقم حالي. لن تُرسل رسائل حتى يُضاف رقم.</li>
           }
         </ul>
-        @if (auth.can('patients.identity.verify')) {
+        @if (auth.can('patients.identity.verify') && (d.patient.identityStatus !== 'verified' || auth.can('patients.identity.attest'))) {
           <button type="button" class="dc-btn dc-btn--secondary" (click)="start('name')">تصحيح الاسم</button>
           @if (d.patient.identityStatus !== 'quarantined') {
             <button type="button" class="dc-btn dc-btn--secondary" (click)="start('quarantine')">عزل السجل للمراجعة</button>

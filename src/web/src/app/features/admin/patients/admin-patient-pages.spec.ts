@@ -95,6 +95,15 @@ describe('EDHR-002B patient pages', () => {
     expect(kept()).toEqual(['+15550100001']);
   });
 
+  it('hides legacy name correction and quarantine on a confirmed record without attest permission', async () => {
+    await signIn(['patients.read', 'patients.identity.verify']);
+    const fixture = TestBed.createComponent(AdminPatientsPage);
+    await openRecord(fixture, { ...detail, patient: { ...record, identityStatus: 'verified' } });
+    expect(text(fixture)).toContain('تم تأكيد بيانات المريض');
+    expect(button(fixture, 'تصحيح الاسم')).toBeUndefined();
+    expect(button(fixture, 'عزل السجل للمراجعة')).toBeUndefined();
+  });
+
   it('offers only the actions the signed-in permissions allow', async () => {
     await signIn(['patients.read']);
     const fixture = TestBed.createComponent(AdminPatientsPage);

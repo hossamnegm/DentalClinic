@@ -1,4 +1,4 @@
-# Implementation roadmap (backlog; 002A, 002B and its remediation, and the 002C nonclinical directory merged; 002C-V designed, on hold; later items not started)
+# Implementation roadmap (002A/B/C and V-1 merged; V-2 implementation in review; guardian and clinical slices deferred)
 
 Each item needs its own approved GitHub Issue, branch and Draft PR. Test ids refer to
 [ACCEPTANCE_CRITERIA](ACCEPTANCE_CRITERIA.md); decisions to [OPEN_DECISIONS](OPEN_DECISIONS.md).
@@ -79,18 +79,20 @@ the timeline in 006B.
 - **Permissions:** `patients.write/archive/merge`; `patients.read` widened to the bounded directory and profile.
 - **Acceptance/tests:** AC-PAT-02…10 as applicable; Arabic search cases; merge concurrency; no grant widening.
 
-### EDHR-002C-V — In-person patient confirmation and guardian legal authority (gated, not started)
-- **Status:** **HOLD / BLOCKED.** Design in [VERIFICATION_AND_GUARDIANSHIP](VERIFICATION_AND_GUARDIANSHIP.md); tracking
-  Issue #49. On 2026-12-13 the owner replaced document-based verification with in-person patient confirmation and
-  approved OD-VER-T1…T6 and OD-VER-01/02/06/07 (DEC-034). V-1 starts only after dentist and counsel approve
-  OD-PAT-02a, OD-PAT-02b and OD-VER-03 (its §8.6) and the owner lifts the hold.
-  Planned slices: V-1 confirmation backend, V-2 confirmation UI, G-1 guardian authority backend, G-2 guardian UI.
+### EDHR-002C-V — In-person patient confirmation and guardian legal authority (activation off)
+- **Status (2026-12-28, DEC-035):** V-1 backend merged in PR #53; its review fixes and additional regression tests
+  merged in PR #54, starting `main` `c0334bc`. The owner authorized V-2 UI implementation in the project conversation.
+  V-2 is implemented for Draft review: confirmation panel/dialogs, optional sex selectors, merge comparison, role
+  visibility and stale-response handling. Evidence and outstanding checks: [V2_VALIDATION](V2_VALIDATION.md).
+  The confirmation gate remains off. G-1 guardian backend and G-2 guardian UI remain deferred under their existing
+  decisions. The owner's reported dentist/counsel approvals retain their recorded attribution; no new approval is
+  inferred from this implementation.
   QR check-in is a separate backlog item (Issue #51), not part of 002C-V.
   EDHR-003 needs **all four** approved and complete (DEC-033); a narrower prerequisite needs owner decision OD-SCOPE-01.
 - **FR:** the confirmation part of IDN-05 (`verified` transition, sex, exact DOB, method `in_person_patient_confirmation`) and the
   legal-authority part of FR-PAT-04 (authority flag, evidence, age rules).
-- **Depends on:** 002C; OD-PAT-02a/b and OD-VER-03 (dentist and legal) for V-1; OD-LEG-02 (legal) for G-1. Until then the database refuses `verified`
-  and no relationship carries authority.
+- **Depends on:** 002C; professional-approval record in the design §8; OD-LEG-02 for G-1. The database gate remains
+  closed outside authorized automated tests, and no family relationship carries authority.
 - **Acceptance/tests:** AC-IDN-05 (verification), the verified-record parts of AC-PAT-03 and AC-PAT-10, guardian
   authority parts of AC-PAT-04 and AC-CON-02; AC-VER-01…16, AC-VMIG-01, AC-VREG-01 (V-1), AC-VE2E-01 (V-2), AC-GRD-* (G-1/G-2).
 

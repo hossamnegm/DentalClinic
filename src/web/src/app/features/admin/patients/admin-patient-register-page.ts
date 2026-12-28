@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { normalizePhone } from '../../public/booking/booking-api';
-import { CANDIDATE_RULE_LABEL, DobPrecision, DuplicateCandidate, RECORD_STATUS_LABEL, candidatesOf, newIdempotencyKey } from './directory-api';
+import { CANDIDATE_RULE_LABEL, DobPrecision, DuplicateCandidate, PatientSex, RECORD_STATUS_LABEL, candidatesOf, newIdempotencyKey } from './directory-api';
 import { PATIENTS_URL, patientProblemText } from './patients-api';
 
 /**
@@ -34,6 +34,10 @@ import { PATIENTS_URL, patientProblemText } from './patients-api';
           <label><input type="radio" name="precision" value="estimated" [checked]="precision() === 'estimated'" (change)="edit(precision, 'estimated')" /> تقريبي</label>
         </fieldset>
       }
+      <label class="dc-label" for="reg-sex">الجنس (اختياري)</label>
+      <select id="reg-sex" class="dc-input" [value]="sex()" (change)="edit(sex, $any($event.target).value)">
+        <option value="">غير مسجّل</option><option value="male">ذكر</option><option value="female">أنثى</option>
+      </select>
       <label class="dc-label" for="reg-address">العنوان (اختياري)</label>
       <textarea id="reg-address" class="dc-input" rows="2" maxlength="300" [value]="address()" (input)="edit(address, $any($event.target).value)"></textarea>
 
@@ -76,6 +80,7 @@ export class AdminPatientRegisterPage {
   protected readonly email = signal('');
   protected readonly dob = signal('');
   protected readonly precision = signal<DobPrecision>('exact');
+  protected readonly sex = signal<PatientSex | ''>('');
   protected readonly address = signal('');
   protected readonly candidates = signal<readonly DuplicateCandidate[] | null>(null);
   protected readonly acknowledged = signal(false);
@@ -105,6 +110,7 @@ export class AdminPatientRegisterPage {
       email: this.email().trim() || null,
       dateOfBirth: this.dob() || null,
       dobPrecision: this.dob() ? this.precision() : null,
+      sex: this.sex() || null,
       address: this.address().trim() || null,
       acknowledgedCandidateIds: this.acknowledged() ? (this.candidates() ?? []).map((c) => c.id) : [],
     };
