@@ -1,15 +1,17 @@
-# EDHR-002C-V — In-person patient confirmation and guardian authority (design, HOLD)
+# EDHR-002C-V — In-person patient confirmation and guardian authority (V-1 merged; V-2 in review; activation off)
 
-**Status: design, not implemented; implementation on HOLD.** This is the design of the gated sub-slice split out of
-EDHR-002C by DEC-033. On 2026-12-13 the owner replaced the earlier document-based "formal identity verification" with
-**in-person patient confirmation** and approved the technical decisions and the owner decisions listed in
-[§8.0](#80-status-of-decisions-2026-12-13) (DEC-034). The dentist and legal/privacy approvals that gate slice V-1 have
-**not** been given, so implementation stays on HOLD until they are recorded in the tracking issue (#49) and in
-[OPEN_DECISIONS](OPEN_DECISIONS.md). No statement here claims compliance with Egyptian law, or clinical or legal
-approval; legal questions are for qualified counsel.
+**Implementation status (2026-12-28, DEC-035):** V-1 backend is merged in #53, with its follow-up fixes in #54
+(`main` `c0334bc`). The owner instructed merged-version testing, Issue #49 tracking updates and V-2 UI implementation.
+V-2 is implemented for Draft review; verification results and pending browser/database checks are in
+[V2_VALIDATION](V2_VALIDATION.md). G-1/G-2 and EDHR-003 remain deferred under their existing decisions.
 
-Until then the current behaviour stays: the database refuses `verified`, no relationship carries authority, no
-DOB-based rule exists, phone sharing stays off.
+**Approval attribution:** the owner stated that dentist and counsel approvals were both given. Their professional
+names and written records remain undocumented in the supplied project record (§8.0). The dated decision tables below
+retain that history. The new owner instruction authorizes the V-2 implementation scope; activation and production
+authorization remain separate.
+
+The confirmation gate remains off outside automated tests. No relationship carries authority, no DOB-based access
+rule exists, and phone sharing stays off.
 
 **What "confirmation" means.** In-person patient confirmation is an operational check that the selected record belongs
 to the person being treated: the patient (§2.2) states their full name, exact date of birth and sex, and an authorized
@@ -486,6 +488,9 @@ the analysis. A row not listed as approved in §8.0 is a recommendation only.
 
 ### 8.0 Status of decisions (2026-12-13)
 
+**Current implementation update (2026-12-28):** V-1 and its review follow-up are merged (#53/#54); the owner has
+authorized V-2 implementation (DEC-035). The following dated approval history does not change the current merge state.
+
 Recorded from the owner's instruction on Issue #49 (DEC-034). No documented dentist or legal approval exists: on 2026-12-14 the owner stated "both given", without name, date or written record (unresolved attribution, see DEC-034). V-1 is implemented as Draft PR #53, gate off, not approved.
 
 | Id | Decision or position | Status | Recorded as |
@@ -606,13 +611,14 @@ Each step is one Draft PR under the single tracking issue, synthetic data only, 
    API, `patients.identity.attest` for doctor and clinic_admin, the §2.4 checks on 002B name correction and
    quarantine, audit, optional sex in registration and the demographics edit, tests AC-VER-01…16, AC-VMIG-01 (with the
    backup/restore rehearsal), AC-VREG-01. Owner decisions recorded (OD-VER-T1…T6, OD-VER-01/02/06/07). **Still
-   needs** dentist and counsel approval of OD-PAT-02a, OD-PAT-02b and OD-VER-03 (§8.6), then the owner lifting the
-   HOLD on Issue #49. Not in V-1: UI, QR, guardian authority, shared-phone activation, any activation outside tests.
+   needs** its professional-approval attribution retained in the project record (§8.6). **Implementation update:**
+   merged in #53/#54. Not in V-1: UI, QR, guardian authority, shared-phone activation, any activation outside tests.
 2. **V-2 Confirmation UI**: panel, dialogs, sex selector, merge-preview status, browser journeys AC-VE2E-01.
 3. **G-1 Guardian authority backend**: tables, gate, permission, API, merge/reversal integration, AC-GRD-01…11.
    Needs OD-LEG-02b/d/e, OD-GRD-01, OD-GRD-M1, OD-GRD-T1, OD-GRD-T3.
 4. **G-2 Guardian UI**: panel, dialogs, journeys.
 
-V-1/V-2 can proceed when the §8.6 approvals are recorded even if the guardian decisions are not. EDHR-003 stays blocked
+V-1 is merged and the owner authorized V-2 implementation on 2026-12-28 (DEC-035). The professional-approval record
+remains as described in §8.0; activation remains separately gated. EDHR-003 stays blocked
 until **all four** slices are approved and complete (DEC-033); a narrower prerequisite needs OD-SCOPE-01, which is not
 proposed as approved.

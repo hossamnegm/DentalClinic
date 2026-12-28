@@ -29,6 +29,7 @@ export type AdminPermission =
   | 'patients.read'
   | 'patients.channel.manage'
   | 'patients.identity.verify'
+  | 'patients.identity.attest'
   | 'appointments.subject.assign'
   // EDHR-002C (OD-AUTH-05): nonclinical directory writes, archive, doctor-only merge.
   | 'patients.write'

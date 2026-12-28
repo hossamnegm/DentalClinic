@@ -1,5 +1,11 @@
 # EDHR open decisions
 
+**Implementation update (2026-12-28, DEC-035):** V-1 and its follow-up are merged (#53/#54). The owner authorized
+V-2 confirmation UI implementation; it is submitted for Draft review with [verification evidence](V2_VALIDATION.md).
+The owner's statement that both dentist and counsel approvals were given remains recorded with its existing
+attribution; no professional name or written approval is invented. Activation, guardian authority and clinical
+readiness retain their separate gates.
+
 Nothing here is decided unless marked as decided (Authorization). Each open row has a recommendation and the behaviour while undecided. "Blocks" is the first backlog
 item that cannot finish without an answer. Deciders: **O** owner, **D** dentist, **L** qualified legal reviewer.
 

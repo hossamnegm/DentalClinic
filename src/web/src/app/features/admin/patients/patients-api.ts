@@ -4,7 +4,7 @@ export const PATIENTS_URL = '/api/admin/patients';
 export const PATIENT_LOOKUP_URL = '/api/admin/patients/lookup';
 export const REVIEW_CASES_URL = '/api/admin/patients/review-cases';
 
-export type IdentityStatus = 'unverified' | 'provisional' | 'quarantined';
+export type IdentityStatus = 'unverified' | 'provisional' | 'quarantined' | 'verified';
 
 /** Minimum nonclinical record fields. `ageYears` is null until a date of birth can be recorded: never guessed. */
 export interface PatientRecord {
@@ -34,7 +34,7 @@ export interface PatientDetail {
 
 export interface ReviewCase {
   readonly id: string;
-  readonly kind: 'provisional_booking' | 'name_mismatch' | 'legacy_ambiguous' | 'phone_threshold' | 'quarantine';
+  readonly kind: 'provisional_booking' | 'name_mismatch' | 'legacy_ambiguous' | 'phone_threshold' | 'quarantine' | 'verification_mismatch';
   readonly signal: string;
   readonly status: 'open' | 'resolved';
   readonly patient: PatientRecord;
@@ -52,9 +52,10 @@ export interface ReviewCasePage {
 }
 
 export const IDENTITY_STATUS_LABEL: Record<IdentityStatus, string> = {
-  unverified: 'غير موثّق',
-  provisional: 'مؤقت (من حجز عبر الإنترنت)',
-  quarantined: 'معزول للمراجعة',
+  unverified: 'لم يتم تأكيد بيانات المريض',
+  verified: 'تم تأكيد بيانات المريض',
+  provisional: 'ملف مؤقت',
+  quarantined: 'ملف معزول للمراجعة',
 };
 
 export const REVIEW_KIND_LABEL: Record<ReviewCase['kind'], string> = {
@@ -63,6 +64,7 @@ export const REVIEW_KIND_LABEL: Record<ReviewCase['kind'], string> = {
   legacy_ambiguous: 'سجل قديم قد يخلط أشخاصًا',
   phone_threshold: 'تنبيه: سجلات مؤقتة كثيرة على رقم واحد',
   quarantine: 'سجل معزول',
+  verification_mismatch: 'عدم تطابق بيانات المريض',
 };
 
 /** The queue title of a case: the signal where the kind alone would mislead, otherwise the kind. */
@@ -78,7 +80,18 @@ export function ageText(record: PatientRecord): string {
 }
 
 const PROBLEM_TEXT: Record<string, string> = {
-  'patients.version_mismatch': 'تغيّر السجل منذ تحميله. حُمّلت أحدث البيانات؛ راجعها ثم أعد المحاولة.',
+  'patients.verification_disabled': 'تأكيد بيانات المريض غير مفعّل.',
+  'patients.identity_fields_incomplete': 'استكمل الجنس وتاريخ ميلاد دقيق من تعديل البيانات، ثم أعد التأكيد.',
+  'patients.identity_values_changed': 'تغيّرت بيانات السجل. أعد تحميله وراجع البيانات مع المريض من جديد.',
+  'patients.identity_already_verified': 'بيانات المريض مؤكدة بالفعل. استخدم التصحيح أو إلغاء التأكيد.',
+  'patients.identity_not_verified': 'بيانات المريض غير مؤكدة. أعد تحميل السجل.',
+  'patients.identity_field_locked': 'تُعدّل البيانات المؤكدة من إجراء تصحيح بيانات مؤكَّدة فقط.',
+  'patients.identity_attest_required': 'هذا الإجراء متاح للطبيب أو مدير العيادة فقط.',
+  'patients.identity_mismatch_open': 'يوجد عدم تطابق قيد المراجعة. عالج الحالة من قائمة المراجعة أولًا.',
+  'patients.idempotency_conflict': 'تغيّر الطلب بعد إرساله. أعد فتح الإجراء وراجع البيانات.',
+  'patients.merge_identity_conflict': 'بيانات السجلين المؤكدة مختلفة. راجع التأكيد قبل الدمج.',
+  'patients.record_archived': 'السجل مؤرشف. أعد تنشيطه قبل تأكيد البيانات.',
+  'patients.version_mismatch': 'تغيّر السجل منذ تحميله. أعد تحميله وراجع البيانات ثم أعد المحاولة.',
   'patients.name_unchanged': 'الاسم المُدخل هو الاسم الحالي.',
   'patients.already_quarantined': 'السجل معزول بالفعل.',
   'patients.record_quarantined': 'لا يمكن منح رقم جديد لسجل معزول.',
@@ -117,7 +130,7 @@ const PROBLEM_TEXT: Record<string, string> = {
 };
 
 /** The server's stable problem code of a failed call, if it sent one. */
-function problemCode(error: unknown): string | null {
+export function problemCode(error: unknown): string | null {
   const body = error instanceof HttpErrorResponse && typeof error.error === 'object' && error.error ? error.error : null;
   const code = body ? (body as Record<string, unknown>)['code'] : null;
   return typeof code === 'string' ? code : null;
